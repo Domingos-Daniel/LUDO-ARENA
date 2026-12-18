@@ -1959,6 +1959,7 @@ export class BoardScene extends Phaser.Scene {
     this.activeFatalityJubileeIds = allyJubileePieceIds ? [...allyJubileePieceIds] : [];
     this.activeFatalityImpactCoord = { x: ix, y: iy };
     this.climaxVisualPlayed = false;
+    this.spawnFatalityDecal(ix, iy, guardian.corPrimaria);
 
     // 1. Hitstop Wind-up Anticipation & Background Vignette
     const vignette = this.add.rectangle(
@@ -2724,5 +2725,32 @@ export class BoardScene extends Phaser.Scene {
         onComplete: () => ribbon.destroy(),
       });
     }
+  }
+
+  private fatalityDecals: Phaser.GameObjects.GameObject[] = [];
+
+  private spawnFatalityDecal(x: number, y: number, colorHex: string = '#eab308'): void {
+    if (!this.effectsLayer) return;
+    const decal = this.add.circle(x, y, 22, Phaser.Display.Color.HexStringToColor(colorHex).color, 0.45);
+    decal.setStrokeStyle(2.5, 0xfde68a, 0.85);
+    this.effectsLayer.add(decal);
+    this.effectsLayer.sendToBack(decal);
+    this.fatalityDecals.push(decal);
+
+    if (this.fatalityDecals.length > 6) {
+      const old = this.fatalityDecals.shift();
+      if (old && (old as any).scene) (old as any).destroy();
+    }
+
+    this.tweens.add({
+      targets: decal,
+      scaleX: 1.25,
+      scaleY: 1.25,
+      alpha: 0.25,
+      yoyo: true,
+      repeat: -1,
+      duration: 900,
+      ease: 'Sine.easeInOut',
+    });
   }
 }

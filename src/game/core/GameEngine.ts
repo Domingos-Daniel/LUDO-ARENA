@@ -78,6 +78,17 @@ export class GameEngine {
       ];
     }
 
+    if (config.mode === 'Quick') {
+      players.forEach((p) => {
+        const firstPiece = p.pieces[0];
+        if (firstPiece) {
+          firstPiece.state = PieceState.BOARD;
+          firstPiece.boardPosition = COLOR_PATHS[p.color].startIndex;
+          firstPiece.progress = 1;
+        }
+      });
+    }
+
     this.state = {
       config,
       players,
@@ -211,7 +222,26 @@ export class GameEngine {
 
     const activePlayer = this.getActivePlayer();
     this.state.phase = TurnPhase.ROLLING;
-    const value = this.diceManager.roll();
+    let value = this.diceManager.roll();
+
+    const allInBase = activePlayer.pieces.every((p) => p.state === PieceState.BASE);
+    if (allInBase) {
+      if (value !== 6) {
+        activePlayer.consecutiveBaseMisses++;
+        if (activePlayer.consecutiveBaseMisses >= 2) {
+          value = 6;
+          activePlayer.consecutiveBaseMisses = 0;
+          this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
+            reason: 'Pátio Vivo · Fúria ativada! Saída garantida!',
+          });
+        }
+      } else {
+        activePlayer.consecutiveBaseMisses = 0;
+      }
+    } else {
+      activePlayer.consecutiveBaseMisses = 0;
+    }
+
     this.state.lastDiceValue = value;
 
     if (value === 6) {
@@ -882,6 +912,51 @@ export class GameEngine {
       overdrive: player.overdrive,
       action,
     });
+  }
+
+  public rerollGuardianDice(): boolean {
+    const activePlayer = this.getActivePlayer();
+    if (activePlayer.type !== 'HUMAN' || activePlayer.guardianDiceCharges <= 0 || this.state.phase !== TurnPhase.SELECTING_PIECE) {
+      return false;
+    }
+    activePlayer.guardianDiceCharges--;
+    const newValue = this.diceManager.roll();
+    this.state.lastDiceValue = newValue;
+    const validPieces = this.moveValidator.getValidMoves(activePlayer, newValue, this.state.players);
+    this.state.validPieceIds = validPieces.map((p) => p.id);
+    this.events.emit(GameEventType.DICE_ROLLED, {
+      player: activePlayer,
+      value: newValue,
+      consecutiveSixes: this.state.consecutiveSixes,
+    });
+    this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
+      player: activePlayer,
+      diceValue: newValue,
+      validPieces,
+      validPieceIds: this.state.validPieceIds,
+    });
+    return true;
+  }
+
+  public nudgeGuardianDice(delta: 1 | -1): boolean {
+    const activePlayer = this.getActivePlayer();
+    if (activePlayer.type !== 'HUMAN' || activePlayer.guardianDiceCharges <= 0 || this.state.phase !== TurnPhase.SELECTING_PIECE || this.state.lastDiceValue === null) {
+      return false;
+    }
+    const newVal = Math.max(1, Math.min(6, this.state.lastDiceValue + delta));
+    if (newVal === this.state.lastDiceValue) return false;
+
+    activePlayer.guardianDiceCharges--;
+    this.state.lastDiceValue = newVal;
+    const validPieces = this.moveValidator.getValidMoves(activePlayer, newVal, this.state.players);
+    this.state.validPieceIds = validPieces.map((p) => p.id);
+    this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
+      player: activePlayer,
+      diceValue: newVal,
+      validPieces,
+      validPieceIds: this.state.validPieceIds,
+    });
+    return true;
   }
 
   public destroy(): void {

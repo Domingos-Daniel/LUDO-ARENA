@@ -15,6 +15,8 @@ export interface Player {
   rank?: number;
   isWinner: boolean;
   consecutiveSixes: number;
+  consecutiveBaseMisses: number;
+  guardianDiceCharges: number;
   energy: number;
   overdrive: number;
   stats: {
@@ -67,6 +69,8 @@ export function createPlayer(
     score: 0,
     isWinner: false,
     consecutiveSixes: 0,
+    consecutiveBaseMisses: 0,
+    guardianDiceCharges: 3,
     energy: 100,
     overdrive: 0,
     stats: {

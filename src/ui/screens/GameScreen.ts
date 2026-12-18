@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GameEngine } from '../../game/core/GameEngine';
 import { GameEventType } from '../../game/core/GameEvents';
 import { GameConfig, GameModeType } from '../../game/core/GameConfig';
+import { TurnPhase } from '../../game/core/GameState';
 import { Player } from '../../game/players/Player';
 import { PlayerColor } from '../../game/board/PieceState';
 import { getCreatureHeroPath, getPieceStyleMeta } from '../../game/board/PieceCatalog';
@@ -130,6 +131,12 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         <div class="dice-tray-info">
           <span class="dice-tray-turn-label" id="tray-turn-player">Preparando mesa</span>
           <span class="dice-tray-status" id="hud-turn-banner">Carregando...</span>
+          <div class="guardian-dice-controls" id="guardian-dice-controls" style="display: none; margin-top: 6px; gap: 4px; align-items: center;">
+            <button class="btn-dice-tweak" id="btn-dice-reroll" title="Re-rolar dado">⟳ Re-roll</button>
+            <button class="btn-dice-tweak" id="btn-dice-minus" title="Ajustar -1">-1</button>
+            <button class="btn-dice-tweak" id="btn-dice-plus" title="Ajustar +1">+1</button>
+            <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges" style="font-size: 0.7rem; color: var(--accent-bright); margin-left: 4px;">3/3</span>
+          </div>
         </div>
         <button class="dice-tray-action-btn" id="btn-roll-dice-tray" disabled>Rolar</button>
       </div>
@@ -352,6 +359,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     }
 
     updateStatsHud();
+    updateGuardianDiceUI();
   };
 
   let phaserGame: Phaser.Game | null = null;
@@ -418,6 +426,44 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     );
   });
 
+  const guardianDiceControlsEl = container.querySelector('#guardian-dice-controls') as HTMLElement;
+  const btnRerollDice = container.querySelector('#btn-dice-reroll') as HTMLButtonElement;
+  const btnMinusDice = container.querySelector('#btn-dice-minus') as HTMLButtonElement;
+  const btnPlusDice = container.querySelector('#btn-dice-plus') as HTMLButtonElement;
+  const diceChargesText = container.querySelector('#guardian-dice-charges') as HTMLElement;
+
+  btnRerollDice?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    engine.rerollGuardianDice();
+    updateGuardianDiceUI();
+  });
+
+  btnMinusDice?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    engine.nudgeGuardianDice(-1);
+    updateGuardianDiceUI();
+  });
+
+  btnPlusDice?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    engine.nudgeGuardianDice(1);
+    updateGuardianDiceUI();
+  });
+
+  const updateGuardianDiceUI = () => {
+    const active = engine.getActivePlayer();
+    const phase = engine.getState().phase;
+    if (active.type === 'HUMAN' && active.guardianDiceCharges > 0 && (phase === TurnPhase.SELECTING_PIECE || phase === TurnPhase.WAITING_FOR_ROLL)) {
+      if (guardianDiceControlsEl) guardianDiceControlsEl.style.display = 'flex';
+      if (diceChargesText) diceChargesText.textContent = `${active.guardianDiceCharges}/3`;
+    } else {
+      if (guardianDiceControlsEl) guardianDiceControlsEl.style.display = 'none';
+    }
+  };
+
   events.on(GameEventType.VALID_MOVES_UPDATED, (data: { player: Player; validPieceIds: string[]; diceValue: number }) => {
     if (data.player.type === 'HUMAN') {
       if (data.validPieceIds.length === 1) {
@@ -426,6 +472,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         turnBannerEl.textContent = `Dado ${data.diceValue} · Selecione a peça`;
       }
     }
+    updateGuardianDiceUI();
   });
 
   events.on(GameEventType.NO_VALID_MOVES, (data: { diceValue: number; reason?: string }) => {

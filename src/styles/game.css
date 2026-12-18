@@ -558,3 +558,27 @@
   background: rgba(253, 230, 138, 0.16);
   border-color: #fde68a;
 }
+
+.btn-dice-tweak {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  background: linear-gradient(180deg, #1d355b 0%, #10203b 100%);
+  border: 1px solid rgba(253, 230, 138, 0.45);
+  color: var(--ivory);
+  font-family: var(--font-body);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  transition: transform 100ms ease, filter 120ms ease, border-color 120ms ease;
+}
+
+.btn-dice-tweak:hover {
+  filter: brightness(1.1);
+  border-color: var(--accent-bright);
+}
+
+.btn-dice-tweak:active {
+  transform: scale(0.95);
+}

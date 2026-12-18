@@ -9,6 +9,11 @@ export interface UserSettings {
   language: 'pt-BR' | 'en-US';
 }
 
+export interface GuardianMastery {
+  version: number;
+  records: Record<string, { gamesPlayed: number; wins: number; captures: number }>;
+}
+
 export interface UserStats {
   gamesPlayed: number;
   gamesWon: number;
@@ -40,6 +45,11 @@ const DEFAULT_STATS: UserStats = {
   totalPlayTime: 0,
 };
 
+const DEFAULT_MASTERY: GuardianMastery = {
+  version: 1,
+  records: {},
+};
+
 import { PieceStyleId, normalizePieceStyleId } from '../game/board/PieceCatalog';
 
 const STORAGE_KEYS = {
@@ -47,11 +57,35 @@ const STORAGE_KEYS = {
   STATS: 'ludo_arena_stats',
   PLAYER_NAME: 'ludo_arena_player_name',
   PIECE_STYLE: 'ludo_arena_piece_style',
+  MASTERY: 'ludo_arena_guardian_mastery_v1',
   TUTORIAL_COMPLETED: 'ludo_arena_tutorial',
 };
 
 export class StorageService {
   private static instance: StorageService;
+  private memoryFallback: Record<string, string> = {};
+
+  private getItem(key: string): string | null {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        return localStorage.getItem(key);
+      }
+      return this.memoryFallback[key] || null;
+    } catch {
+      return this.memoryFallback[key] || null;
+    }
+  }
+
+  private setItem(key: string, val: string): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, val);
+      }
+      this.memoryFallback[key] = val;
+    } catch {
+      this.memoryFallback[key] = val;
+    }
+  }
 
   public static getInstance(): StorageService {
     if (!StorageService.instance) {
@@ -62,7 +96,7 @@ export class StorageService {
 
   public getSettings(): UserSettings {
     try {
-      const data = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+      const data = this.getItem(STORAGE_KEYS.SETTINGS);
       return data ? { ...DEFAULT_SETTINGS, ...JSON.parse(data) } : DEFAULT_SETTINGS;
     } catch {
       return DEFAULT_SETTINGS;
@@ -73,7 +107,7 @@ export class StorageService {
     try {
       const current = this.getSettings();
       const updated = { ...current, ...settings };
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
+      this.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
     } catch (err) {
       console.warn('StorageService: failed to save settings', err);
     }
@@ -81,7 +115,7 @@ export class StorageService {
 
   public getStats(): UserStats {
     try {
-      const data = localStorage.getItem(STORAGE_KEYS.STATS);
+      const data = this.getItem(STORAGE_KEYS.STATS);
       return data ? { ...DEFAULT_STATS, ...JSON.parse(data) } : DEFAULT_STATS;
     } catch {
       return DEFAULT_STATS;
@@ -92,7 +126,7 @@ export class StorageService {
     try {
       const current = this.getStats();
       const updated = { ...current, ...stats };
-      localStorage.setItem(STORAGE_KEYS.STATS, JSON.stringify(updated));
+      this.setItem(STORAGE_KEYS.STATS, JSON.stringify(updated));
     } catch (err) {
       console.warn('StorageService: failed to save stats', err);
     }
@@ -100,7 +134,7 @@ export class StorageService {
 
   public getPlayerName(): string {
     try {
-      return localStorage.getItem(STORAGE_KEYS.PLAYER_NAME) || 'Jogador 1';
+      return this.getItem(STORAGE_KEYS.PLAYER_NAME) || 'Jogador 1';
     } catch {
       return 'Jogador 1';
     }
@@ -108,7 +142,7 @@ export class StorageService {
 
   public savePlayerName(name: string): void {
     try {
-      localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, name.trim() || 'Jogador 1');
+      this.setItem(STORAGE_KEYS.PLAYER_NAME, name.trim() || 'Jogador 1');
     } catch (err) {
       console.warn('StorageService: failed to save player name', err);
     }
@@ -116,7 +150,7 @@ export class StorageService {
 
   public getPieceStyle(): PieceStyleId {
     try {
-      const val = localStorage.getItem(STORAGE_KEYS.PIECE_STYLE);
+      const val = this.getItem(STORAGE_KEYS.PIECE_STYLE);
       if (!val) return 'PHOENIX';
       return normalizePieceStyleId(val);
     } catch {
@@ -126,9 +160,33 @@ export class StorageService {
 
   public savePieceStyle(style: PieceStyleId): void {
     try {
-      localStorage.setItem(STORAGE_KEYS.PIECE_STYLE, style);
+      this.setItem(STORAGE_KEYS.PIECE_STYLE, style);
     } catch (err) {
       console.warn('StorageService: failed to save piece style', err);
+    }
+  }
+
+  public getGuardianMastery(): GuardianMastery {
+    try {
+      const data = this.getItem(STORAGE_KEYS.MASTERY);
+      return data ? { ...DEFAULT_MASTERY, ...JSON.parse(data) } : DEFAULT_MASTERY;
+    } catch {
+      return DEFAULT_MASTERY;
+    }
+  }
+
+  public recordGuardianMatch(styleId: PieceStyleId, isWin: boolean, captures: number): void {
+    try {
+      const mastery = this.getGuardianMastery();
+      const existing = mastery.records[styleId] || { gamesPlayed: 0, wins: 0, captures: 0 };
+      mastery.records[styleId] = {
+        gamesPlayed: existing.gamesPlayed + 1,
+        wins: existing.wins + (isWin ? 1 : 0),
+        captures: existing.captures + captures,
+      };
+      this.setItem(STORAGE_KEYS.MASTERY, JSON.stringify(mastery));
+    } catch (err) {
+      console.warn('StorageService: failed to record guardian mastery', err);
     }
   }
 }
