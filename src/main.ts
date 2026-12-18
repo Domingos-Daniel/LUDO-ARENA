@@ -40,7 +40,13 @@ class App {
 
     this.setupServices();
     this.setupNavigation();
-    this.renderScreen('MAIN_MENU');
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      this.renderScreen('GAME');
+    } else {
+      this.renderScreen('MAIN_MENU');
+    }
   }
 
   private setupServices(): void {
@@ -74,6 +80,10 @@ class App {
       this.currentScreenElement.remove();
       this.currentScreenElement = null;
     }
+
+    this.appContainer.classList.toggle('in-arena', screen === 'GAME');
+    document.body.dataset.state =
+      screen === 'GAME' ? 'playing' : screen === 'RESULTS' ? 'gameover' : 'title';
 
     const audio = AudioService.getInstance();
     if (screen === 'GAME') {

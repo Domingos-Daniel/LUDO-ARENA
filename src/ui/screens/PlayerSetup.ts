@@ -32,6 +32,16 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
 
   let playerCount: 2 | 3 | 4 = 4;
 
+  const setupPool: PieceStyleId[] = ['WYRM', 'SCARAB', 'LEVIATHAN', 'PHOENIX', 'ONI', 'GOLEM'];
+  const usedSetup = new Set<PieceStyleId>([savedStyle]);
+  const pickSetupBot = (preferred: PieceStyleId): PieceStyleId => {
+    const chosen = usedSetup.has(preferred)
+      ? setupPool.find((c) => !usedSetup.has(c)) || preferred
+      : preferred;
+    usedSetup.add(chosen);
+    return chosen;
+  };
+
   // Ordered for fair seatings: 2 players -> RED & YELLOW (opposite diagonal corners)
   const slotConfigs: Record<PlayerColor, PlayerSlotConfig> = {
     [PlayerColor.RED]: {
@@ -44,19 +54,19 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
       color: PlayerColor.GREEN,
       name: 'Bot Luna',
       type: 'BOT_NORMAL',
-      pieceStyle: DEFAULT_BOT_STYLES[PlayerColor.GREEN],
+      pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.GREEN]),
     },
     [PlayerColor.YELLOW]: {
       color: PlayerColor.YELLOW,
       name: 'Bot Thor',
       type: 'BOT_NORMAL',
-      pieceStyle: DEFAULT_BOT_STYLES[PlayerColor.YELLOW],
+      pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.YELLOW]),
     },
     [PlayerColor.BLUE]: {
       color: PlayerColor.BLUE,
       name: 'Bot Maya',
       type: 'BOT_NORMAL',
-      pieceStyle: DEFAULT_BOT_STYLES[PlayerColor.BLUE],
+      pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.BLUE]),
     },
   };
 

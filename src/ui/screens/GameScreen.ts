@@ -100,8 +100,15 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
             </span>
             <span class="hud-stat-chip" title="Peças finalizadas">
               ${FLAG_ICON_SVG}
-              <span id="stat-finished-${player.color}">${player.stats.piecesFinished}/${player.pieces.length}</span>
+              <span id="stat-finished-${player.color}">P ${player.stats.piecesFinished}/${player.pieces.length}</span>
             </span>
+          </div>
+          <div class="hud-overdrive-row" id="overdrive-row-${player.color}" title="Carga de Fatality / Overdrive">
+            <span class="hud-overdrive-label">FATALITY</span>
+            <div class="hud-overdrive-track">
+              <div class="hud-overdrive-fill" id="overdrive-bar-${player.color}" style="width: ${player.overdrive}%"></div>
+            </div>
+            <span class="hud-overdrive-pct tabular-nums" id="overdrive-pct-${player.color}">${player.overdrive}%</span>
           </div>
         </div>
       </div>
@@ -168,6 +175,8 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
       </div>
     </section>
 
+    <div class="fatality-vignette" id="fatality-vignette" aria-hidden="true"></div>
+
     <div class="fatality-banner-overlay" id="fatality-banner-overlay" aria-live="assertive">
       <div class="fatality-banner-card" id="fatality-banner-card">
         <div class="fatality-banner-crest">
@@ -178,7 +187,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
           <span class="fatality-banner-guardian" id="fatality-banner-guardian">Chrono-Scarab</span>
           <span class="fatality-banner-move" id="fatality-banner-move">Temporal Disintegration</span>
         </div>
-        <button type="button" class="fatality-skip-btn" id="btn-skip-fatality" aria-label="Pular animação de Fatality">Pular</button>
+        <button type="button" class="fatality-skip-btn" id="btn-skip-fatality" aria-label="Pular animação de Fatality">Pular / Skip</button>
       </div>
     </div>
 
@@ -214,6 +223,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   const btnToggleSpeed = container.querySelector('#btn-toggle-speed') as HTMLButtonElement;
   const blitzTimerValEl = container.querySelector('#blitz-timer-val') as HTMLElement;
 
+  const fatalityVignetteEl = container.querySelector('#fatality-vignette') as HTMLElement | null;
   const fatalityOverlayEl = container.querySelector('#fatality-banner-overlay') as HTMLElement;
   const fatalityCardEl = container.querySelector('#fatality-banner-card') as HTMLElement;
   const fatalityAvatarEl = container.querySelector('#fatality-banner-avatar') as HTMLImageElement;
@@ -293,15 +303,21 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
       const fEl = container.querySelector(`#stat-finished-${player.color}`);
       const pctEl = container.querySelector(`#stat-pct-${player.color}`);
       const barEl = container.querySelector(`#stat-bar-${player.color}`) as HTMLElement | null;
+      const odBarEl = container.querySelector(`#overdrive-bar-${player.color}`) as HTMLElement | null;
+      const odPctEl = container.querySelector(`#overdrive-pct-${player.color}`);
+      const odRowEl = container.querySelector(`#overdrive-row-${player.color}`);
 
       const maxTotal = Math.max(1, player.pieces.length * 56);
       const currentProgress = player.pieces.reduce((sum, p) => sum + p.progress, 0);
       const pct = Math.min(100, Math.round((currentProgress / maxTotal) * 100));
 
       if (kEl) kEl.textContent = `${player.stats.piecesCaptured}`;
-      if (fEl) fEl.textContent = `${player.stats.piecesFinished}/${player.pieces.length}`;
+      if (fEl) fEl.textContent = `P ${player.stats.piecesFinished}/${player.pieces.length}`;
       if (pctEl) pctEl.textContent = `${pct}%`;
       if (barEl) barEl.style.width = `${pct}%`;
+      if (odBarEl) odBarEl.style.width = `${player.overdrive}%`;
+      if (odPctEl) odPctEl.textContent = `${player.overdrive}%`;
+      if (odRowEl) odRowEl.classList.toggle('charged', player.overdrive >= 80);
     });
   };
 
@@ -428,11 +444,16 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     updateStatsHud();
   });
 
+  events.on(GameEventType.OVERDRIVE_UPDATED, () => {
+    updateStatsHud();
+  });
+
   events.on(GameEventType.FATALITY_STARTED, (data: { guardian: GuardianConfig; reduced?: boolean }) => {
     dice3D.setCanRoll(false);
     rollBtnEl.disabled = true;
     trayCardEl.classList.remove('can-roll');
     turnBannerEl.textContent = `FATALITY · ${data.guardian.fatalityNome}`;
+    fatalityVignetteEl?.classList.add('active');
 
     if (fatalityOverlayEl && !data.reduced) {
       fatalityCardEl?.style.setProperty('--fatality-accent', data.guardian.corPrimaria);
@@ -447,6 +468,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   });
 
   events.on(GameEventType.FATALITY_ENDED, () => {
+    fatalityVignetteEl?.classList.remove('active');
     fatalityOverlayEl?.classList.remove('active');
     updateHudTurn();
   });
@@ -491,12 +513,14 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   container.querySelector('#btn-pause-game')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
+    document.body.dataset.state = 'paused';
     pauseModal.classList.add('open');
   });
 
   container.querySelector('#btn-resume-game')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
+    document.body.dataset.state = 'playing';
     pauseModal.classList.remove('open');
   });
 

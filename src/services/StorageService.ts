@@ -117,9 +117,10 @@ export class StorageService {
   public getPieceStyle(): PieceStyleId {
     try {
       const val = localStorage.getItem(STORAGE_KEYS.PIECE_STYLE);
+      if (!val) return 'PHOENIX';
       return normalizePieceStyleId(val);
     } catch {
-      return 'SCARAB';
+      return 'PHOENIX';
     }
   }
 

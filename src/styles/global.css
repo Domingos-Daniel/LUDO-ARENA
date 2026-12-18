@@ -44,11 +44,30 @@ body {
   position: relative;
   display: flex;
   flex-direction: column;
-  background:
-    linear-gradient(180deg, rgba(6, 12, 26, 0.72) 0%, rgba(7, 15, 31, 0.64) 48%, rgba(4, 10, 22, 0.86) 100%),
-    url('/assets/aistudio/image_87f26214.png') center / cover no-repeat;
+  background-color: #050b16;
   overflow: hidden;
   overflow: clip;
+}
+
+.app-container::before {
+  content: '';
+  position: absolute;
+  inset: -14px;
+  background:
+    linear-gradient(180deg, rgba(6, 12, 26, 0.52) 0%, rgba(7, 15, 31, 0.44) 48%, rgba(4, 10, 22, 0.68) 100%),
+    url('/assets/aistudio/image_87f26214.png') center / cover no-repeat;
+  pointer-events: none;
+  z-index: 0;
+  transition: filter 220ms ease, opacity 220ms ease;
+}
+
+.app-container.in-arena::before {
+  filter: blur(5px) brightness(0.74) saturate(0.95);
+}
+
+#screens-container {
+  position: relative;
+  z-index: 1;
 }
 
 @media (min-width: 900px) {

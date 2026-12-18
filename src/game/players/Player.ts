@@ -16,6 +16,7 @@ export interface Player {
   isWinner: boolean;
   consecutiveSixes: number;
   energy: number;
+  overdrive: number;
   stats: {
     sixesRolled: number;
     piecesCaptured: number;
@@ -52,7 +53,7 @@ export function createPlayer(
   const resolvedStyle: PieceStyleId = pieceStyle
     ? normalizePieceStyleId(pieceStyle)
     : type === 'HUMAN'
-      ? 'SCARAB'
+      ? 'PHOENIX'
       : DEFAULT_BOT_STYLES[color];
 
   return {
@@ -67,6 +68,7 @@ export function createPlayer(
     isWinner: false,
     consecutiveSixes: 0,
     energy: 100,
+    overdrive: 0,
     stats: {
       sixesRolled: 0,
       piecesCaptured: 0,

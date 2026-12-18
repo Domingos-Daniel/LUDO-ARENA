@@ -923,19 +923,20 @@
 }
 
 /* ==========================================================================
-   4-Corner Player HUD Cards (Compact Cosmic Sapphire & Gold on Mobile)
+   4-Corner Player HUD Cards (Sculpted Obsidian & Bronze-Gold + Fatality Bar)
    ========================================================================== */
 
 .player-corner-hud {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(165deg, rgba(19, 34, 60, 0.94) 0%, rgba(10, 19, 36, 0.96) 100%);
-  border: 1.5px solid rgba(212, 175, 55, 0.42);
+  border-radius: 9px;
+  background: linear-gradient(168deg, rgba(14, 24, 42, 0.94) 0%, rgba(8, 15, 28, 0.96) 100%);
+  border: 1.5px solid rgba(199, 156, 60, 0.55);
   box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.5),
+    0 8px 20px rgba(0, 0, 0, 0.62),
+    inset 0 0 0 1px rgba(253, 230, 138, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms ease;
   min-width: 0;
@@ -944,8 +945,8 @@
 @media (min-width: 900px) {
   .player-corner-hud {
     gap: 10px;
-    padding: 9px 12px;
-    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    border-radius: 12px;
   }
 }
 
@@ -956,11 +957,11 @@
 
 .player-corner-hud.active {
   transform: translateY(-1px);
-  border-color: var(--accent-bright);
+  border-color: rgba(253, 224, 71, 0.88);
   box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.6),
-    0 0 0 2px rgba(250, 204, 21, 0.42),
-    0 0 18px rgba(234, 179, 8, 0.28);
+    0 12px 26px rgba(0, 0, 0, 0.7),
+    0 0 0 1.5px rgba(250, 204, 21, 0.44),
+    0 0 22px rgba(234, 179, 8, 0.24);
 }
 
 .player-corner-placeholder {
@@ -970,37 +971,37 @@
 }
 
 .hud-avatar-medallion {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 40% 35%, rgba(255, 255, 255, 0.18), var(--player-tint, #1e3a8a));
-  border: 1.5px solid #fde68a;
+  background: radial-gradient(circle at 40% 35%, rgba(255, 255, 255, 0.16), var(--player-tint, #1e3a8a));
+  border: 1.5px solid #e5bd5a;
   box-shadow:
-    inset 0 2px 4px rgba(255, 255, 255, 0.28),
-    0 3px 8px rgba(0, 0, 0, 0.35);
+    inset 0 2px 4px rgba(255, 255, 255, 0.24),
+    0 3px 8px rgba(0, 0, 0, 0.45);
 }
 
 @media (min-width: 900px) {
   .hud-avatar-medallion {
     width: 44px;
     height: 44px;
-    border-radius: 11px;
+    border-radius: 10px;
     border-width: 2px;
   }
 }
 
-.player-corner-hud[data-color="RED"] { --player-tint: #e11d48; }
-.player-corner-hud[data-color="GREEN"] { --player-tint: #16a34a; }
-.player-corner-hud[data-color="YELLOW"] { --player-tint: #d97706; }
-.player-corner-hud[data-color="BLUE"] { --player-tint: #2563eb; }
+.player-corner-hud[data-color="RED"] { --player-tint: #b91c34; }
+.player-corner-hud[data-color="GREEN"] { --player-tint: #15803d; }
+.player-corner-hud[data-color="YELLOW"] { --player-tint: #c27719; }
+.player-corner-hud[data-color="BLUE"] { --player-tint: #1d4ed8; }
 
 .hud-creature-portrait {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   object-fit: contain;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
 }
@@ -1032,7 +1033,7 @@
 }
 
 .hud-player-name {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--ivory);
   white-space: nowrap;
@@ -1041,7 +1042,7 @@
 }
 
 .hud-player-pct {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   color: var(--accent-bright);
   flex-shrink: 0;
@@ -1054,7 +1055,7 @@
 
 .hud-progress-track {
   width: 100%;
-  height: 4px;
+  height: 3.5px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
@@ -1072,7 +1073,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -1089,6 +1090,84 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+
+/* Discrete Fatality / Overdrive Bar (Prominently displayed on active player card) */
+.hud-overdrive-row {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(212, 175, 55, 0.18);
+}
+
+.player-corner-hud.active .hud-overdrive-row {
+  display: flex;
+}
+
+.player-corner-hud.is-right .hud-overdrive-row {
+  flex-direction: row-reverse;
+}
+
+.hud-overdrive-label {
+  font-family: var(--font-display);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #e5bd5a;
+  flex-shrink: 0;
+}
+
+.hud-overdrive-track {
+  flex: 1;
+  min-width: 0;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(5, 10, 20, 0.85);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  overflow: hidden;
+}
+
+.hud-overdrive-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #9333ea 0%, #ea580c 55%, #fde047 100%);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.6);
+  transition: width 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hud-overdrive-row.charged .hud-overdrive-fill {
+  background: linear-gradient(90deg, #f43f5e 0%, #facc15 55%, #ffffff 100%);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.85);
+}
+
+.hud-overdrive-pct {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #fde68a;
+  flex-shrink: 0;
+}
+
+@media (min-width: 900px) {
+  .hud-overdrive-row {
+    margin-top: 4px;
+    padding-top: 4px;
+    gap: 7px;
+  }
+
+  .hud-overdrive-label {
+    font-size: 0.65rem;
+  }
+
+  .hud-overdrive-track {
+    height: 6px;
+  }
+
+  .hud-overdrive-pct {
+    font-size: 0.72rem;
+  }
 }
 
 /* ==========================================================================

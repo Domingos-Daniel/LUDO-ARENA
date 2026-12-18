@@ -16,6 +16,7 @@ import {
   FatalityDirector,
   FatalityMode,
 } from '../fatality/FatalityDirector';
+import { applyOverdriveGain, OverdriveAction } from '../fatality/OverdriveMeter';
 import { StorageService } from '../../services/StorageService';
 
 export class GameEngine {
@@ -54,11 +55,26 @@ export class GameEngine {
 
     // Default 4 players if none provided
     if (players.length === 0) {
+      let humanStyle: PieceStyleId = 'PHOENIX';
+      try {
+        humanStyle = normalizePieceStyleId(StorageService.getInstance().getPieceStyle());
+      } catch {
+        humanStyle = 'PHOENIX';
+      }
+      const fallbackPool: PieceStyleId[] = ['WYRM', 'SCARAB', 'LEVIATHAN', 'PHOENIX', 'ONI', 'GOLEM'];
+      const usedStyles = new Set<PieceStyleId>([humanStyle]);
+      const pickBotStyle = (preferred: PieceStyleId): PieceStyleId => {
+        const chosen = usedStyles.has(preferred)
+          ? fallbackPool.find((candidate) => !usedStyles.has(candidate)) || preferred
+          : preferred;
+        usedStyles.add(chosen);
+        return chosen;
+      };
       players = [
-        createPlayer('p1', 'Jogador 1', PlayerColor.RED, 'HUMAN', config.piecesPerPlayer),
-        createPlayer('p2', 'Bot Luna', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer),
-        createPlayer('p3', 'Bot Thor', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer),
-        createPlayer('p4', 'Bot Maya', PlayerColor.BLUE, 'BOT_NORMAL', config.piecesPerPlayer),
+        createPlayer('p1', 'Jogador 1', PlayerColor.RED, 'HUMAN', config.piecesPerPlayer, humanStyle),
+        createPlayer('p2', 'Bot Luna', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM')),
+        createPlayer('p3', 'Bot Thor', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB')),
+        createPlayer('p4', 'Bot Maya', PlayerColor.BLUE, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('LEVIATHAN')),
       ];
     }
 
@@ -201,8 +217,10 @@ export class GameEngine {
     if (value === 6) {
       activePlayer.stats.sixesRolled++;
       this.state.consecutiveSixes++;
+      this.updatePlayerOverdrive(activePlayer, 'ROLL_SIX');
     } else {
       this.state.consecutiveSixes = 0;
+      this.updatePlayerOverdrive(activePlayer, 'ROLL');
     }
 
     this.events.emit(GameEventType.DICE_ROLLED, {
@@ -321,6 +339,8 @@ export class GameEngine {
     piece.homeProgress = evaluation.targetHomeProgress;
     piece.progress = evaluation.targetProgress;
 
+    this.updatePlayerOverdrive(activePlayer, 'MOVE_STEP', Math.max(1, steps.length));
+
     this.events.emit(GameEventType.PIECE_MOVED, {
       player: activePlayer,
       piece,
@@ -396,6 +416,7 @@ export class GameEngine {
     // Check if piece reached finish
     if (evaluation.willFinish) {
       activePlayer.stats.piecesFinished++;
+      this.updatePlayerOverdrive(activePlayer, 'FINISH_PIECE');
       this.events.emit(GameEventType.PIECE_FINISHED, {
         player: activePlayer,
         piece,
@@ -545,6 +566,7 @@ export class GameEngine {
           guardian: sequence.guardian,
           allyJubileePieceIds: sequence.allyJubileePieceIds,
         });
+        this.updatePlayerOverdrive(actingPlayer, 'FATALITY_UNLEASHED');
 
         const next = this.pendingPostFatalityAction;
         this.pendingPostFatalityAction = null;
@@ -573,6 +595,7 @@ export class GameEngine {
     });
 
     if (!startedSeq) {
+      this.updatePlayerOverdrive(actingPlayer, 'CAPTURE');
       // Fatality disabled or skipped by CRITICAL_ONLY threshold: emit quick capture & advance
       capturedPieces.forEach((cap) => {
         this.events.emit(GameEventType.PIECE_CAPTURED, {
@@ -850,6 +873,15 @@ export class GameEngine {
       victimName: victimPlayer.name,
       style: styleToUse,
     };
+  }
+
+  private updatePlayerOverdrive(player: Player, action: OverdriveAction, amount: number = 1): void {
+    player.overdrive = applyOverdriveGain(player.overdrive, action, amount);
+    this.events.emit(GameEventType.OVERDRIVE_UPDATED, {
+      player,
+      overdrive: player.overdrive,
+      action,
+    });
   }
 
   public destroy(): void {
