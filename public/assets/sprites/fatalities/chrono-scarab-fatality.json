@@ -1,0 +1,113 @@
+{
+  "frames": {
+    "fatality_0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 208
+      }
+    },
+    "fatality_1": {
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 208
+      }
+    },
+    "fatality_2": {
+      "frame": {
+        "x": 512,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 208
+      }
+    },
+    "fatality_3": {
+      "frame": {
+        "x": 768,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 208
+      }
+    },
+    "fatality_4": {
+      "frame": {
+        "x": 1024,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 208
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 208
+      }
+    }
+  },
+  "meta": {
+    "image": "chrono-scarab-fatality.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 1280,
+      "h": 208
+    },
+    "scale": "1"
+  }
+}
