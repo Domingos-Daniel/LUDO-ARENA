@@ -2,7 +2,7 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
-import { getLocalizedGuardian, t } from '../../services/I18nService';
+import { getLocalizedGuardian, getLocalizedModeName, t } from '../../services/I18nService';
 import {
   PIECE_STYLES,
   PieceStyleId,
@@ -12,7 +12,8 @@ import {
 } from '../../game/board/PieceCatalog';
 import { getGuardianConfig } from '../../game/board/guardians.config';
 import { createGuardianShowcaseCanvas, GuardianShowcaseController } from '../components/GuardianShowcaseCanvas';
-import { createFatalityPreviewCanvas } from '../components/FatalityPreviewCanvas';
+import type { FatalityPreviewController } from '../components/FatalityPreviewCanvas';
+import type { GameModeType } from '../../game/core/GameConfig';
 
 const MUSIC_ON_SVG = `
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -48,6 +49,7 @@ export function createMainMenu(): HTMLElement {
       : rawSavedName;
   const stats = storage.getStats();
   let selectedStyle: PieceStyleId = normalizePieceStyleId(storage.getPieceStyle());
+  let selectedMode: GameModeType = 'Classic';
 
   const initials =
     playerName
@@ -117,6 +119,13 @@ export function createMainMenu(): HTMLElement {
   };
 
   const musicMuted = audio.isMusicMuted();
+  const menuModes: Array<{ id: GameModeType; title: string; mark: string }> = [
+    { id: 'Classic', title: t('modeClassicTitle'), mark: '✦' },
+    { id: 'Quick', title: t('modeQuickTitle'), mark: '➤' },
+    { id: 'Blitz', title: t('modeBlitzTitle'), mark: '◷' },
+    { id: 'Power', title: t('modePowerTitle'), mark: '✧' },
+    { id: 'Tournament', title: t('modeTournamentTitle'), mark: '♛' },
+  ];
 
   container.innerHTML = `
     <div class="realms-menu-shell">
@@ -171,12 +180,26 @@ export function createMainMenu(): HTMLElement {
             <span class="realms-tagline">${t('menuTagline')}</span>
           </div>
 
+          <section class="realms-mode-picker" aria-label="${t('modesTitle')}">
+            <h2 class="realms-mode-picker-title">${t('modesTitle')}</h2>
+            <div class="realms-mode-options" role="group" aria-label="${t('modesTitle')}">
+              ${menuModes.map((mode) => `
+                <button type="button" class="realms-mode-option ${mode.id === selectedMode ? 'selected' : ''}"
+                  data-mode-id="${mode.id}" aria-pressed="${mode.id === selectedMode}">
+                  <span class="realms-mode-mark" aria-hidden="true">${mode.mark}</span>
+                  <span>${mode.title}</span>
+                </button>
+              `).join('')}
+            </div>
+          </section>
+
           <div class="realms-nav-buttons">
             <button class="btn-primary realms-play-cta" id="btn-play" aria-label="${t('menuPlay')}">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <polygon points="5 3 19 12 5 21 5 3"/>
               </svg>
               <span>${t('menuPlay')}</span>
+              <span class="realms-play-mode-label">${getLocalizedModeName(selectedMode)}</span>
             </button>
 
             <button class="realms-rail-btn" id="btn-modes" aria-label="${t('menuModes')}">
@@ -273,12 +296,9 @@ export function createMainMenu(): HTMLElement {
     slot.appendChild(showcaseController.canvas);
   };
 
-  const fatalityPreviewPlayer = createFatalityPreviewCanvas((label) => {
-    if (previewStep) previewStep.textContent = label;
-  });
-  previewStage?.appendChild(fatalityPreviewPlayer.canvas);
+  let fatalityPreviewPlayer: FatalityPreviewController | null = null;
 
-  const playFatalityPreview = () => {
+  const playFatalityPreview = async () => {
     const guardian = getGuardianConfig(selectedStyle);
     const loc = getLocalizedGuardian(selectedStyle);
     previewCard?.style.setProperty('--guardian-accent', guardian.corPrimaria);
@@ -289,16 +309,24 @@ export function createMainMenu(): HTMLElement {
     showcaseController?.setPaused(true);
     audio.playSfx(guardian.sfxKey);
     haptic.medium();
+    if (!fatalityPreviewPlayer) {
+      const { createFatalityPreviewCanvas } = await import('../components/FatalityPreviewCanvas');
+      if (!container.isConnected || !previewStage) return;
+      fatalityPreviewPlayer = createFatalityPreviewCanvas((label) => {
+        if (previewStep) previewStep.textContent = label;
+      });
+      previewStage.appendChild(fatalityPreviewPlayer.canvas);
+    }
     fatalityPreviewPlayer.play(selectedStyle);
   };
 
   container.querySelector('#btn-replay-fatality-preview')?.addEventListener('click', () => {
-    playFatalityPreview();
+    void playFatalityPreview();
   });
 
   container.querySelector('#btn-close-fatality-preview')?.addEventListener('click', () => {
     audio.playSfx('button');
-    fatalityPreviewPlayer.stop();
+    fatalityPreviewPlayer?.stop();
     showcaseController?.setPaused(false);
     previewModal?.classList.remove('open');
   });
@@ -350,17 +378,33 @@ export function createMainMenu(): HTMLElement {
 
     showcaseMount.querySelector('#btn-preview-fatality')?.addEventListener('click', () => {
       previewModal?.classList.add('open');
-      playFatalityPreview();
+      void playFatalityPreview();
     });
   };
 
   bindGuardianListeners();
   mountShowcaseCanvas();
 
+  container.querySelectorAll<HTMLButtonElement>('.realms-mode-option').forEach((button) => {
+    button.addEventListener('click', () => {
+      selectedMode = button.dataset.modeId as GameModeType;
+      container.querySelectorAll<HTMLButtonElement>('.realms-mode-option').forEach((option) => {
+        const isSelected = option === button;
+        option.classList.toggle('selected', isSelected);
+        option.setAttribute('aria-pressed', String(isSelected));
+      });
+      const playModeLabel = container.querySelector('.realms-play-mode-label');
+      if (playModeLabel) playModeLabel.textContent = getLocalizedModeName(selectedMode);
+      container.querySelector('#btn-play')?.setAttribute('aria-label', `${t('menuPlay')} · ${getLocalizedModeName(selectedMode)}`);
+      audio.playSfx('button');
+      haptic.light();
+    });
+  });
+
   container.querySelector('#btn-play')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.medium();
-    nav.navigate('PLAYER_SETUP', { mode: 'Classic' });
+    nav.navigate('PLAYER_SETUP', { mode: selectedMode });
   });
 
   container.querySelector('#btn-classic-quick')?.addEventListener('click', () => {

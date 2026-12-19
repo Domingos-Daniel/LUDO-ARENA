@@ -17,7 +17,7 @@ import {
   FatalityMode,
 } from '../fatality/FatalityDirector';
 import { applyOverdriveGain, OverdriveAction } from '../fatality/OverdriveMeter';
-import { getStepHopDurationMs } from '../board/guardians.config';
+import { getStepHopDurationMs, normalizeGuardianId } from '../board/guardians.config';
 import { StorageService } from '../../services/StorageService';
 import { t } from '../../services/I18nService';
 import {
@@ -26,6 +26,7 @@ import {
   createBotPowerHand,
   createInitialPowerSlots,
 } from '../modes/PowerCatalog';
+import { getGuardianTerrainCell, getGuardianTerrainProfile } from '../modes/PowerTerrain';
 
 export class GameEngine {
   private events: GameEventBus;
@@ -140,6 +141,10 @@ export class GameEngine {
 
   public getActivePlayer(): Player {
     return this.state.players[this.state.activePlayerIndex];
+  }
+
+  public isGuardianTerrainEnabled(): boolean {
+    return this.config.mode === 'Power';
   }
 
   public getFatalityDirector(): FatalityDirector {
@@ -415,6 +420,21 @@ export class GameEngine {
           diceValue: effectiveDice,
         });
 
+        // Keep the six bonus even when an exact-finish rule or blockade leaves
+        // no legal pawn move. Three consecutive sixes are handled above.
+        if (value === 6 && this.config.extraTurnOnSix) {
+          this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
+            player: activePlayer,
+            reason: t('reasonRolledSix'),
+          });
+          this.botTimeout = setTimeout(() => {
+            if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+              this.startTurn();
+            }
+          }, Math.round(380 / this.speedMultiplier));
+          return;
+        }
+
         this.botTimeout = setTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false);
@@ -423,6 +443,30 @@ export class GameEngine {
       }
 
       this.state.phase = TurnPhase.SELECTING_PIECE;
+
+      // A six must bring a pawn out when the player has no active pawn on
+      // either the main track or the home lane. With all reserve pawns
+      // equivalent, deploy the first valid one automatically.
+      const hasActivePawnOnTrack = activePlayer.pieces.some(
+        (piece) => piece.state === PieceState.BOARD || piece.state === PieceState.HOME_PATH
+      );
+      const mandatoryBaseExit =
+        activePlayer.type === 'HUMAN' &&
+        value === 6 &&
+        !hasActivePawnOnTrack &&
+        validPieces.find((piece) => piece.state === PieceState.BASE);
+      if (mandatoryBaseExit) {
+        this.botTimeout = setTimeout(() => {
+          if (
+            myToken === this.turnToken &&
+            this.state.phase === TurnPhase.SELECTING_PIECE &&
+            this.getActivePlayer().id === activePlayer.id
+          ) {
+            this.movePiece(mandatoryBaseExit.id);
+          }
+        }, Math.round(280 / this.speedMultiplier));
+        return;
+      }
 
       // Auto-move immediately whenever a human player has only 1 valid movable piece
       // and isn't holding an unused tactical power during this turn
@@ -536,8 +580,13 @@ export class GameEngine {
       : Math.max(1, steps.length) * getStepHopDurationMs(false, this.speedMultiplier);
 
     const myToken = this.turnToken;
+    let terrainResolved = false;
     const finalizeMoveTurn = () => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+      if (!terrainResolved) {
+        terrainResolved = true;
+        this.resolveGuardianTerrain(activePlayer, piece, evaluation.targetState, evaluation.targetBoardPosition);
+      }
       if (bonusTurn) {
         this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
           player: activePlayer,
@@ -643,6 +692,56 @@ export class GameEngine {
     }
 
     return true;
+  }
+
+  private resolveGuardianTerrain(
+    player: Player,
+    piece: PieceModel,
+    targetState: PieceState,
+    targetPosition: number
+  ): void {
+    if (!this.isGuardianTerrainEnabled() || targetState !== PieceState.BOARD || targetPosition < 0) return;
+    const owner = this.state.players.find((candidate) => getGuardianTerrainCell(candidate.color) === targetPosition);
+    if (!owner) return;
+
+    const profile = getGuardianTerrainProfile(owner.pieceStyle);
+    const isOwner = owner.id === player.id;
+    const fromPosition = targetPosition;
+    let stepDelta = 0;
+    let effect: 'BOOST' | 'SHIELD' | 'WALL' | 'TRAP';
+
+    if (!isOwner) {
+      const nextProgress = Math.max(0, piece.progress - profile.trapSteps);
+      stepDelta = nextProgress - piece.progress;
+      piece.progress = nextProgress;
+      piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
+      effect = 'TRAP';
+    } else if (profile.blessing === 'BOOST') {
+      const nextProgress = Math.min(50, piece.progress + 2);
+      stepDelta = nextProgress - piece.progress;
+      piece.progress = nextProgress;
+      piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
+      effect = 'BOOST';
+    } else if (profile.blessing === 'SHIELD') {
+      piece.shielded = true;
+      effect = 'SHIELD';
+    } else {
+      piece.isWall = true;
+      effect = 'WALL';
+    }
+
+    this.events.emit(GameEventType.POWER_TERRAIN_TRIGGERED, {
+      player,
+      owner,
+      piece,
+      guardianId: normalizeGuardianId(owner.pieceStyle),
+      cellIndex: targetPosition,
+      fromPosition,
+      toPosition: piece.boardPosition,
+      stepDelta,
+      effect,
+      isOwner,
+    });
   }
 
   private handlePlayerCompletedMatch(winner: Player): void {
@@ -1057,6 +1156,49 @@ export class GameEngine {
 
     this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players, cellIndex, count: chosen.length });
     return { cellIndex, count: chosen.length };
+  }
+
+  /** Development-only fixture: stage a human pawn one step before a friendly or rival Power rune. */
+  public debugPrepareGuardianTerrainLanding(targetRival: boolean): number | null {
+    if (!this.isGuardianTerrainEnabled() || this.state.phase === TurnPhase.GAME_OVER) return null;
+    const actor = this.state.players.find((player) => player.type === 'HUMAN' && !player.isWinner);
+    if (!actor) return null;
+    const owner = targetRival
+      ? this.state.players.find((player) => player.id !== actor.id && !player.isWinner)
+      : actor;
+    if (!owner) return null;
+
+    this.clearTurnTimer();
+    this.turnToken++;
+    this.waitingForWinnerChoice = false;
+    const piece = actor.pieces.find((candidate) => candidate.state !== PieceState.FINISHED);
+    if (!piece) return null;
+
+    this.state.players.forEach((player) => player.pieces.forEach((candidate) => {
+      if (candidate.state === PieceState.FINISHED || candidate === piece) return;
+      candidate.state = PieceState.BASE;
+      candidate.boardPosition = -1;
+      candidate.homeProgress = -1;
+      candidate.progress = 0;
+      candidate.shielded = false;
+      candidate.frozen = false;
+      candidate.isWall = false;
+    }));
+    const cellIndex = getGuardianTerrainCell(owner.color);
+    const sourcePosition = (cellIndex + 51) % 52;
+    piece.state = PieceState.BOARD;
+    piece.boardPosition = sourcePosition;
+    piece.homeProgress = -1;
+    piece.progress = (sourcePosition - COLOR_PATHS[actor.color].startIndex + 52) % 52;
+    piece.shielded = false;
+    piece.frozen = false;
+    piece.isWall = false;
+    this.state.activePlayerIndex = this.state.players.findIndex((player) => player.id === actor.id);
+    this.state.lastDiceValue = null;
+    this.state.validPieceIds = [];
+    this.state.phase = TurnPhase.WAITING_FOR_ROLL;
+    this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players, cellIndex, debugPowerTerrain: true });
+    return cellIndex;
   }
 
   /**

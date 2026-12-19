@@ -45,6 +45,16 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
         </div>
       </div>
 
+      ${engine.isGuardianTerrainEnabled() ? `
+        <div class="debug-section">
+          <span class="debug-label">${t('debugPowerTerrain')}</span>
+          <div class="debug-row">
+            <button type="button" class="debug-btn-action" id="btn-debug-own-rune">${t('debugPowerOwnRune')}</button>
+            <button type="button" class="debug-btn-action" id="btn-debug-rival-rune">${t('debugPowerRivalRune')}</button>
+          </div>
+        </div>
+      ` : ''}
+
       <div class="debug-section">
         <span class="debug-label">${t('debugTestKill')}</span>
         <div class="debug-kill-grid">
@@ -113,6 +123,20 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
       panel.classList.remove('open');
     });
   });
+
+  const testTerrainLanding = (targetRival: boolean) => {
+    const cellIndex = engine.debugPrepareGuardianTerrainLanding(targetRival);
+    if (cellIndex === null) {
+      statusEl.textContent = t('debugPowerRuneFail');
+      return;
+    }
+    randomService.forceNextRoll(1);
+    engine.rollDice();
+    statusEl.textContent = t('debugPowerRunePrepared', { cell: cellIndex });
+    panel.classList.remove('open');
+  };
+  panel.querySelector('#btn-debug-own-rune')?.addEventListener('click', () => testTerrainLanding(false));
+  panel.querySelector('#btn-debug-rival-rune')?.addEventListener('click', () => testTerrainLanding(true));
 
   const triggerDebugKill = (style?: PieceStyleId) => {
     haptic.medium();

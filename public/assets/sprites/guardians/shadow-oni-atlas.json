@@ -342,7 +342,7 @@
     }
   },
   "meta": {
-    "image": "shadow-oni-atlas.png",
+    "image": "shadow-oni-atlas.webp",
     "format": "RGBA8888",
     "size": {
       "w": 768,

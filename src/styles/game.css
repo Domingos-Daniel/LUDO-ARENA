@@ -71,6 +71,65 @@
   position: relative;
 }
 
+.arena-loading-overlay {
+  position: absolute;
+  z-index: 60;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #fff7dc;
+  background: radial-gradient(ellipse at center, rgba(14, 24, 48, 0.8), rgba(5, 10, 24, 0.92));
+  backdrop-filter: blur(5px);
+  transition: opacity 180ms ease;
+}
+
+.arena-loading-overlay.is-complete {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.arena-loading-mark {
+  color: #f8d56b;
+  font-size: 30px;
+  line-height: 1;
+  text-shadow: 0 0 18px rgba(248, 213, 107, 0.8);
+  animation: arena-loading-pulse 1.1s ease-in-out infinite alternate;
+}
+
+.arena-loading-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.arena-loading-track {
+  width: min(220px, 45%);
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 1px rgba(248, 213, 107, 0.24);
+}
+
+.arena-loading-bar-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d99b2b, #fff0a5);
+  transition: transform 120ms ease-out;
+}
+
+@keyframes arena-loading-pulse {
+  from { transform: scale(0.9); opacity: 0.68; }
+  to { transform: scale(1.08); opacity: 1; }
+}
+
 .game-board-viewport canvas {
   display: block;
   touch-action: none;
@@ -807,6 +866,50 @@
   transform: scale(0.95);
 }
 
+/* Keep match actions quiet until the player asks for them. */
+.controls-btn-row { position: relative; display: flex; align-items: center; gap: 6px; }
+.game-controls-panel .controls-mode-sub { display: none; }
+.game-utility-menu { position: relative; }
+.game-utility-menu > summary { list-style: none; cursor: pointer; min-width: 36px; padding: 0 9px; font-size: 1.2rem; line-height: 1; }
+.game-utility-menu > summary::-webkit-details-marker { display: none; }
+.game-utility-popover { position: absolute; z-index: 80; top: calc(100% + 8px); right: 0; display: grid; grid-template-columns: repeat(2, minmax(42px, 1fr)); gap: 6px; min-width: 112px; padding: 8px; border: 1px solid rgba(212,175,55,.5); border-radius: 10px; background: rgba(8,15,28,.98); box-shadow: 0 12px 28px rgba(0,0,0,.6); }
+.game-utility-popover .btn-table-action { min-height: 36px; }
+.guardian-dice-options { position: relative; margin-top: 2px; }
+.guardian-dice-options > summary { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; color: #c7d2e2; font-size: .62rem; cursor: pointer; list-style: none; }
+.guardian-dice-options > summary::-webkit-details-marker { display: none; }
+.guardian-dice-options[open] .guardian-dice-controls.visible { display: flex; }
+.guardian-dice-options:not([open]) .guardian-dice-controls { display: none; }
+.guardian-dice-options .guardian-dice-charges { margin: 0; padding: 1px 5px; border-radius: 5px; background: rgba(212,175,55,.14); }
+
+.setup-power-terrain-note {
+  margin: 0 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(212, 175, 55, .42);
+  border-radius: 12px;
+  background: linear-gradient(110deg, rgba(120, 53, 15, .28), rgba(12, 23, 43, .76));
+  color: #fde68a;
+  font-size: .85rem;
+  line-height: 1.45;
+}
+
+.slot-power-terrain-note {
+  display: block;
+  margin-top: 5px;
+  color: #fde68a;
+  font-size: .72rem;
+  line-height: 1.35;
+}
+
+.game-screen.has-power-terrain .game-controls-panel .controls-mode-sub {
+  display: block !important;
+  max-width: 190px;
+  color: #fde68a;
+  font-size: .56rem;
+  line-height: 1.25;
+}
+.guardian-dice-controls { gap: 5px; }
+.game-controls-panel .blitz-timer-readout { margin-left: auto; }
+
 /* ==========================================================================
    Tournament Stepper HUD + Mobile-First Power Dock (Zero Board Overlap)
    ========================================================================== */
@@ -1084,6 +1187,39 @@
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
   }
+}
+
+/* Give the board more vertical room on phones so the guardian figures read at a glance. */
+@media (max-width: 699px) {
+  .game-screen {
+    padding-top: calc(var(--safe-top) + 2px);
+    padding-bottom: calc(var(--safe-bottom) + 3px);
+    gap: 2px 4px;
+  }
+  .game-controls-panel { min-height: 32px; padding: 2px 5px; gap: 4px; }
+  .player-corner-hud { min-height: 46px; padding: 3px 5px; gap: 4px; }
+  .hud-avatar-medallion { width: 27px; height: 27px; }
+  .hud-creature-portrait { width: 23px; height: 23px; }
+  .hud-player-meta { gap: 1px; }
+  .player-corner-hud.active .hud-overdrive-row { margin-top: 0; padding-top: 1px; }
+  .hud-overdrive-label { font-size: .44rem; }
+  .hud-overdrive-pct { font-size: .5rem; }
+  .dice-tray-card { min-height: 48px; gap: 6px; padding: 3px 6px; }
+  .dice-felt-well { width: 40px; height: 40px; border-radius: 9px; }
+  .dice-felt-well img, .dice-felt-well canvas { max-width: 35px; max-height: 35px; }
+  .dice-tray-action-btn { min-height: 36px; padding: 0 10px; font-size: .72rem; }
+  .dice-tray-status { font-size: .72rem; }
+  .dice-tray-turn-label { font-size: .61rem; }
+  .game-screen.has-powers .power-dock { padding: 3px 5px; gap: 3px; }
+  .game-screen.has-powers .power-btn { min-height: 39px; padding: 3px 5px; row-gap: 1px; }
+  .game-screen.has-powers .power-btn-name { font-size: .61rem; }
+}
+
+@media (max-width: 699px) and (max-height: 700px) {
+  .player-corner-hud { min-height: 42px; }
+  .game-screen.has-powers .power-btn { min-height: 34px; }
+  .game-screen.has-powers .power-dock { gap: 2px; }
+  .dice-tray-card { min-height: 44px; }
 }
 
 .power-swap-strip {

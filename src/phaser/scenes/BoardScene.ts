@@ -26,7 +26,6 @@ import {
   computeNormalizedSpriteSize,
   getAtlasJsonPath,
   getAtlasTextureKey,
-  getFatalitySheetTextureKey,
   getFatalityStageScale,
   getGuardianConfig,
   getStepHopDurationMs,
@@ -36,6 +35,7 @@ import {
 import { getForwardDirectionDx } from '../../game/board/BoardModel';
 import { ActiveFatalitySequence } from '../../game/fatality/FatalityDirector';
 import { POWER_CATALOG, PowerId } from '../../game/modes/PowerCatalog';
+import { getGuardianTerrainCell, getGuardianTerrainProfile } from '../../game/modes/PowerTerrain';
 import { AudioService, SoundEffect } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
@@ -60,7 +60,6 @@ interface PieceVisual {
   activeAnimState?: AnimationState;
   activeTargetHeight?: number;
   livingTween?: Phaser.Tweens.Tween;
-  shadowTween?: Phaser.Tweens.Tween;
   pieceIndex: number;
   badge?: Phaser.GameObjects.Container;
   badgeText?: Phaser.GameObjects.Text;
@@ -116,31 +115,18 @@ export class BoardScene extends Phaser.Scene {
   }
 
   public preload(): void {
-    GUARDIAN_IDS.forEach((gid) => {
+    const usedGuardianIds = [...new Set(this.engine.getState().players.map((player) => normalizeGuardianId(player.pieceStyle)))];
+    usedGuardianIds.forEach((gid) => {
       const manifest = GUARDIANS_MANIFEST[gid];
       const baseAtlasKey = getAtlasTextureKey(gid);
       if (!this.textures.exists(baseAtlasKey)) {
         this.load.atlas(baseAtlasKey, manifest.assets.baseAtlas, getAtlasJsonPath(manifest.assets.baseAtlas));
       }
-
-      const fatalitySheetKey = getFatalitySheetTextureKey(gid);
-      if (!this.textures.exists(fatalitySheetKey)) {
-        this.load.atlas(
-          fatalitySheetKey,
-          manifest.assets.fatalitySheet,
-          getAtlasJsonPath(manifest.assets.fatalitySheet)
-        );
-      }
-
-      const legacyCfg = getGuardianConfig(gid);
-      legacyCfg.fatalityFrames.forEach((frame) => {
-        if (!this.textures.exists(frame.key)) {
-          this.load.image(frame.key, frame.path);
-        }
-      });
     });
 
-    if (!this.textures.exists(PHOENIX_NOBASE_TEXTURE_KEY)) {
+    this.load.on(Phaser.Loader.Events.PROGRESS, (progress: number) => this.updateArenaLoading(progress));
+
+    if (usedGuardianIds.includes('solar-phoenix') && !this.textures.exists(PHOENIX_NOBASE_TEXTURE_KEY)) {
       this.load.spritesheet(PHOENIX_NOBASE_TEXTURE_KEY, PHOENIX_NOBASE_STRIP_PATH, {
         frameWidth: PHOENIX_NOBASE_FRAME_WIDTH,
         frameHeight: PHOENIX_NOBASE_FRAME_HEIGHT,
@@ -168,6 +154,7 @@ export class BoardScene extends Phaser.Scene {
     this.createPieces();
     this.updateAllPiecePositions();
     this.setupEngineEventListeners();
+    this.updateArenaLoading(1, true);
 
     const initialActive = this.engine.getActivePlayer();
     if (initialActive) {
@@ -568,10 +555,10 @@ export class BoardScene extends Phaser.Scene {
   private registerGuardianAnimations(): void {
     const baseStates: AnimationState[] = ['idle', 'offArena', 'moveTile', 'victoryCenter', 'allyJubilee'];
 
-    GUARDIAN_IDS.forEach((gid: GuardianId) => {
+    const usedGuardianIds = [...new Set(this.engine.getState().players.map((player) => normalizeGuardianId(player.pieceStyle)))];
+    usedGuardianIds.forEach((gid: GuardianId) => {
       const manifest = GUARDIANS_MANIFEST[gid];
       const baseAtlasKey = getAtlasTextureKey(gid);
-      const fatalitySheetKey = getFatalitySheetTextureKey(gid);
 
       if (this.textures.exists(baseAtlasKey)) {
         const tex = this.textures.get(baseAtlasKey);
@@ -594,23 +581,20 @@ export class BoardScene extends Phaser.Scene {
         });
       }
 
-      const fatSpec = manifest.animations.fatality;
-      if (!this.anims.exists(fatSpec.key) && this.textures.exists(fatalitySheetKey)) {
-        const tex = this.textures.get(fatalitySheetKey);
-        const frames = Array.from({ length: fatSpec.frames }, (_, i) => `fatality_${i}`)
-          .filter((frameName) => tex.has(frameName))
-          .map((frameName) => ({ key: fatalitySheetKey, frame: frameName }));
-
-        if (frames.length > 0) {
-          this.anims.create({
-            key: fatSpec.key,
-            frames,
-            frameRate: Math.max(4, (frames.length * 1000) / Math.max(400, fatSpec.durationMs)),
-            repeat: 0,
-          });
-        }
-      }
     });
+  }
+
+  private updateArenaLoading(progress: number, complete = false): void {
+    const overlay = document.getElementById('arena-loading');
+    if (!overlay) return;
+    const bar = overlay.querySelector<HTMLElement>('.arena-loading-bar-fill');
+    const value = Math.round(Math.max(0, Math.min(1, progress)) * 100);
+    overlay.setAttribute('aria-valuenow', String(value));
+    if (bar) bar.style.transform = `scaleX(${value / 100})`;
+    if (complete) {
+      overlay.classList.add('is-complete');
+      window.setTimeout(() => overlay.remove(), 180);
+    }
   }
 
   /**
@@ -618,9 +602,10 @@ export class BoardScene extends Phaser.Scene {
    */
   private getTargetHeightForState(gid: GuardianId, state: PieceState): number {
     const metrics = GUARDIAN_SPRITE_METRICS[gid];
-    if (state === PieceState.BASE) return metrics.yardHeightPx;
-    if (state === PieceState.FINISHED) return metrics.centerHeightPx;
-    return metrics.targetHeightPx;
+    const mobileScale = window.matchMedia('(max-width: 699px)').matches ? 1.16 : 1;
+    if (state === PieceState.BASE) return metrics.yardHeightPx * mobileScale;
+    if (state === PieceState.FINISHED) return metrics.centerHeightPx * mobileScale;
+    return metrics.targetHeightPx * mobileScale;
   }
 
   /**
@@ -737,11 +722,6 @@ export class BoardScene extends Phaser.Scene {
       visual.livingTween.remove();
       visual.livingTween = undefined;
     }
-    if (visual.shadowTween) {
-      visual.shadowTween.stop();
-      visual.shadowTween.remove();
-      visual.shadowTween = undefined;
-    }
     visual.pawnBody.setScale(1, 1);
     visual.pawnBody.setAngle(0);
     visual.pawnBody.y = 0;
@@ -750,19 +730,26 @@ export class BoardScene extends Phaser.Scene {
   private startLivingIdleAnimation(visual: PieceVisual, animState: AnimationState): void {
     this.stopLivingIdleAnimation(visual);
 
+    // Keep yard pieces on a stable idle pose. Animating all 16 reserve pieces
+    // adds a large amount of continuous work before they enter the board.
+    if (animState === 'offArena') {
+      const baseShadowScale = 1.24;
+      visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(0.5);
+      return;
+    }
+
     const gid = normalizeGuardianId(visual.styleId);
-    const isInYard = animState === 'offArena';
     const isFloating = gid === 'solar-phoenix' || gid === 'astral-golem';
     const isAquatic = gid === 'void-leviathan';
-    const liftY = isFloating ? (isInYard ? -8.5 : -6.2) : isInYard ? -4.8 : -3.4;
-    const breathDuration = (isInYard ? 820 : 760) + (visual.pieceIndex % 4) * 95;
+    const liftY = isFloating ? -6.2 : -3.4;
+    const breathDuration = 760 + (visual.pieceIndex % 4) * 95;
     const phaseDelay = (visual.pieceIndex * 165) % 620;
 
     visual.livingTween = this.tweens.add({
       targets: visual.pawnBody,
       y: liftY,
-      scaleX: isInYard ? 1.055 : 1.045,
-      scaleY: isInYard ? 0.955 : 0.962,
+      scaleX: 1.045,
+      scaleY: 0.962,
       angle: isAquatic || isFloating ? 2.6 : 1.9,
       yoyo: true,
       repeat: -1,
@@ -771,20 +758,10 @@ export class BoardScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
 
-    const baseShadowScale = isInYard ? 1.24 : 1.08;
-    visual.shadow.setScale(baseShadowScale, baseShadowScale);
-    visual.shadow.setAlpha(0.5);
-    visual.shadowTween = this.tweens.add({
-      targets: visual.shadow,
-      scaleX: baseShadowScale * 0.82,
-      scaleY: baseShadowScale * 0.82,
-      alpha: 0.3,
-      yoyo: true,
-      repeat: -1,
-      delay: phaseDelay,
-      duration: breathDuration,
-      ease: 'Sine.easeInOut',
-    });
+    const baseShadowScale = 1.08;
+    // The subtle body breathing already communicates life. Keep its contact
+    // shadow static to avoid a second infinite tween for every board piece.
+    visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(0.42);
   }
 
   private setPieceAnimationState(
@@ -798,7 +775,6 @@ export class BoardScene extends Phaser.Scene {
     const manifest = GUARDIANS_MANIFEST[gid];
     const animSpec = manifest.animations[animState];
     const baseAtlas = getAtlasTextureKey(gid);
-    const fatalitySheet = getFatalitySheetTextureKey(gid);
     const resolvedHeight =
       targetHeightPx ?? GUARDIAN_SPRITE_METRICS[gid].targetHeightPx;
 
@@ -866,26 +842,6 @@ export class BoardScene extends Phaser.Scene {
         : animState === 'moveTile'
           ? -1
           : 0;
-
-    if (animState === 'fatality') {
-      if (this.anims.exists(animSpec.key) && this.textures.exists(fatalitySheet)) {
-        const tex = this.textures.get(fatalitySheet);
-        if (tex.has('fatality_0')) {
-          visual.pawnSprite.setTexture(fatalitySheet, 'fatality_0');
-        }
-        this.applyNormalizedSpriteSize(visual, 'fatality', resolvedHeight);
-        const frameRate = Math.max(
-          3.5,
-          (animSpec.frames * 1000) / stripDuration
-        );
-        visual.pawnSprite.play({
-          key: animSpec.key,
-          frameRate,
-          repeat: 0,
-        });
-        return;
-      }
-    }
 
     if (this.anims.exists(animSpec.key) && this.textures.exists(baseAtlas)) {
       const firstFrame = `${animState}_0`;
@@ -1215,6 +1171,72 @@ export class BoardScene extends Phaser.Scene {
         this.drawVectorStar(starG, sx, sy + 1.2, 5, 12.2, 5.4, 0x78350f, 0x451a03);
         this.drawVectorStar(starG, sx, sy, 5, 11.8, 5.2, 0xfde047, 0xb45309);
         this.boardLayer.add(starG);
+      }
+
+      if (this.engine.isGuardianTerrainEnabled()) {
+        const owner = this.engine.getState().players.find((player) => getGuardianTerrainCell(player.color) === index);
+        if (owner) {
+          const profile = getGuardianTerrainProfile(owner.pieceStyle);
+          const mx = (coord.gridX + 0.5) * this.cellSize;
+          const my = (coord.gridY + 0.5) * this.cellSize;
+          const marker = this.add.container(mx, my).setDepth(8);
+          const glow = this.add.circle(0, 0, 23, profile.accent, 0.42);
+          const badge = this.add.circle(0, 0, 15, 0x111827, 1).setStrokeStyle(2.4, profile.accent, 1);
+          const core = this.add.circle(0, 0, 4, profile.accent, 0.95).setStrokeStyle(1, 0xfff7d6, 1);
+          const glyph = this.add.graphics();
+          glyph.lineStyle(2.4, 0xfff7d6, 1);
+          glyph.fillStyle(profile.accent, 0.92);
+          if (profile.blessing === 'BOOST') {
+            glyph.fillTriangle(-2, -10, 8, -1, -2, 8);
+            glyph.fillTriangle(-9, -10, 1, -1, -9, 8);
+            glyph.lineBetween(-8, 10, 8, 10);
+          } else if (profile.blessing === 'SHIELD') {
+            glyph.fillPoints([
+              new Phaser.Math.Vector2(0, -11),
+              new Phaser.Math.Vector2(9, -7),
+              new Phaser.Math.Vector2(7, 3),
+              new Phaser.Math.Vector2(0, 10),
+              new Phaser.Math.Vector2(-7, 3),
+              new Phaser.Math.Vector2(-9, -7),
+            ], true);
+            glyph.strokePoints([
+              new Phaser.Math.Vector2(0, -11),
+              new Phaser.Math.Vector2(9, -7),
+              new Phaser.Math.Vector2(7, 3),
+              new Phaser.Math.Vector2(0, 10),
+              new Phaser.Math.Vector2(-7, 3),
+              new Phaser.Math.Vector2(-9, -7),
+            ], true);
+          } else {
+            glyph.fillRoundedRect(-8, -8, 16, 16, 2);
+            glyph.strokeRoundedRect(-8, -8, 16, 16, 2);
+            glyph.lineBetween(-5, -3, 5, -3);
+            glyph.lineBetween(-5, 2, 5, 2);
+          }
+
+          const blessingLabel = profile.blessing === 'BOOST' ? '+2' : '+1';
+          const blessingBadge = this.add.graphics();
+          blessingBadge.fillStyle(0x052e1b, 1);
+          blessingBadge.fillRoundedRect(-23, -23, 20, 12, 4);
+          blessingBadge.lineStyle(1, 0xfde68a, 1);
+          blessingBadge.strokeRoundedRect(-23, -23, 20, 12, 4);
+          const blessingText = this.add.text(-13, -17, blessingLabel, {
+            fontFamily: 'Arial, sans-serif', fontSize: '9px', fontStyle: 'bold', color: '#fef3c7',
+          }).setOrigin(0.5);
+
+          const trapBadge = this.add.graphics();
+          trapBadge.fillStyle(0x450a0a, 1);
+          trapBadge.fillRoundedRect(3, 11, 20, 12, 4);
+          trapBadge.lineStyle(1, 0xfca5a5, 1);
+          trapBadge.strokeRoundedRect(3, 11, 20, 12, 4);
+          const trapText = this.add.text(13, 17, `−${profile.trapSteps}`, {
+            fontFamily: 'Arial, sans-serif', fontSize: '9px', fontStyle: 'bold', color: '#fff1f2',
+          }).setOrigin(0.5);
+
+          marker.add([glow, badge, glyph, core, blessingBadge, blessingText, trapBadge, trapText]);
+          this.boardLayer.add(marker);
+          this.tweens.add({ targets: glow, alpha: { from: 0.14, to: 0.5 }, scale: { from: 0.84, to: 1.12 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+        }
       }
     });
   }
@@ -1770,6 +1792,42 @@ export class BoardScene extends Phaser.Scene {
       );
     });
 
+    events.on(GameEventType.POWER_TERRAIN_TRIGGERED, (data: any) => {
+      const coord = MAIN_PATH_GRID_COORDS[data.cellIndex];
+      if (!coord) return;
+      const x = (coord.gridX + 0.5) * this.cellSize;
+      const y = (coord.gridY + 0.5) * this.cellSize;
+      const profile = getGuardianTerrainProfile(data.owner.pieceStyle);
+      const guardianName = getLocalizedGuardian(data.owner.pieceStyle).name;
+      const callout = data.effect === 'TRAP'
+        ? t('powerTerrainTrapCallout', { guardian: guardianName, steps: Math.abs(data.stepDelta) })
+        : data.effect === 'BOOST'
+          ? t('powerTerrainBoostCallout')
+          : data.effect === 'SHIELD'
+            ? t('powerTerrainShieldCallout')
+            : t('powerTerrainWallCallout');
+
+      AudioService.getInstance().playSfx(data.effect === 'TRAP' ? 'powerShieldBlock' : 'powerUse');
+      HapticService.getInstance().medium();
+      this.spawnPowerRingPulse(x, y, profile.accent);
+      this.spawnPowerCallout(x, y, callout, `#${profile.accent.toString(16).padStart(6, '0')}`);
+
+      if (data.stepDelta !== 0) {
+        const dir = Math.sign(data.stepDelta);
+        const steps = Array.from({ length: Math.abs(data.stepDelta) }, (_, i) => {
+          const trackIndex = (data.fromPosition + dir * (i + 1) + 52) % 52;
+          const stepCoord = MAIN_PATH_GRID_COORDS[trackIndex];
+          return { x: (stepCoord.gridX + 0.5) * this.cellSize, y: (stepCoord.gridY + 0.5) * this.cellSize };
+        });
+        const origin = MAIN_PATH_GRID_COORDS[data.fromPosition];
+        const visual = this.pieceVisuals.get(data.piece.id);
+        if (origin && visual) visual.container.setPosition((origin.gridX + 0.5) * this.cellSize, (origin.gridY + 0.5) * this.cellSize);
+        void this.moveStepByStep(data.piece.id, steps, false, false, false, false);
+      } else {
+        this.updateAllPiecePositions();
+      }
+    });
+
     events.on(GameEventType.FATALITY_STARTED, (data: {
       sequence: ActiveFatalitySequence;
       guardian: GuardianConfig;
@@ -2167,7 +2225,8 @@ export class BoardScene extends Phaser.Scene {
     steps: Array<{ x: number; y: number }>,
     isFinish: boolean,
     isBaseExit: boolean = false,
-    landedOnSafeTile: boolean = false
+    landedOnSafeTile: boolean = false,
+    syncPositionsBeforeMove: boolean = true
   ): Promise<void> {
     const visual = this.pieceVisuals.get(pieceId);
     if (!visual || steps.length === 0) {
@@ -2184,10 +2243,10 @@ export class BoardScene extends Phaser.Scene {
     const gid = normalizeGuardianId(visual.styleId);
     const manifest = GUARDIANS_MANIFEST[gid];
     const loco = GUARDIAN_LOCOMOTION[gid];
-    const moveHeight = GUARDIAN_SPRITE_METRICS[gid].targetHeightPx;
+    const moveHeight = this.getTargetHeightForState(gid, PieceState.BOARD);
 
     // Sync any non-moving pieces (e.g., victim staged by debugForceKill) without interrupting active motion
-    this.updateAllPiecePositions();
+    if (syncPositionsBeforeMove) this.updateAllPiecePositions();
 
     this.stopLivingIdleAnimation(visual);
     this.tweens.killTweensOf(visual.container);
@@ -2206,6 +2265,8 @@ export class BoardScene extends Phaser.Scene {
 
     if (isBaseExit) {
       this.spawnEntryBurst(visual.container.x, visual.container.y, pal.glowHex, false);
+      audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
+      haptic.medium();
     }
 
     const isSlither = loco.mode === 'slither';

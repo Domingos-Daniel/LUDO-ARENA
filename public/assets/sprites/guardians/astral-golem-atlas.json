@@ -402,7 +402,7 @@
     }
   },
   "meta": {
-    "image": "astral-golem-atlas.png",
+    "image": "astral-golem-atlas.webp",
     "format": "RGBA8888",
     "size": {
       "w": 768,

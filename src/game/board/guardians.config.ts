@@ -100,7 +100,7 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#63B3ED',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/chrono-scarab-atlas.png',
+      baseAtlas: '/assets/sprites/guardians/chrono-scarab-atlas.webp',
       fatalitySheet: '/assets/sprites/fatalities/chrono-scarab-fatality.png',
     },
     defaultFacing: 'right',
@@ -134,7 +134,7 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#38BDF8',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/void-leviathan-atlas.png',
+      baseAtlas: '/assets/sprites/guardians/void-leviathan-atlas.webp',
       fatalitySheet: '/assets/sprites/fatalities/void-leviathan-fatality.png',
     },
     defaultFacing: 'right',
@@ -168,7 +168,7 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#FB923C',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/solar-phoenix-atlas.png',
+      baseAtlas: '/assets/sprites/guardians/solar-phoenix-atlas.webp',
       fatalitySheet: '/assets/sprites/fatalities/solar-phoenix-fatality.png',
     },
     defaultFacing: 'right',
@@ -202,7 +202,7 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#A855F7',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/shadow-oni-atlas.png',
+      baseAtlas: '/assets/sprites/guardians/shadow-oni-atlas.webp',
       fatalitySheet: '/assets/sprites/fatalities/shadow-oni-fatality.png',
     },
     defaultFacing: 'right',
@@ -236,7 +236,7 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#C084FC',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/astral-golem-atlas.png',
+      baseAtlas: '/assets/sprites/guardians/astral-golem-atlas.webp',
       fatalitySheet: '/assets/sprites/fatalities/astral-golem-fatality.png',
     },
     defaultFacing: 'right',
@@ -270,7 +270,7 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#84CC16',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/venomous-wyrm-atlas.png',
+      baseAtlas: '/assets/sprites/guardians/venomous-wyrm-atlas.webp',
       fatalitySheet: '/assets/sprites/fatalities/venomous-wyrm-fatality.png',
     },
     defaultFacing: 'right',
@@ -842,8 +842,8 @@ export function getFatalitySheetTextureKey(id: GuardianId): string {
   return `guardian-fatality-sheet-${id}`;
 }
 
-export function getAtlasJsonPath(pngPath: string): string {
-  return pngPath.replace(/\.png$/i, '.json');
+export function getAtlasJsonPath(imagePath: string): string {
+  return imagePath.replace(/\.(?:png|webp)$/i, '.json');
 }
 
 function buildLegacyConfig(manifest: GuardianManifest): GuardianConfig {

@@ -402,7 +402,7 @@
     }
   },
   "meta": {
-    "image": "void-leviathan-atlas.png",
+    "image": "void-leviathan-atlas.webp",
     "format": "RGBA8888",
     "size": {
       "w": 768,

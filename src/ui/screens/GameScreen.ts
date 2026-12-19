@@ -75,16 +75,20 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   const topSolo = Boolean(pRed) !== Boolean(pGreen);
   const bottomSolo = Boolean(pBlue) !== Boolean(pYellow);
   const isPowersEnabled = engine.isPowersEnabled();
+  const isPowerTerrainEnabled = engine.isGuardianTerrainEnabled();
   const isTournamentMode = currentConfig.mode === 'Tournament';
   const activeTourneyStage: TournamentStage = currentConfig.tournamentStage || 'ROUND_1';
   container.classList.toggle('has-powers', isPowersEnabled);
+  container.classList.toggle('has-power-terrain', isPowerTerrainEnabled);
   container.classList.toggle('is-tournament', isTournamentMode);
 
   const stageIdx = activeTourneyStage === 'FINAL' ? 2 : activeTourneyStage === 'SEMIFINAL' ? 1 : 0;
   const tourneyCutoffText =
     activeTourneyStage === 'FINAL'
       ? t('tourneyBadgeFinalBoost')
-      : engine.getState().players.length >= 3
+      : engine.getState().players.length === 2
+        ? t('tourneyBadgeDuel')
+        : engine.getState().players.length >= 3
         ? t('tourneyBadgeTop2')
         : t('tourneyBadgeTop1');
 
@@ -133,13 +137,13 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
             <div class="hud-progress-fill" id="stat-bar-${player.color}"></div>
           </div>
           <div class="hud-stats-inline tabular-nums">
-            <span class="hud-stat-chip" title="${t('gameCapturesTitle')}">
-              ${SWORD_ICON_SVG}
-              <span id="stat-kills-${player.color}">${player.stats.piecesCaptured}</span>
-            </span>
             <span class="hud-stat-chip" title="${t('gameFinishedTitle')}">
               ${FLAG_ICON_SVG}
               <span id="stat-finished-${player.color}">P ${player.stats.piecesFinished}/${player.pieces.length}</span>
+            </span>
+            <span class="hud-stat-chip hud-captures-chip" title="${t('gameCapturesTitle')}">
+              ${SWORD_ICON_SVG}
+              <span id="stat-kills-${player.color}">${player.stats.piecesCaptured}</span>
             </span>
             <span class="hud-turn-badge" id="turn-badge-${player.color}"></span>
           </div>
@@ -159,7 +163,13 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     ${renderCornerCard(pRed, 'corner-slot-tl', false, topSolo)}
     ${renderCornerCard(pGreen, 'corner-slot-tr', true, topSolo)}
 
-    <main class="game-board-viewport" id="game-board-container"></main>
+    <main class="game-board-viewport" id="game-board-container">
+      <div class="arena-loading-overlay" id="arena-loading" role="progressbar" aria-label="${t('gameArenaLoading')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span class="arena-loading-mark" aria-hidden="true">✦</span>
+        <span class="arena-loading-label">${t('gameArenaLoading')}</span>
+        <span class="arena-loading-track"><span class="arena-loading-bar-fill"></span></span>
+      </div>
+    </main>
 
     ${renderCornerCard(pBlue, 'corner-slot-bl', false, bottomSolo)}
     ${renderCornerCard(pYellow, 'corner-slot-br', true, bottomSolo)}
@@ -189,12 +199,14 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         <div class="dice-tray-info">
           <span class="dice-tray-turn-label" id="tray-turn-player">${t('gamePreparing')}</span>
           <span class="dice-tray-status" id="hud-turn-banner">${t('gameLoading')}</span>
-          <div class="guardian-dice-controls" id="guardian-dice-controls">
+          <details class="guardian-dice-options" id="guardian-dice-options">
+            <summary>${t('gameGuardianDiceOptions')} <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span></summary>
+            <div class="guardian-dice-controls" id="guardian-dice-controls">
             <button class="btn-dice-tweak" id="btn-dice-reroll" title="${t('gameRerollTitle')}">${t('gameReroll')}</button>
             <button class="btn-dice-tweak" id="btn-dice-minus" title="${t('gameMinusTitle')}">-1</button>
             <button class="btn-dice-tweak" id="btn-dice-plus" title="${t('gamePlusTitle')}">+1</button>
-            <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span>
-          </div>
+            </div>
+          </details>
         </div>
         <button class="dice-tray-action-btn" id="btn-roll-dice-tray" disabled>${t('gameRoll')}</button>
       </div>
@@ -203,7 +215,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     <section class="game-controls-panel" aria-label="${t('gameMatchControlsAria')}">
       <div class="controls-meta-block">
         <span class="controls-mode-title">Ludo · ${getLocalizedModeName(currentConfig.mode)}</span>
-        <span class="controls-mode-sub">${t('gamePlayersPieces', {
+        <span class="controls-mode-sub">${isPowerTerrainEnabled ? t('gamePowerTerrainHint') : t('gamePlayersPieces', {
           players: engine.getState().players.length,
           pieces: currentConfig.piecesPerPlayer,
         })}</span>
@@ -224,6 +236,9 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
           <span>${t('gamePause')}</span>
         </button>
 
+        <details class="game-utility-menu">
+          <summary class="btn-table-action" aria-label="${t('gameMoreOptions')}">⋯</summary>
+          <div class="game-utility-popover">
         <button class="btn-table-action" id="btn-toggle-speed" aria-label="${t('gameSpeedAria')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
@@ -235,13 +250,15 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
           ${AudioService.getInstance().isMusicMuted() ? MUSIC_OFF_SVG : MUSIC_ON_SVG}
         </button>
 
-        <button class="btn-table-action" id="btn-toggle-debug" aria-label="${t('gameDebugAria')}">
+        ${import.meta.env.DEV ? `<button class="btn-table-action" id="btn-toggle-debug" aria-label="${t('gameDebugAria')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
           <span>Debug</span>
-        </button>
+        </button>` : ''}
+          </div>
+        </details>
       </div>
     </section>
 
@@ -295,12 +312,12 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   let forceTournamentStage = (_stage: TournamentStage) => {};
   let simulateSecondChance = () => {};
 
-  const debugPanel = createDebugPanel(engine, {
+  const debugPanel = import.meta.env.DEV ? createDebugPanel(engine, {
     onPowersGranted: () => updatePowerDockUI(),
     onForceTournamentStage: (stage) => forceTournamentStage(stage),
     onSimulateSecondChance: () => simulateSecondChance(),
-  });
-  container.appendChild(debugPanel);
+  }) : null;
+  if (debugPanel) container.appendChild(debugPanel);
 
   const audio = AudioService.getInstance();
   const haptic = HapticService.getInstance();
@@ -532,7 +549,11 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
       width,
       height,
       transparent: true,
-      physics: { default: 'arcade' },
+      render: {
+        antialias: true,
+        roundPixels: true,
+        powerPreference: 'high-performance',
+      },
       scene: [BoardScene],
       scale: {
         mode: Phaser.Scale.RESIZE,
@@ -626,9 +647,10 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     const show =
       active.type === 'HUMAN' &&
       active.guardianDiceCharges > 0 &&
-      (phase === TurnPhase.SELECTING_PIECE || phase === TurnPhase.WAITING_FOR_ROLL);
+      phase === TurnPhase.SELECTING_PIECE;
     guardianDiceControlsEl?.classList.toggle('visible', show);
     if (diceChargesText) diceChargesText.textContent = `${active.guardianDiceCharges}/3`;
+    if (!show) (container.querySelector('#guardian-dice-options') as HTMLDetailsElement | null)?.removeAttribute('open');
   };
 
   const powerDockHintEl = container.querySelector('#power-dock-hint') as HTMLElement | null;
@@ -1146,7 +1168,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   container.querySelector('#btn-toggle-debug')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
-    debugPanel.classList.toggle('open');
+    debugPanel?.classList.toggle('open');
   });
 
   return container;

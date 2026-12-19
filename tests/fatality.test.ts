@@ -7,6 +7,7 @@ import {
   GUARDIAN_IDS,
   getGuardianConfig,
   getGuardianManifest,
+  getAtlasJsonPath,
   normalizeGuardianId,
   toPieceStyleId,
 } from '../src/game/board/guardians.config';
@@ -24,6 +25,7 @@ import { COLOR_PATHS } from '../src/game/board/BoardPath';
 import { RandomService } from '../src/services/RandomService';
 
 test('Manifesto dos 6 Guardiões mapeia IDs, 6 estados de animação, atlas e metadados de Fatality', () => {
+  assert.equal(getAtlasJsonPath('/atlas/guardian.webp'), '/atlas/guardian.json');
   assert.equal(GUARDIAN_IDS.length, 6);
   assert.equal(GUARDIANS_CONFIG.length, 6);
 
@@ -52,7 +54,7 @@ test('Manifesto dos 6 Guardiões mapeia IDs, 6 estados de animação, atlas e me
     assert.equal(cfg.id, gid);
     assert.equal(manifest.fatality.id, expectedFatalityId);
     assert.equal(cfg.fatalityId, expectedFatalityId);
-    assert.ok(manifest.assets.baseAtlas.endsWith(`${gid}-atlas.png`));
+    assert.ok(manifest.assets.baseAtlas.endsWith(`${gid}-atlas.webp`));
     assert.ok(manifest.assets.fatalitySheet.endsWith(`${gid}-fatality.png`));
     assert.ok(cfg.estados.hero.endsWith(`${gid}_hero.png`));
 

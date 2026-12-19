@@ -422,7 +422,7 @@
     }
   },
   "meta": {
-    "image": "solar-phoenix-atlas.png",
+    "image": "solar-phoenix-atlas.webp",
     "format": "RGBA8888",
     "size": {
       "w": 960,
