@@ -1,9 +1,22 @@
 import {
   GUARDIANS_MANIFEST,
+  GUARDIAN_FATALITY_BEATS,
+  GUARDIAN_FATALITY_PORTRAIT_PATHS,
   GuardianId,
+  PHOENIX_NOBASE_FRAME_HEIGHT,
+  PHOENIX_NOBASE_FRAME_WIDTH,
+  PHOENIX_NOBASE_STRIP_PATH,
   normalizeGuardianId,
 } from '../../game/board/guardians.config';
+import { getLocalizedGuardian, t as tr } from '../../services/I18nService';
 import { loadGuardianRenderAssets } from './GuardianShowcaseCanvas';
+import {
+  AcidDrip,
+  ElementalParticle,
+  createAcidDrips,
+  renderElementalTakeover,
+  seedParticlesForGuardian,
+} from './FatalityScreenFx';
 
 interface AtlasFrame {
   x: number;
@@ -43,10 +56,24 @@ function easeInOutQuad(t: number): number {
   return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
 }
 
+const phoenixStripImg = new Image();
+phoenixStripImg.src = PHOENIX_NOBASE_STRIP_PATH;
+
+const portraitCache = new Map<GuardianId, HTMLImageElement>();
+function getPortraitImg(id: GuardianId): HTMLImageElement {
+  let img = portraitCache.get(id);
+  if (!img) {
+    img = new Image();
+    img.src = GUARDIAN_FATALITY_PORTRAIT_PATHS[id];
+    portraitCache.set(id, img);
+  }
+  return img;
+}
+
 /**
  * Real 60fps Canvas Fatality choreography preview player (auto-plays and loops smoothly).
- * Renders fluid anticipation, lunge/leap/beam trajectories, hitstop shake, victim physics,
- * multi-layer elemental VFX, and seamless sprite pose blending.
+ * Mirrors the live 6-beat choreography, pedestal-free Solar Phoenix, sinister close-up
+ * top-left cut-in portrait, and full-canvas elemental takeover overlays.
  */
 export function createFatalityPreviewCanvas(
   onStepLabel?: (label: string) => void
@@ -63,10 +90,13 @@ export function createFatalityPreviewCanvas(
   let seqStartMs = performance.now();
   let lastTickMs = seqStartMs;
   let climaxBurstDone = false;
-  let lastPhaseIdx = -1;
+  let lastBeatIdx = -1;
   const particles: ActionParticle[] = [];
+  let elementalParticles: ElementalParticle[] = [];
+  let acidDrips: AcidDrip[] = createAcidDrips();
 
-  const CYCLE_SEC = 2.85; // ~2.25s action + 0.6s dramatic victory hold before smooth loop
+  const ACTIVE_SEC = 2.8;
+  const CYCLE_SEC = 3.45;
 
   const spawnParticle = (
     x: number,
@@ -109,12 +139,11 @@ export function createFatalityPreviewCanvas(
     ctx.globalAlpha = alpha;
     ctx.translate(x, y);
     ctx.rotate(rot);
-    ctx.scale(scaleX, scaleY);
+    ctx.scale(scaleX * 1.24, scaleY * 1.24);
 
     const bodyColor = whiteFlash > 0.4 ? '#ffffff' : '#dc2626';
     const rimColor = whiteFlash > 0.4 ? '#fef08a' : '#fca5a5';
 
-    // Base ring
     ctx.fillStyle = whiteFlash > 0.4 ? '#ffffff' : '#7f1d1d';
     ctx.beginPath();
     ctx.ellipse(0, 0, 17, 7, 0, 0, Math.PI * 2);
@@ -123,7 +152,6 @@ export function createFatalityPreviewCanvas(
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Pawn stem
     ctx.fillStyle = bodyColor;
     ctx.beginPath();
     ctx.moveTo(-10, -2);
@@ -136,7 +164,6 @@ export function createFatalityPreviewCanvas(
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Pawn crown orb
     ctx.beginPath();
     ctx.arc(0, -35, 9.5, 0, Math.PI * 2);
     ctx.fill();
@@ -155,7 +182,8 @@ export function createFatalityPreviewCanvas(
     sx: number,
     sy: number,
     rot: number,
-    alpha: number
+    alpha: number,
+    originY: number = 0.88
   ) => {
     if (!img.complete || img.naturalWidth === 0 || alpha <= 0.01) return;
     const fx = frame ? frame.x : 0;
@@ -171,7 +199,7 @@ export function createFatalityPreviewCanvas(
     ctx.translate(x, y);
     ctx.rotate(rot);
     ctx.scale(sx, sy);
-    ctx.drawImage(img, fx, fy, fw, fh, -dw * 0.5, -dh * 0.88, dw, dh);
+    ctx.drawImage(img, fx, fy, fw, fh, -dw * 0.5, -dh * originY, dw, dh);
     ctx.restore();
   };
 
@@ -188,17 +216,18 @@ export function createFatalityPreviewCanvas(
     const cycleElapsed = ((now - seqStartMs) / 1000) % CYCLE_SEC;
     if (cycleElapsed < 0.08 && climaxBurstDone) {
       climaxBurstDone = false;
-      lastPhaseIdx = -1;
+      lastBeatIdx = -1;
     }
 
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssW = canvas.clientWidth || 336;
-    const cssH = canvas.clientHeight || 184;
+    const dpr = Math.min(1.25, window.devicePixelRatio || 1);
+    const cssW = canvas.clientWidth || 420;
+    const cssH = canvas.clientHeight || 256;
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
+      elementalParticles = seedParticlesForGuardian(guardianId, cssW, cssH);
     }
 
     const ctx = canvas.getContext('2d');
@@ -208,24 +237,67 @@ export function createFatalityPreviewCanvas(
     }
 
     const manifest = GUARDIANS_MANIFEST[guardianId];
-    const t = Math.min(1, cycleElapsed / 2.25); // 0..1 active combat sequence, >1 victory hold
+    const beats = GUARDIAN_FATALITY_BEATS[guardianId];
+    const t = Math.min(1, cycleElapsed / ACTIVE_SEC);
 
-    const phaseIdx = t < 0.25 ? 0 : t < 0.62 ? 1 : 2;
-    if (phaseIdx !== lastPhaseIdx) {
-      lastPhaseIdx = phaseIdx;
-      if (phaseIdx === 0) onStepLabel?.('Fase 1/3 · Concentração de Poder');
-      else if (phaseIdx === 1) onStepLabel?.(`Fase 2/3 · ${manifest.fatality.name}`);
-      else onStepLabel?.('Fase 3/3 · Impacto Letal!');
+    // Resolve active beat (0..5) from normalized durationRatio
+    let acc = 0;
+    let beatIdx = beats.length - 1;
+    let beatLocal = 1;
+    for (let i = 0; i < beats.length; i++) {
+      const next = acc + beats[i].durationRatio;
+      if (t <= next || i === beats.length - 1) {
+        beatIdx = i;
+        beatLocal = Math.max(0, Math.min(1, (t - acc) / Math.max(0.01, beats[i].durationRatio)));
+        break;
+      }
+      acc = next;
+    }
+    const activeBeat = beats[beatIdx];
+
+    if (beatIdx !== lastBeatIdx) {
+      lastBeatIdx = beatIdx;
+      const loc = getLocalizedGuardian(guardianId);
+      const beatLabel = loc.beatLabels[beatIdx] || activeBeat.label;
+      onStepLabel?.(`${tr('menuPhaseLabel')} ${beatIdx + 1}/${beats.length} · ${beatLabel}`);
     }
 
-    // Screen shake during impact (t = 0.42 .. 0.68)
+    // Screen shake on impact beats
     let shakeX = 0;
     let shakeY = 0;
-    if (t >= 0.42 && t <= 0.72) {
-      const decay = 1 - (t - 0.42) / 0.3;
-      const amp = guardianId === 'shadow-oni' || guardianId === 'solar-phoenix' ? 7 * decay : 4.5 * decay;
+    if (activeBeat.shake) {
+      const decay = 1 - beatLocal * 0.7;
+      const amp = activeBeat.shake * 280 * decay;
       shakeX = (Math.random() - 0.5) * amp * 2;
       shakeY = (Math.random() - 0.5) * amp * 2;
+    }
+
+    // Step elemental takeover particles
+    for (const pt of elementalParticles) {
+      pt.x += pt.vx * dt * 0.55;
+      pt.y += pt.vy * dt * 0.55;
+      pt.rot += pt.vRot * dt;
+      if (guardianId === 'void-leviathan' || guardianId === 'venomous-wyrm' || guardianId === 'solar-phoenix') {
+        if (pt.y < -30) {
+          pt.y = cssH + 16;
+          pt.x = Math.random() * cssW;
+        }
+      } else if (guardianId === 'chrono-scarab') {
+        if (pt.x > cssW + 40) {
+          pt.x = -40;
+          pt.y = Math.random() * cssH;
+        }
+      } else if (guardianId === 'shadow-oni') {
+        pt.vy += 260 * dt;
+        if (pt.y > cssH + 20) {
+          pt.y = cssH * 0.48;
+          pt.x = cssW * (0.25 + Math.random() * 0.5);
+          pt.vy = -(90 + Math.random() * 140);
+        }
+      } else if (pt.x < -30 || pt.x > cssW + 30 || pt.y < -30 || pt.y > cssH + 30) {
+        pt.x = cssW * 0.5;
+        pt.y = cssH * 0.52;
+      }
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -233,19 +305,19 @@ export function createFatalityPreviewCanvas(
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    const floorY = cssH * 0.79;
-    const baseHeroX = cssW * 0.28;
-    const victimBaseX = cssW * 0.74;
+    const floorY = cssH * 0.84;
+    const baseHeroX = cssW * 0.27;
+    const victimBaseX = cssW * 0.76;
 
-    // Dramatic arena floor & elemental radial glow
-    const bgGrad = ctx.createRadialGradient(cssW * 0.5, floorY - 36, 12, cssW * 0.5, floorY - 24, cssW * 0.62);
-    bgGrad.addColorStop(0, `${manifest.colors.primary}38`);
+    // Arena base backdrop
+    const bgGrad = ctx.createRadialGradient(cssW * 0.5, floorY - 40, 12, cssW * 0.5, floorY - 20, cssW * 0.65);
+    bgGrad.addColorStop(0, `${manifest.colors.primary}40`);
     bgGrad.addColorStop(0.65, '#0b152a');
     bgGrad.addColorStop(1, '#050a16');
     ctx.fillStyle = bgGrad;
-    ctx.fillRect(-10, -10, cssW + 20, cssH + 20);
+    ctx.fillRect(-12, -12, cssW + 24, cssH + 24);
 
-    // Arena perspective tile floor ellipse
+    // Arena stone ellipse
     ctx.fillStyle = 'rgba(15, 29, 56, 0.85)';
     ctx.beginPath();
     ctx.ellipse(cssW * 0.5, floorY + 6, cssW * 0.44, 18, 0, 0, Math.PI * 2);
@@ -254,7 +326,23 @@ export function createFatalityPreviewCanvas(
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Compute 60fps Guardian & Victim choreography per guardian
+    // Backdrop elemental takeover wash (soft layer underneath actors)
+    ctx.save();
+    ctx.globalAlpha = 0.68;
+    renderElementalTakeover(
+      ctx,
+      cssW,
+      cssH,
+      guardianId,
+      t,
+      now / 1000,
+      false,
+      elementalParticles,
+      acidDrips
+    );
+    ctx.restore();
+
+    // Compute 6-beat choreography coordinates
     let gx = baseHeroX;
     let gy = floorY;
     let gsx = 1;
@@ -269,102 +357,66 @@ export function createFatalityPreviewCanvas(
     let valpha = 1;
     let vflash = 0;
 
-    // Phase timings:
-    // p1: 0 -> 0.25 (anticipation crouch & energy charge)
-    // p2: 0.25 -> 0.58 (dynamic strike / lunge / leap / beam)
-    // p3: 0.58 -> 1.0 (climax shatter & land)
-    if (t < 0.25) {
-      const p = easeInOutQuad(t / 0.25);
+    if (beatIdx === 0) {
+      // Windup
+      const p = easeInOutQuad(beatLocal);
       gx = baseHeroX - p * 12;
-      gsx = 1 + 0.1 * p;
-      gsy = 1 - 0.1 * p;
-      grot = -0.08 * p;
-      // Rival pawn senses danger & trembles
-      vx = victimBaseX + Math.sin(now * 0.05) * 2 * p;
-    } else if (t < 0.58) {
-      const p = (t - 0.25) / 0.33;
+      gsx = 1 + 0.08 * p;
+      gsy = 1 - 0.08 * p;
+      vx = victimBaseX + Math.sin(now * 0.05) * 1.8 * p;
+    } else if (beatIdx === 1) {
+      // Approach / raise / slither
+      const p = easeOutCubic(beatLocal);
       if (guardianId === 'shadow-oni') {
-        // High leap trajectory right onto victim
-        const pe = easeOutCubic(p);
-        gx = baseHeroX - 12 + (victimBaseX - 24 - (baseHeroX - 12)) * pe;
-        gy = floorY - Math.sin(p * Math.PI) * 58;
-        grot = -0.25 + p * 0.45;
-        gsx = 1.08;
-        gsy = 1.08;
-        // Ghost afterimage particles
-        if (Math.random() < 0.6) {
-          spawnParticle(gx, gy - 32, -20, 8, 5, '#a855f7', 0.28, 'orb');
-        }
-        if (p > 0.72) vflash = 1;
+        gx = baseHeroX - 12 + (cssW * 0.46 - (baseHeroX - 12)) * p;
+        grot = -0.14 * p;
       } else if (guardianId === 'solar-phoenix') {
-        // Soaring fire cyclone charge
-        const pe = easeOutCubic(p);
-        gx = baseHeroX + (cssW * 0.5 - baseHeroX) * pe;
-        gy = floorY - Math.sin(p * Math.PI) * 34;
-        gsx = 1.15;
-        gsy = 1.15;
-        spawnParticle(victimBaseX + (Math.random() - 0.5) * 32, floorY - Math.random() * 50, (Math.random() - 0.5) * 40, -90, 4, '#f97316', 0.45, 'spark');
-        if (p > 0.55) {
-          vy = floorY - (p - 0.55) * 40;
-          vflash = Math.sin(now * 0.08) > 0 ? 1 : 0;
-        }
-      } else if (guardianId === 'chrono-scarab') {
-        // Winged hover lock-on + beam fire
-        gx = baseHeroX + 10;
-        gy = floorY - 12 * easeOutCubic(p);
-        gsx = 1.06;
-        gsy = 1.06;
-        if (p > 0.35) {
-          vflash = 1;
-          vx = victimBaseX + (Math.random() - 0.5) * 5;
-          spawnParticle(victimBaseX, floorY - 24, (Math.random() - 0.5) * 90, -40 - Math.random() * 60, 4, '#fde047', 0.45, 'gear');
-        }
-      } else if (guardianId === 'void-leviathan') {
-        // Tidal surge forward while whirlpool pulls pawn down
-        const pe = easeOutCubic(p);
-        gx = baseHeroX + pe * 56;
-        gy = floorY - Math.sin(p * Math.PI) * 14;
-        vrot = p * Math.PI * 2;
-        vsx = 1 - p * 0.35;
-        vsy = 1 - p * 0.35;
-        vy = floorY + p * 8;
-        if (Math.random() < 0.7) {
-          spawnParticle(victimBaseX + (Math.random() - 0.5) * 44, floorY - 10, (Math.random() - 0.5) * 55, -55, 3.5, '#38bdf8', 0.5, 'orb');
-        }
-      } else if (guardianId === 'astral-golem') {
-        // Pull pawn inward toward singularity
-        gy = floorY - easeOutCubic(p) * 18;
-        gx = baseHeroX + 18 * easeOutCubic(p);
-        vx = victimBaseX - easeOutCubic(p) * 24;
-        vy = floorY - easeOutCubic(p) * 26;
-        vrot = -p * 1.4;
-        if (p > 0.65) vflash = 1;
-        spawnParticle(vx + (Math.random() - 0.5) * 50, vy - 18, (gx - vx) * 0.9, (gy - 30 - vy) * 0.9, 3.5, '#c084fc', 0.35, 'shard');
+        gx = baseHeroX + (cssW * 0.44 - baseHeroX) * p;
+        gy = floorY - 38 * p;
+        grot = 0.16 * p;
+      } else if (guardianId === 'venomous-wyrm') {
+        gx = baseHeroX + 36 * p;
+        gy = floorY; // strict slither!
       } else {
-        // venomous-wyrm: swift slither dash + acid spit
-        const pe = easeOutCubic(p);
-        gx = baseHeroX + pe * 64;
-        gsx = 1.12;
-        gsy = 0.94;
-        if (p > 0.3) {
-          vflash = 0.55;
-          spawnParticle(gx + 34, floorY - 34, 150 + Math.random() * 50, (Math.random() - 0.3) * 35, 4, '#4ade80', 0.32, 'orb');
-        }
+        gx = baseHeroX + 24 * p;
+        gy = floorY - 12 * p;
       }
-    } else {
-      // Impact climax (t >= 0.58)
-      const p = Math.min(1, (t - 0.58) / 0.42);
+      vx = victimBaseX + Math.sin(now * 0.08) * 3;
+    } else if (beatIdx === 2) {
+      // Apex leap / lunge / swoop / crown
+      const p = easeOutCubic(beatLocal);
+      if (guardianId === 'shadow-oni') {
+        gx = cssW * 0.46 + (victimBaseX - 38 - cssW * 0.46) * p;
+        gy = floorY - Math.sin(p * Math.PI) * 86;
+        grot = -0.22 + p * 0.42;
+        if (Math.random() < 0.7) {
+          spawnParticle(gx, gy - 36, -16, 10, 6, '#a855f7', 0.25, 'orb');
+        }
+      } else if (guardianId === 'solar-phoenix') {
+        gx = cssW * 0.44 + (victimBaseX - 34 - cssW * 0.44) * p;
+        gy = floorY - 38 - Math.sin(p * Math.PI) * 44;
+        grot = 0.18 - p * 0.35;
+      } else if (guardianId === 'venomous-wyrm') {
+        gx = baseHeroX + 36 + 24 * p;
+        gy = floorY;
+      } else {
+        gx = baseHeroX + 24 + 20 * p;
+        gy = floorY - 26 * p;
+      }
+      vflash = p > 0.7 ? 0.85 : 0;
+    } else if (beatIdx === 3) {
+      // Primary IMPACT beat!
       if (!climaxBurstDone) {
         climaxBurstDone = true;
-        for (let i = 0; i < 24; i++) {
-          const ang = (Math.PI * 2 * i) / 24 + Math.random() * 0.3;
-          const spd = 60 + Math.random() * 140;
+        for (let i = 0; i < 28; i++) {
+          const ang = (Math.PI * 2 * i) / 28 + Math.random() * 0.25;
+          const spd = 70 + Math.random() * 155;
           const col = i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? manifest.colors.vfx : manifest.colors.secondary;
           spawnParticle(
             victimBaseX,
-            floorY - 22,
+            floorY - 24,
             Math.cos(ang) * spd,
-            Math.sin(ang) * spd - 40,
+            Math.sin(ang) * spd - 45,
             3 + Math.random() * 4.5,
             col,
             0.55 + Math.random() * 0.4,
@@ -372,132 +424,123 @@ export function createFatalityPreviewCanvas(
           );
         }
       }
-
+      vflash = beatLocal < 0.3 ? 1 : 0;
       if (guardianId === 'shadow-oni') {
-        const settle = easeOutCubic(Math.min(1, p * 2.2));
-        gx = victimBaseX - 24 - settle * 48;
+        gx = victimBaseX - 38;
         gy = floorY;
-        grot = (1 - settle) * 0.22;
-        gsx = 1 + (1 - settle) * 0.14;
-        gsy = 1 - (1 - settle) * 0.12;
-        // Victim launched diagonally upward and fading
-        vx = victimBaseX + p * 65;
-        vy = floorY - Math.sin(p * Math.PI * 0.85) * 86;
-        vrot = p * 7.5;
-        valpha = Math.max(0, 1 - p * 1.45);
-      } else if (guardianId === 'void-leviathan') {
-        gx = baseHeroX + 56 * (1 - easeOutCubic(p) * 0.4);
-        vy = floorY + p * 22;
-        vsx = Math.max(0.05, 0.65 * (1 - p));
-        vsy = Math.max(0.05, 0.65 * (1 - p));
-        vrot = p * 9;
-        valpha = Math.max(0, 1 - p * 1.5);
+        gsx = 1.2 - beatLocal * 0.14;
+        gsy = 0.84 + beatLocal * 0.16;
+        vx = victimBaseX + beatLocal * 42;
+        vy = floorY - Math.sin(beatLocal * Math.PI * 0.7) * 62;
+        vrot = beatLocal * 4.5;
+        valpha = 1 - beatLocal * 0.65;
       } else if (guardianId === 'venomous-wyrm') {
-        gx = baseHeroX + 64 * (1 - easeOutCubic(p) * 0.45);
-        vsy = Math.max(0.08, 1 - p * 0.92);
-        vsx = 1 + p * 0.7;
-        valpha = Math.max(0, 1 - p * 1.2);
-      } else {
-        gx = baseHeroX + (1 - easeOutCubic(p)) * 18;
+        gx = baseHeroX + 54;
         gy = floorY;
-        vx = victimBaseX + (guardianId === 'astral-golem' ? -24 : 0);
-        vy = floorY - p * 36;
-        vsx = Math.max(0.1, 1 - p * 0.9);
-        vsy = Math.max(0.1, 1 - p * 0.9);
-        vrot = p * 4;
-        valpha = Math.max(0, 1 - p * 1.55);
+        vsx = 1 + beatLocal * 0.45;
+        vsy = 1 - beatLocal * 0.65;
+        valpha = 1 - beatLocal * 0.7;
+      } else if (guardianId === 'solar-phoenix') {
+        gx = cssW * 0.52;
+        gy = floorY - 28;
+        gsx = 1.18;
+        gsy = 1.18;
+        vy = floorY - beatLocal * 44;
+        valpha = 1 - beatLocal * 0.75;
+      } else {
+        gx = baseHeroX + 42;
+        gy = floorY - 22;
+        vsx = Math.max(0.15, 1 - beatLocal * 0.75);
+        vsy = Math.max(0.15, 1 - beatLocal * 0.75);
+        vrot = beatLocal * 5;
+        valpha = 1 - beatLocal * 0.75;
+      }
+    } else {
+      // Beat 4 & 5: Show impact / roar / sinister grin celebration
+      valpha = 0;
+      if (guardianId === 'shadow-oni') {
+        gx = cssW * 0.44;
+        gy = floorY - (beatIdx === 4 ? Math.sin(beatLocal * Math.PI) * 14 : 0);
+        gsx = 1.14;
+        gsy = 1.14;
+      } else if (guardianId === 'solar-phoenix') {
+        gx = cssW * 0.5;
+        gy = floorY - 46 - beatLocal * 12;
+        gsx = 1.24;
+        gsy = 1.24;
+      } else {
+        gx = baseHeroX + 34;
+        gy = guardianId === 'venomous-wyrm' ? floorY : floorY - 14;
+        gsx = 1.14;
+        gsy = 1.14;
       }
     }
 
-    // Impact Shockwave Ring & Signature Elemental Beam / Tornado / Slam VFX
-    if (t >= 0.42 && t <= 0.92) {
-      const p = (t - 0.42) / 0.5;
+    // Beam / stream effects for Wyrm, Scarab, Golem during impact beats
+    if ((beatIdx === 3 || beatIdx === 4) && guardianId === 'venomous-wyrm') {
+      const startX = gx + 34;
+      const startY = gy - cssH * 0.52;
+      const grad = ctx.createLinearGradient(startX, startY, victimBaseX, floorY - 24);
+      grad.addColorStop(0, '#ecfccb');
+      grad.addColorStop(0.5, '#84cc16');
+      grad.addColorStop(1, '#16a34a');
       ctx.save();
-      if (guardianId === 'chrono-scarab' && t < 0.78) {
-        // Shimmering laser beam from Scarab core to victim
-        const beamAlpha = t < 0.65 ? 0.95 : 1 - (t - 0.65) / 0.13;
-        ctx.globalAlpha = Math.max(0, beamAlpha);
-        const grad = ctx.createLinearGradient(gx + 16, gy - 44, victimBaseX, floorY - 22);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.4, '#38bdf8');
-        grad.addColorStop(1, '#facc15');
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = 10 + Math.sin(now * 0.09) * 3;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(gx + 14, gy - 40);
-        ctx.lineTo(victimBaseX, floorY - 22);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3.5;
-        ctx.stroke();
-      } else if (guardianId === 'solar-phoenix' && t < 0.85) {
-        // Swirling fire pillar over victim
-        const colAlpha = Math.sin(Math.min(1, p * 1.2) * Math.PI);
-        ctx.globalAlpha = Math.max(0, colAlpha * 0.82);
-        const pGrad = ctx.createLinearGradient(victimBaseX, floorY + 8, victimBaseX, floorY - 125);
-        pGrad.addColorStop(0, '#facc15');
-        pGrad.addColorStop(0.5, '#f97316');
-        pGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
-        ctx.fillStyle = pGrad;
-        const wPillar = 28 + Math.sin(now * 0.05) * 6;
-        ctx.beginPath();
-        ctx.moveTo(victimBaseX - wPillar * 1.4, floorY + 6);
-        ctx.lineTo(victimBaseX - wPillar * 0.7, floorY - 125);
-        ctx.lineTo(victimBaseX + wPillar * 0.7, floorY - 125);
-        ctx.lineTo(victimBaseX + wPillar * 1.4, floorY + 6);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Ground shockwave ellipse on climax
-      if (t >= 0.54) {
-        const sp = Math.min(1, (t - 0.54) / 0.38);
-        ctx.globalAlpha = (1 - sp) * 0.85;
-        ctx.strokeStyle = manifest.colors.vfx;
-        ctx.lineWidth = 4 * (1 - sp) + 1;
-        ctx.beginPath();
-        ctx.ellipse(victimBaseX, floorY + 2, 18 + sp * 78, 7 + sp * 24, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      ctx.globalAlpha = 0.92;
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 11 + Math.sin(now * 0.08) * 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo((startX + victimBaseX) * 0.5, startY - 14, victimBaseX, floorY - 26);
+      ctx.stroke();
+      ctx.restore();
+    } else if (beatIdx === 4 && guardianId === 'astral-golem') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const beamGrad = ctx.createLinearGradient(victimBaseX, 0, victimBaseX, floorY);
+      beamGrad.addColorStop(0, 'rgba(233, 213, 255, 0.95)');
+      beamGrad.addColorStop(0.5, 'rgba(147, 51, 234, 0.78)');
+      beamGrad.addColorStop(1, 'rgba(192, 132, 252, 0.1)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(victimBaseX - 30, 0, 60, floorY + 10);
+      ctx.restore();
+    } else if ((beatIdx === 3 || beatIdx === 4) && guardianId === 'chrono-scarab') {
+      ctx.save();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(gx + 18, gy - 44);
+      ctx.lineTo(victimBaseX, floorY - 22);
+      ctx.stroke();
       ctx.restore();
     }
 
     // Draw Rival Pawn Target
     drawPawn(ctx, vx, vy, vsx, vsy, vrot, valpha, vflash);
 
-    // Draw Guardian with smooth 60fps crossfaded pose progression
-    if (assets) {
-      const heroImg = assets.heroImg;
+    // Draw Guardian sprite (pedestal-free strip for Solar Phoenix!)
+    const spriteH = cssH * 0.66;
+    if (activeBeat.customTexture === 'phoenix-nobase' && phoenixStripImg.complete && phoenixStripImg.naturalWidth > 0) {
+      const idx = Math.max(0, Math.min(5, activeBeat.customFrameIndex ?? 0));
+      const frame: AtlasFrame = {
+        x: idx * PHOENIX_NOBASE_FRAME_WIDTH,
+        y: 0,
+        w: PHOENIX_NOBASE_FRAME_WIDTH,
+        h: PHOENIX_NOBASE_FRAME_HEIGHT,
+      };
+      drawSpriteFrame(ctx, phoenixStripImg, frame, gx, gy, spriteH * 0.95, gsx, gsy, grot, 1, 0.84);
+    } else if (assets) {
       const baseImg = assets.baseImg;
-      const fIdle = assets.baseFrames['idle_0'] || null;
-      const fMove = assets.baseFrames['moveTile_1'] || assets.baseFrames['moveTile_0'] || fIdle;
-      const fJubilee = assets.baseFrames['victoryCenter_1'] || assets.baseFrames['allyJubilee_1'] || fIdle;
-      const spriteH = cssH * 0.58;
-
-      const aura = ctx.createRadialGradient(gx, gy - spriteH * 0.45, 6, gx, gy - spriteH * 0.45, spriteH * 0.65);
-      aura.addColorStop(0, `${manifest.colors.vfx}44`);
-      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(gx, gy - spriteH * 0.45, spriteH * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.save();
-      if (t < 0.25 && heroImg.complete && heroImg.naturalWidth > 0) {
-        drawSpriteFrame(ctx, heroImg, null, gx, gy, spriteH, gsx, gsy, grot, 1);
-      } else if (t < 0.62 && fMove && baseImg.complete && baseImg.naturalWidth > 0) {
-        drawSpriteFrame(ctx, baseImg, fMove, gx, gy, spriteH, gsx, gsy, grot, 1);
-      } else if (fJubilee && baseImg.complete && baseImg.naturalWidth > 0) {
-        drawSpriteFrame(ctx, baseImg, fJubilee, gx, gy, spriteH, gsx, gsy, grot, 1);
-      } else if (heroImg.complete && heroImg.naturalWidth > 0) {
-        drawSpriteFrame(ctx, heroImg, null, gx, gy, spriteH, gsx, gsy, grot, 1);
+      const frame = assets.baseFrames[activeBeat.frame] || assets.baseFrames['idle_0'] || null;
+      if (frame && baseImg.complete && baseImg.naturalWidth > 0) {
+        drawSpriteFrame(ctx, baseImg, frame, gx, gy, spriteH, gsx, gsy, grot, 1);
+      } else if (assets.heroImg.complete && assets.heroImg.naturalWidth > 0) {
+        drawSpriteFrame(ctx, assets.heroImg, null, gx, gy, spriteH, gsx, gsy, grot, 1);
       }
-      ctx.restore();
     }
 
-    // Render 60fps impact particles
+    // Impact particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
       pt.life += dt;
@@ -510,7 +553,6 @@ export function createFatalityPreviewCanvas(
       pt.vy += 120 * dt;
       pt.rot += pt.vrot * dt;
       const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
-
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(pt.x, pt.y);
@@ -524,12 +566,6 @@ export function createFatalityPreviewCanvas(
         ctx.lineTo(-pt.size * 0.65, 0);
         ctx.closePath();
         ctx.fill();
-      } else if (pt.kind === 'gear') {
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
-        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
@@ -538,11 +574,31 @@ export function createFatalityPreviewCanvas(
       ctx.restore();
     }
 
-    // Impact white flash overlay right on collision (t = 0.54..0.63)
-    if (t >= 0.54 && t <= 0.64) {
-      const fa = Math.sin(((t - 0.54) / 0.1) * Math.PI) * 0.36;
-      ctx.fillStyle = `rgba(255, 255, 255, ${fa})`;
-      ctx.fillRect(-10, -10, cssW + 20, cssH + 20);
+    // Mini sinister face cut-in in the top-left corner of the preview too!
+    const pImg = getPortraitImg(guardianId);
+    if (pImg.complete && pImg.naturalWidth > 0) {
+      const box = Math.round(Math.min(72, cssH * 0.28));
+      const pad = 10;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pad, pad);
+      ctx.lineTo(pad + box, pad);
+      ctx.lineTo(pad + box - 7, pad + box);
+      ctx.lineTo(pad, pad + box);
+      ctx.closePath();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#090412';
+      ctx.fillRect(pad, pad, box, box);
+      const z = 1.12 + 0.08 * Math.sin(now * 0.006);
+      const dw = box * z;
+      const dh = box * z;
+      ctx.drawImage(pImg, pad + (box - dw) / 2, pad + (box - dh) / 2, dw, dh);
+      ctx.restore();
+      ctx.strokeStyle = manifest.colors.vfx;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.restore();
@@ -553,9 +609,12 @@ export function createFatalityPreviewCanvas(
     guardianId = normalizeGuardianId(idOrStyle);
     particles.length = 0;
     climaxBurstDone = false;
-    lastPhaseIdx = -1;
+    lastBeatIdx = -1;
     seqStartMs = performance.now();
     lastTickMs = seqStartMs;
+    acidDrips = createAcidDrips();
+    elementalParticles = seedParticlesForGuardian(guardianId, canvas.clientWidth || 420, canvas.clientHeight || 256);
+    getPortraitImg(guardianId);
     playing = true;
 
     const target = guardianId;

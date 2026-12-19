@@ -1,5 +1,6 @@
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
+import { t } from '../../services/I18nService';
 
 export interface GameModeInfo {
   id: 'Classic' | 'Quick' | 'Blitz' | 'Power';
@@ -30,8 +31,8 @@ export function createGameModeCard(options: GameModeCardOptions): HTMLElement {
   card.style.setProperty('--mode-accent', mode.accentColor);
 
   const statusText = mode.enabled
-    ? `<span class="mode-status-text active">${mode.tag || 'Disponível'}</span>`
-    : `<span class="mode-status-text">Em breve</span>`;
+    ? `<span class="mode-status-text active">${mode.tag || t('modeQuickTag')}</span>`
+    : `<span class="mode-status-text">${mode.tag || t('modePowerTag')}</span>`;
 
   card.innerHTML = `
     <div class="mode-card-header">
@@ -66,7 +67,7 @@ export function createGameModeCard(options: GameModeCardOptions): HTMLElement {
       HapticService.getInstance().light();
       const toast = document.createElement('div');
       toast.className = 'quick-toast';
-      toast.textContent = `O modo ${mode.title} será desbloqueado na próxima fase.`;
+      toast.textContent = t('modeSoonToast', { mode: mode.title });
       document.body.appendChild(toast);
       setTimeout(() => toast.remove(), 2200);
     });

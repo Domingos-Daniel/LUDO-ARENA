@@ -1,13 +1,20 @@
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
+import { t as tr } from '../../services/I18nService';
 
 export interface Dice3DOptions {
   onRollClick?: () => void;
   size?: number;
 }
 
+/**
+ * True 3D CSS Obsidian & Brushed Gold Cube Die.
+ * Opposite faces strictly sum to 7 (1-6, 2-5, 3-4) — impossible to render duplicate faces.
+ * Smooth continuous multi-axis physics toss with gravity arc, air hang, felt compression & bounce.
+ */
 export class Dice3D {
   private container: HTMLElement;
+  private wrapperEl!: HTMLElement;
   private sceneEl!: HTMLElement;
   private cubeEl!: HTMLElement;
   private shadowEl!: HTMLElement;
@@ -17,7 +24,7 @@ export class Dice3D {
   private onRollClick?: () => void;
   private rafId: number | null = null;
 
-  // Track cumulative angles so every roll tumbles forward naturally
+  // Cumulative 3D Euler angles so every roll tumbles forward naturally from its resting pose
   private rotX = 0;
   private rotY = 0;
   private rotZ = 0;
@@ -39,13 +46,13 @@ export class Dice3D {
         <div class="dice-3d-shadow" id="dice-shadow"></div>
         <div class="dice-3d-scene" id="dice-scene">
           <div class="dice-3d-tilt">
-            <div class="dice-3d-cube" id="dice-cube">
-              <!-- Face 1 (Front) -->
-              <div class="dice-face-3d face-front">
-                <span class="pip pip-center ruby"></span>
+            <div class="dice-3d-cube theme-RED" id="dice-cube">
+              <!-- Face 1 (Front) — opposite 6 (Back) -->
+              <div class="dice-face-3d face-front" data-face="1">
+                <span class="pip pip-center ruby-gold"></span>
               </div>
-              <!-- Face 6 (Back) -->
-              <div class="dice-face-3d face-back">
+              <!-- Face 6 (Back) — opposite 1 (Front) -->
+              <div class="dice-face-3d face-back" data-face="6">
                 <span class="pip pip-top-left"></span>
                 <span class="pip pip-top-right"></span>
                 <span class="pip pip-mid-left"></span>
@@ -53,29 +60,29 @@ export class Dice3D {
                 <span class="pip pip-bottom-left"></span>
                 <span class="pip pip-bottom-right"></span>
               </div>
-              <!-- Face 3 (Right) -->
-              <div class="dice-face-3d face-right">
+              <!-- Face 3 (Right) — opposite 4 (Left) -->
+              <div class="dice-face-3d face-right" data-face="3">
                 <span class="pip pip-top-left"></span>
                 <span class="pip pip-center"></span>
                 <span class="pip pip-bottom-right"></span>
               </div>
-              <!-- Face 4 (Left) -->
-              <div class="dice-face-3d face-left">
+              <!-- Face 4 (Left) — opposite 3 (Right) -->
+              <div class="dice-face-3d face-left" data-face="4">
                 <span class="pip pip-top-left"></span>
                 <span class="pip pip-top-right"></span>
                 <span class="pip pip-bottom-left"></span>
                 <span class="pip pip-bottom-right"></span>
               </div>
-              <!-- Face 5 (Top) -->
-              <div class="dice-face-3d face-top">
+              <!-- Face 5 (Top) — opposite 2 (Bottom) -->
+              <div class="dice-face-3d face-top" data-face="5">
                 <span class="pip pip-top-left"></span>
                 <span class="pip pip-top-right"></span>
                 <span class="pip pip-center"></span>
                 <span class="pip pip-bottom-left"></span>
                 <span class="pip pip-bottom-right"></span>
               </div>
-              <!-- Face 2 (Bottom) -->
-              <div class="dice-face-3d face-bottom">
+              <!-- Face 2 (Bottom) — opposite 5 (Top) -->
+              <div class="dice-face-3d face-bottom" data-face="2">
                 <span class="pip pip-top-left"></span>
                 <span class="pip pip-bottom-right"></span>
               </div>
@@ -85,16 +92,17 @@ export class Dice3D {
       </div>
     `;
 
+    this.wrapperEl = this.container.querySelector('#dice-3d-wrapper') as HTMLElement;
     this.sceneEl = this.container.querySelector('#dice-scene') as HTMLElement;
     this.cubeEl = this.container.querySelector('#dice-cube') as HTMLElement;
     this.shadowEl = this.container.querySelector('#dice-shadow') as HTMLElement;
 
+    // Rest slightly angled showing 1 (front), 5 (top), and 3 (right) — all distinct valid faces!
     this.applyRotation(0, 0, 0);
 
-    const wrapper = this.container.querySelector('#dice-3d-wrapper') as HTMLElement;
-    wrapper.setAttribute('role', 'button');
-    wrapper.setAttribute('aria-label', 'Rolar dado');
-    wrapper.addEventListener('click', () => {
+    this.wrapperEl.setAttribute('role', 'button');
+    this.wrapperEl.setAttribute('aria-label', tr('diceRollAria'));
+    this.wrapperEl.addEventListener('click', () => {
       if (this.canRoll && !this.isRolling && this.onRollClick) {
         this.onRollClick();
       }
@@ -103,11 +111,10 @@ export class Dice3D {
 
   public setCanRoll(can: boolean): void {
     this.canRoll = can;
-    const wrapper = this.container.querySelector('#dice-3d-wrapper');
     if (can) {
-      wrapper?.classList.add('can-roll');
+      this.wrapperEl?.classList.add('can-roll');
     } else {
-      wrapper?.classList.remove('can-roll');
+      this.wrapperEl?.classList.remove('can-roll');
     }
   }
 
@@ -122,7 +129,8 @@ export class Dice3D {
   }
 
   /**
-   * Light, snappy gravity-arc 3D dice toss with crisp felt bounce and micro-settle
+   * True 3D gravity-arc toss: continuous organic multi-axis spin across X/Y/Z
+   * landing squarely on `targetValue` with cushioned felt squash and natural wobble settle.
    */
   public rollTo(targetValue: number, onComplete?: () => void, speedMultiplier: number = 1): void {
     if (this.rafId !== null) {
@@ -130,9 +138,11 @@ export class Dice3D {
       this.rafId = null;
     }
 
+    const finalValue = Math.max(1, Math.min(6, Math.round(targetValue)));
     this.isRolling = true;
-    this.currentValue = targetValue;
+    this.currentValue = finalValue;
     this.setCanRoll(false);
+    this.wrapperEl?.classList.add('rolling');
 
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
@@ -140,6 +150,7 @@ export class Dice3D {
     audio.playSfx('diceRoll');
     haptic.light();
 
+    // Target Euler rotations that bring each face straight toward the camera
     const baseAngles: Record<number, { x: number; y: number }> = {
       1: { x: 0, y: 0 },
       2: { x: 90, y: 0 },
@@ -149,24 +160,29 @@ export class Dice3D {
       6: { x: 180, y: 0 },
     };
 
-    const target = baseAngles[targetValue] || { x: 0, y: 0 };
+    const target = baseAngles[finalValue] || { x: 0, y: 0 };
     const startX = this.rotX;
     const startY = this.rotY;
     const startZ = this.rotZ;
 
-    // Snappy natural 1.5–2.5 full revolutions across X/Y plus a subtle Z roll that levels to 0
-    const spinX = 360 * 2;
-    const spinY = 360 * 2 + (Math.random() > 0.5 ? 360 : 0);
-    const spinZ = Math.random() > 0.5 ? 360 : -360;
+    // Energetic, varied multi-revolution 3D tumble (always forward, never stiff/linear)
+    const dirX = Math.random() > 0.25 ? 1 : -1;
+    const dirY = Math.random() > 0.5 ? 1 : -1;
+    const dirZ = Math.random() > 0.5 ? 1 : -1;
 
-    const endX = Math.round(startX / 360) * 360 + spinX + target.x;
-    const endY = Math.round(startY / 360) * 360 + spinY + target.y;
-    const endZ = Math.round(startZ / 360) * 360 + spinZ;
+    const revX = 360 * (2 + Math.floor(Math.random() * 2)); // 2-3 full X turns
+    const revY = 360 * (2 + Math.floor(Math.random() * 2)); // 2-3 full Y turns
+    const revZ = 360 * 1; // 1 full Z twist that levels cleanly to 0
 
-    const totalDuration = Math.round(560 / Math.max(1, speedMultiplier));
-    const impactRatio = 0.74;
-    const peakHeight = 30;
-    const reboundHeight = 6.5;
+    const endX = Math.round(startX / 360) * 360 + dirX * revX + target.x;
+    const endY = Math.round(startY / 360) * 360 + dirY * revY + target.y;
+    const endZ = Math.round(startZ / 360) * 360 + dirZ * revZ;
+
+    const totalDuration = Math.round(760 / Math.max(1, speedMultiplier));
+    const impactRatio = 0.72;
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 900;
+    const peakHeight = isNarrow ? 18 : 28;
+    const reboundHeight = isNarrow ? 5 : 8;
     let impactTriggered = false;
 
     const startTime = performance.now();
@@ -185,22 +201,20 @@ export class Dice3D {
       let curZ = endZ;
 
       if (t < impactRatio) {
-        // Phase 1: Crisp gravity toss arc + smooth aerodynamic tumble
         const u = t / impactRatio;
-        // Parabolic gravity curve: snappy launch, brief hang, fast drop
+        // Parabolic gravity curve: explosive upward launch, brief apex hang, fast drop
         liftY = -4 * peakHeight * u * (1 - u);
 
-        // Ease-out spin that lands cleanly on target face at impact
-        const spinEase = 1 - Math.pow(1 - u, 2.35);
+        // Quartic ease-out angular velocity feels weighted & natural instead of robotic
+        const spinEase = 1 - Math.pow(1 - u, 2.7);
         curX = startX + (endX - startX) * spinEase;
         curY = startY + (endY - startY) * spinEase;
         curZ = startZ + (endZ - startZ) * spinEase;
 
-        const airScale = 1 + 0.14 * Math.sin(u * Math.PI);
+        const airScale = 1 + 0.18 * Math.sin(u * Math.PI);
         scaleXZ = airScale;
         scaleY = airScale;
       } else {
-        // Phase 2: Crisp felt impact + natural single micro-bounce settle
         if (!impactTriggered) {
           impactTriggered = true;
           audio.playSfx('diceResult');
@@ -208,26 +222,28 @@ export class Dice3D {
         }
 
         const b = (t - impactRatio) / (1 - impactRatio);
-        if (b < 0.25) {
-          // Brief cushioned felt compression
-          const c = Math.sin((b / 0.25) * Math.PI);
-          scaleXZ = 1 + 0.06 * c;
-          scaleY = 1 - 0.08 * c;
-          liftY = 1.5 * c;
+        if (b < 0.24) {
+          // Cushioned felt impact compression
+          const c = Math.sin((b / 0.24) * Math.PI);
+          scaleXZ = 1 + 0.08 * c;
+          scaleY = 1 - 0.1 * c;
+          liftY = 2 * c;
+          curX = endX + dirX * 9 * (1 - b / 0.24);
+          curY = endY - dirY * 6 * (1 - b / 0.24);
         } else {
-          // Light secondary hop & settle
-          const h = (b - 0.25) / 0.75;
+          // Secondary bounce & damped rolling settle wobble
+          const h = (b - 0.24) / 0.76;
           liftY = -4 * reboundHeight * h * (1 - h);
-          const wobble = Math.sin(h * Math.PI) * 5 * (1 - h);
-          curX = endX + wobble;
-          curZ = endZ + wobble * 0.6;
+          const wobble = Math.sin(h * Math.PI * 2.2) * 11 * Math.pow(1 - h, 1.6);
+          curX = endX + dirX * wobble;
+          curY = endY + dirY * wobble * 0.55;
+          curZ = endZ + dirZ * wobble * 0.45;
         }
       }
 
-      // Real-time ground shadow synced to die height
       const heightRatio = Math.min(1, Math.abs(liftY) / peakHeight);
-      const shadowScale = 1 - 0.5 * heightRatio;
-      const shadowOpacity = 0.86 - 0.62 * heightRatio;
+      const shadowScale = 1 - 0.48 * heightRatio;
+      const shadowOpacity = 0.88 - 0.6 * heightRatio;
 
       this.sceneEl.style.transform = `translateY(${liftY.toFixed(2)}px) scale(${scaleXZ.toFixed(3)}, ${scaleY.toFixed(3)})`;
       this.shadowEl.style.transform = `scale(${shadowScale.toFixed(3)})`;
@@ -238,15 +254,14 @@ export class Dice3D {
         this.rafId = requestAnimationFrame(tick);
       } else {
         this.rafId = null;
-        this.rotX = endX;
-        this.rotY = endY;
-        this.rotZ = endZ;
+        this.wrapperEl?.classList.remove('rolling');
+        this.applyRotation(endX, endY, endZ);
         this.sceneEl.style.transform = '';
         this.sceneEl.style.transition = '';
         this.shadowEl.style.transform = '';
         this.shadowEl.style.opacity = '';
-        this.cubeEl.style.transform = `rotateX(${endX}deg) rotateY(${endY}deg) rotateZ(${endZ}deg)`;
         this.isRolling = false;
+        this.wrapperEl.setAttribute('aria-label', tr('diceFaceAria', { value: finalValue }));
         if (onComplete) onComplete();
       }
     };

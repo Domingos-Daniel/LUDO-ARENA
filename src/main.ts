@@ -10,6 +10,7 @@ import { createSettingsScreen } from './ui/screens/SettingsScreen';
 import { createProfileScreen } from './ui/screens/ProfileScreen';
 import { GameModeType, GameConfig } from './game/core/GameConfig';
 import { Player } from './game/players/Player';
+import { applyDocumentLanguage, t } from './services/I18nService';
 
 class App {
   private appRoot: HTMLElement;
@@ -38,6 +39,7 @@ class App {
     this.appContainer.appendChild(this.screensContainer);
     this.appRoot.appendChild(this.appContainer);
 
+    applyDocumentLanguage();
     this.setupServices();
     this.setupNavigation();
 
@@ -153,7 +155,7 @@ class App {
         placeholder.innerHTML = `
           <h2 style="font-size: 1.5rem; color: var(--accent);">${screen}</h2>
           <button class="btn-secondary" id="btn-back-to-menu">
-            &larr; Voltar ao Menu
+            &larr; ${t('back')}
           </button>
         `;
 

@@ -29,6 +29,38 @@ export interface AnimationStripConfig {
   sfxKey?: string;
 }
 
+export type FacingDirection = 'left' | 'right';
+
+export interface StripMetrics {
+  /** Largura da célula no atlas (192 base / 256 fatality) */
+  cellWidth: number;
+  /** Altura da célula no atlas (192 base / 208 fatality) */
+  cellHeight: number;
+  /** Altura média útil (bounding box alfa) do personagem em pixels */
+  contentHeight: number;
+  /** Largura média útil (bounding box alfa) do personagem em pixels */
+  contentWidth: number;
+  /** Posição normalizada Y dos pés/pedestal (0..1) */
+  footOriginY: number;
+}
+
+export interface SpriteMetrics {
+  /** Direção natural para a qual a arte do guardião olha */
+  defaultFacing: FacingDirection;
+  /** Altura visual alvo uniforme no tabuleiro (720px lógico) */
+  targetHeightPx: number;
+  /** Altura visual alvo nos pedestais do pátio (offArena) */
+  yardHeightPx: number;
+  /** Altura visual alvo no Trono Central (victoryCenter) */
+  centerHeightPx: number;
+  /** Pivot fixo horizontal (0.5 = centro) */
+  originX: number;
+  /** Pivot fixo vertical ancorado na base dos pés */
+  originY: number;
+  /** Métricas medidas por faixa para normalização sem encolhimento */
+  strips: Record<AnimationState, StripMetrics>;
+}
+
 export interface GuardianManifest {
   id: GuardianId;
   name: string;
@@ -43,6 +75,7 @@ export interface GuardianManifest {
     baseAtlas: string;
     fatalitySheet: string;
   };
+  defaultFacing: FacingDirection;
   animations: Record<AnimationState, AnimationStripConfig>;
   fatality: {
     id: string;
@@ -70,19 +103,20 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       baseAtlas: '/assets/sprites/guardians/chrono-scarab-atlas.png',
       fatalitySheet: '/assets/sprites/fatalities/chrono-scarab-fatality.png',
     },
+    defaultFacing: 'right',
     animations: {
       idle: { key: 'scarab_idle', durationMs: 1200, loop: true, frames: 4 },
       offArena: { key: 'scarab_yard_wait', durationMs: 1400, loop: true, frames: 4 },
       moveTile: { key: 'scarab_temporal_dash', durationMs: 420, loop: false, frames: 5, sfxKey: 'sfx_scarab_dash' },
       victoryCenter: { key: 'scarab_victory_ascension', durationMs: 1800, loop: false, frames: 4, sfxKey: 'sfx_scarab_win' },
       allyJubilee: { key: 'scarab_ally_cheer', durationMs: 900, loop: false, frames: 4, sfxKey: 'sfx_jubilee_chime' },
-      fatality: { key: 'scarab_fatality', durationMs: 2200, loop: false, frames: 5, sfxKey: 'sfx_scarab_beam' },
+      fatality: { key: 'scarab_fatality', durationMs: 2700, loop: false, frames: 5, sfxKey: 'sfx_scarab_beam' },
     },
     fatality: {
       id: 'temporal-disintegration',
       name: 'Temporal Disintegration',
-      durationMs: 2200,
-      hitstopMs: 120,
+      durationMs: 2700,
+      hitstopMs: 130,
       cameraPreset: 'zoom-pan',
       vfxLayers: ['temporal_beam', 'clockwork_ring', 'golden_gears_dust'],
       sfxKey: 'sfx_fatality_temporal',
@@ -103,19 +137,20 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       baseAtlas: '/assets/sprites/guardians/void-leviathan-atlas.png',
       fatalitySheet: '/assets/sprites/fatalities/void-leviathan-fatality.png',
     },
+    defaultFacing: 'right',
     animations: {
       idle: { key: 'leviathan_idle', durationMs: 1300, loop: true, frames: 4 },
       offArena: { key: 'leviathan_submerged_ripple', durationMs: 1500, loop: true, frames: 4 },
       moveTile: { key: 'leviathan_wave_surge', durationMs: 460, loop: false, frames: 4, sfxKey: 'sfx_leviathan_wave' },
       victoryCenter: { key: 'leviathan_abyssal_crown', durationMs: 1900, loop: false, frames: 4, sfxKey: 'sfx_leviathan_win' },
       allyJubilee: { key: 'leviathan_splash_celebration', durationMs: 950, loop: false, frames: 4, sfxKey: 'sfx_jubilee_splash' },
-      fatality: { key: 'leviathan_fatality', durationMs: 2400, loop: false, frames: 6, sfxKey: 'sfx_leviathan_whirlpool' },
+      fatality: { key: 'leviathan_fatality', durationMs: 2800, loop: false, frames: 6, sfxKey: 'sfx_leviathan_whirlpool' },
     },
     fatality: {
       id: 'abyssal-whirlpool',
       name: 'Abyssal Whirlpool',
-      durationMs: 2400,
-      hitstopMs: 130,
+      durationMs: 2800,
+      hitstopMs: 140,
       cameraPreset: 'top-vortex',
       vfxLayers: ['abyss_vortex', 'water_surge', 'dark_shards'],
       sfxKey: 'sfx_fatality_abyss',
@@ -136,19 +171,20 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       baseAtlas: '/assets/sprites/guardians/solar-phoenix-atlas.png',
       fatalitySheet: '/assets/sprites/fatalities/solar-phoenix-fatality.png',
     },
+    defaultFacing: 'right',
     animations: {
       idle: { key: 'phoenix_idle', durationMs: 1100, loop: true, frames: 5 },
       offArena: { key: 'phoenix_ember_roost', durationMs: 1400, loop: true, frames: 4 },
       moveTile: { key: 'phoenix_winged_glide', durationMs: 400, loop: false, frames: 4, sfxKey: 'sfx_phoenix_flap' },
       victoryCenter: { key: 'phoenix_solar_ascension', durationMs: 2000, loop: false, frames: 4, sfxKey: 'sfx_phoenix_win' },
       allyJubilee: { key: 'phoenix_firework_roar', durationMs: 950, loop: false, frames: 4, sfxKey: 'sfx_jubilee_firework' },
-      fatality: { key: 'phoenix_fatality', durationMs: 2500, loop: false, frames: 6, sfxKey: 'sfx_phoenix_supernova' },
+      fatality: { key: 'phoenix_fatality', durationMs: 2850, loop: false, frames: 6, sfxKey: 'sfx_phoenix_supernova' },
     },
     fatality: {
       id: 'supernova-incineration',
       name: 'Supernova Incineration',
-      durationMs: 2500,
-      hitstopMs: 120,
+      durationMs: 2850,
+      hitstopMs: 135,
       cameraPreset: 'vertical-pillar',
       vfxLayers: ['fire_tornado', 'solar_pillar', 'ember_sparks'],
       sfxKey: 'sfx_fatality_supernova',
@@ -169,19 +205,20 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       baseAtlas: '/assets/sprites/guardians/shadow-oni-atlas.png',
       fatalitySheet: '/assets/sprites/fatalities/shadow-oni-fatality.png',
     },
+    defaultFacing: 'right',
     animations: {
       idle: { key: 'oni_idle', durationMs: 1200, loop: true, frames: 3 },
       offArena: { key: 'oni_crouch_taunt', durationMs: 1450, loop: true, frames: 3 },
       moveTile: { key: 'oni_heavy_leap', durationMs: 480, loop: false, frames: 4, sfxKey: 'sfx_oni_stomp' },
       victoryCenter: { key: 'oni_war_banner', durationMs: 1850, loop: false, frames: 3, sfxKey: 'sfx_oni_win' },
       allyJubilee: { key: 'oni_kanabo_raise', durationMs: 900, loop: false, frames: 4, sfxKey: 'sfx_jubilee_roar' },
-      fatality: { key: 'oni_fatality', durationMs: 2100, loop: false, frames: 4, sfxKey: 'sfx_oni_slam' },
+      fatality: { key: 'oni_fatality', durationMs: 2650, loop: false, frames: 4, sfxKey: 'sfx_oni_slam' },
     },
     fatality: {
       id: 'kanabo-slam',
       name: 'Kanabo Slam',
-      durationMs: 2100,
-      hitstopMs: 150,
+      durationMs: 2650,
+      hitstopMs: 155,
       cameraPreset: 'dramatic-shake',
       vfxLayers: ['purple_lightning', 'ground_crack', 'shockwave_ring'],
       sfxKey: 'sfx_fatality_kanabo',
@@ -202,19 +239,20 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       baseAtlas: '/assets/sprites/guardians/astral-golem-atlas.png',
       fatalitySheet: '/assets/sprites/fatalities/astral-golem-fatality.png',
     },
+    defaultFacing: 'right',
     animations: {
       idle: { key: 'golem_idle', durationMs: 1400, loop: true, frames: 4 },
       offArena: { key: 'golem_dormant_core', durationMs: 1600, loop: true, frames: 4 },
       moveTile: { key: 'golem_gravity_hop', durationMs: 500, loop: false, frames: 4, sfxKey: 'sfx_golem_thud' },
       victoryCenter: { key: 'golem_astral_crown', durationMs: 2100, loop: false, frames: 4, sfxKey: 'sfx_golem_win' },
       allyJubilee: { key: 'golem_crystal_cheer', durationMs: 950, loop: false, frames: 4, sfxKey: 'sfx_jubilee_crystal' },
-      fatality: { key: 'golem_fatality', durationMs: 2350, loop: false, frames: 6, sfxKey: 'sfx_golem_implosion' },
+      fatality: { key: 'golem_fatality', durationMs: 2850, loop: false, frames: 6, sfxKey: 'sfx_golem_implosion' },
     },
     fatality: {
       id: 'gravity-implosion',
       name: 'Gravity Implosion',
-      durationMs: 2350,
-      hitstopMs: 140,
+      durationMs: 2850,
+      hitstopMs: 145,
       cameraPreset: 'zoom-pan',
       vfxLayers: ['gravity_vortex', 'amethyst_shards', 'stone_rupture'],
       sfxKey: 'sfx_fatality_gravity',
@@ -235,19 +273,20 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       baseAtlas: '/assets/sprites/guardians/venomous-wyrm-atlas.png',
       fatalitySheet: '/assets/sprites/fatalities/venomous-wyrm-fatality.png',
     },
+    defaultFacing: 'right',
     animations: {
       idle: { key: 'wyrm_idle', durationMs: 1250, loop: true, frames: 4 },
       offArena: { key: 'wyrm_vine_coil', durationMs: 1550, loop: true, frames: 4 },
       moveTile: { key: 'wyrm_slither_dash', durationMs: 410, loop: false, frames: 5, sfxKey: 'sfx_wyrm_slither' },
       victoryCenter: { key: 'wyrm_emerald_bloom', durationMs: 1850, loop: false, frames: 4, sfxKey: 'sfx_wyrm_win' },
       allyJubilee: { key: 'wyrm_venom_roar', durationMs: 900, loop: false, frames: 4, sfxKey: 'sfx_jubilee_hiss' },
-      fatality: { key: 'wyrm_fatality', durationMs: 2300, loop: false, frames: 6, sfxKey: 'sfx_wyrm_acid' },
+      fatality: { key: 'wyrm_fatality', durationMs: 2750, loop: false, frames: 6, sfxKey: 'sfx_wyrm_acid' },
     },
     fatality: {
       id: 'toxic-constriction-breath',
       name: 'Toxic Constriction & Breath',
-      durationMs: 2300,
-      hitstopMs: 110,
+      durationMs: 2750,
+      hitstopMs: 125,
       cameraPreset: 'zoom-pan',
       vfxLayers: ['acid_stream', 'toxic_puddle', 'green_fumes'],
       sfxKey: 'sfx_fatality_acid',
@@ -310,6 +349,7 @@ export interface GuardianConfig {
   estados: GuardianStatesManifest;
   assets: GuardianManifest['assets'];
   animations: Record<AnimationState, AnimationStripConfig>;
+  spriteMetrics: SpriteMetrics;
   fatalityFrames: FatalityFrameSpec[];
   fatalityId: string;
   fatalityNome: string;
@@ -411,16 +451,388 @@ function parseHexColor(hex: string): number {
 function mapCameraPreset(preset: GuardianManifest['fatality']['cameraPreset']): FatalityCameraPreset {
   switch (preset) {
     case 'top-vortex':
-      return { zoom: 1.4, shakeIntensity: 0.024, shakeDurationMs: 460, vignetteAlpha: 0.76 };
+      return { zoom: 1.22, shakeIntensity: 0.025, shakeDurationMs: 460, vignetteAlpha: 0.65 };
     case 'vertical-pillar':
-      return { zoom: 1.42, shakeIntensity: 0.025, shakeDurationMs: 480, vignetteAlpha: 0.72 };
+      return { zoom: 1.24, shakeIntensity: 0.026, shakeDurationMs: 480, vignetteAlpha: 0.65 };
     case 'dramatic-shake':
-      return { zoom: 1.44, shakeIntensity: 0.028, shakeDurationMs: 500, vignetteAlpha: 0.78 };
+      return { zoom: 1.25, shakeIntensity: 0.03, shakeDurationMs: 520, vignetteAlpha: 0.68 };
     case 'zoom-pan':
     default:
-      return { zoom: 1.38, shakeIntensity: 0.022, shakeDurationMs: 420, vignetteAlpha: 0.72 };
+      return { zoom: 1.2, shakeIntensity: 0.022, shakeDurationMs: 420, vignetteAlpha: 0.65 };
   }
 }
+
+/**
+ * Exact measured visible alpha bounding boxes per guardian & animation strip
+ * so every state (idle, offArena, moveTile, victoryCenter, allyJubilee, fatality)
+ * keeps uniform visual height & grounded feet without shrinking or vertical jumps.
+ */
+export const GUARDIAN_SPRITE_METRICS: Record<GuardianId, SpriteMetrics> = {
+  'chrono-scarab': {
+    defaultFacing: 'right',
+    targetHeightPx: 62,
+    yardHeightPx: 54,
+    centerHeightPx: 56,
+    originX: 0.5,
+    originY: 0.958,
+    strips: {
+      idle: { cellWidth: 192, cellHeight: 192, contentHeight: 137.8, contentWidth: 176.0, footOriginY: 0.958 },
+      offArena: { cellWidth: 192, cellHeight: 192, contentHeight: 132.3, contentWidth: 176.0, footOriginY: 0.958 },
+      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 121.6, contentWidth: 176.0, footOriginY: 0.958 },
+      victoryCenter: { cellWidth: 192, cellHeight: 192, contentHeight: 153.8, contentWidth: 172.3, footOriginY: 0.958 },
+      allyJubilee: { cellWidth: 192, cellHeight: 192, contentHeight: 163.3, contentWidth: 175.8, footOriginY: 0.958 },
+      fatality: { cellWidth: 256, cellHeight: 208, contentHeight: 162.4, contentWidth: 234.6, footOriginY: 0.962 },
+    },
+  },
+  'void-leviathan': {
+    defaultFacing: 'right',
+    targetHeightPx: 66,
+    yardHeightPx: 50,
+    centerHeightPx: 56,
+    originX: 0.5,
+    originY: 0.958,
+    strips: {
+      idle: { cellWidth: 192, cellHeight: 192, contentHeight: 174.3, contentWidth: 175.5, footOriginY: 0.958 },
+      offArena: { cellWidth: 192, cellHeight: 192, contentHeight: 113.0, contentWidth: 176.0, footOriginY: 0.958 },
+      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 135.3, contentWidth: 176.0, footOriginY: 0.958 },
+      victoryCenter: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 156.0, footOriginY: 0.958 },
+      allyJubilee: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 162.5, footOriginY: 0.958 },
+      fatality: { cellWidth: 256, cellHeight: 208, contentHeight: 176.2, contentWidth: 240.0, footOriginY: 0.962 },
+    },
+  },
+  'solar-phoenix': {
+    defaultFacing: 'right',
+    targetHeightPx: 68,
+    yardHeightPx: 60,
+    centerHeightPx: 56,
+    originX: 0.5,
+    originY: 0.958,
+    strips: {
+      idle: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 137.6, footOriginY: 0.958 },
+      offArena: { cellWidth: 192, cellHeight: 192, contentHeight: 165.5, contentWidth: 172.3, footOriginY: 0.958 },
+      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 157.5, contentWidth: 171.3, footOriginY: 0.958 },
+      victoryCenter: { cellWidth: 192, cellHeight: 192, contentHeight: 163.0, contentWidth: 161.8, footOriginY: 0.958 },
+      allyJubilee: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 167.5, footOriginY: 0.958 },
+      fatality: { cellWidth: 256, cellHeight: 208, contentHeight: 170.3, contentWidth: 227.8, footOriginY: 0.962 },
+    },
+  },
+  'shadow-oni': {
+    defaultFacing: 'right',
+    targetHeightPx: 66,
+    yardHeightPx: 60,
+    centerHeightPx: 56,
+    originX: 0.5,
+    originY: 0.958,
+    strips: {
+      idle: { cellWidth: 192, cellHeight: 192, contentHeight: 143.0, contentWidth: 176.0, footOriginY: 0.958 },
+      offArena: { cellWidth: 192, cellHeight: 192, contentHeight: 167.0, contentWidth: 172.7, footOriginY: 0.958 },
+      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 167.0, contentWidth: 156.8, footOriginY: 0.958 },
+      victoryCenter: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 123.0, footOriginY: 0.958 },
+      allyJubilee: { cellWidth: 192, cellHeight: 192, contentHeight: 164.8, contentWidth: 147.3, footOriginY: 0.958 },
+      fatality: { cellWidth: 256, cellHeight: 208, contentHeight: 192.0, contentWidth: 173.3, footOriginY: 0.962 },
+    },
+  },
+  'astral-golem': {
+    defaultFacing: 'right',
+    targetHeightPx: 68,
+    yardHeightPx: 60,
+    centerHeightPx: 56,
+    originX: 0.5,
+    originY: 0.958,
+    strips: {
+      idle: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 152.0, footOriginY: 0.958 },
+      offArena: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 151.0, footOriginY: 0.958 },
+      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 166.0, contentWidth: 174.8, footOriginY: 0.958 },
+      victoryCenter: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 154.0, footOriginY: 0.958 },
+      allyJubilee: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 142.5, footOriginY: 0.958 },
+      fatality: { cellWidth: 256, cellHeight: 208, contentHeight: 189.7, contentWidth: 204.0, footOriginY: 0.962 },
+    },
+  },
+  'venomous-wyrm': {
+    defaultFacing: 'right',
+    targetHeightPx: 66,
+    yardHeightPx: 58,
+    centerHeightPx: 56,
+    originX: 0.5,
+    originY: 0.958,
+    strips: {
+      idle: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 153.8, footOriginY: 0.958 },
+      offArena: { cellWidth: 192, cellHeight: 192, contentHeight: 148.3, contentWidth: 173.5, footOriginY: 0.958 },
+      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 122.4, contentWidth: 176.0, footOriginY: 0.958 },
+      victoryCenter: { cellWidth: 192, cellHeight: 192, contentHeight: 174.5, contentWidth: 172.3, footOriginY: 0.958 },
+      allyJubilee: { cellWidth: 192, cellHeight: 192, contentHeight: 176.0, contentWidth: 149.3, footOriginY: 0.958 },
+      fatality: { cellWidth: 256, cellHeight: 208, contentHeight: 179.5, contentWidth: 196.8, footOriginY: 0.961 },
+    },
+  },
+};
+
+/**
+ * Pure scale normalizer: scales an atlas cell proportionally so the character's
+ * actual visible bounding-box height matches `targetContentHeightPx` identically
+ * across every state (`idle`, `moveTile`, `allyJubilee`, `victoryCenter`, `fatality`).
+ */
+export function computeNormalizedSpriteSize(
+  strip: StripMetrics,
+  targetContentHeightPx: number,
+  maxWidthRatio: number = 1.9
+): { displayWidth: number; displayHeight: number; scale: number; originY: number } {
+  const safeContentH = Math.max(1, strip.contentHeight);
+  let scale = targetContentHeightPx / safeContentH;
+  const maxWidth = targetContentHeightPx * maxWidthRatio;
+  if (strip.contentWidth * scale > maxWidth) {
+    scale = maxWidth / Math.max(1, strip.contentWidth);
+  }
+  return {
+    displayWidth: Math.round(strip.cellWidth * scale),
+    displayHeight: Math.round(strip.cellHeight * scale),
+    scale,
+    originY: strip.footOriginY,
+  };
+}
+
+/**
+ * Pure horizontal orientation helper: ensures a piece never walks backwards
+ * or attacks away from its victim while avoiding jitter on pure vertical steps.
+ */
+export function resolveFlipXForTarget(
+  defaultFacing: FacingDirection,
+  currentX: number,
+  targetX: number,
+  currentFlipX: boolean,
+  epsilon: number = 2
+): boolean {
+  const dx = targetX - currentX;
+  if (Math.abs(dx) <= epsilon) {
+    return currentFlipX;
+  }
+  const desiredFacing: FacingDirection = dx > 0 ? 'right' : 'left';
+  return desiredFacing !== defaultFacing;
+}
+
+/**
+ * Single source of truth for step-by-step cell hop duration shared by GameEngine and BoardScene.
+ * 1x: 215ms/cell for brisk tabletop pacing, base exit 300ms; 2x scales proportionally.
+ */
+export function getStepHopDurationMs(isBaseExit: boolean, speedMultiplier: number = 1): number {
+  const speed = Math.max(0.5, Math.min(3, speedMultiplier || 1));
+  return Math.round((isBaseExit ? 300 : 215) / speed);
+}
+
+/**
+ * Shared dramatic scale factor for Fatality showdown staging (1.35x-1.55x).
+ */
+export function getFatalityStageScale(reduced: boolean): number {
+  return reduced ? 1.24 : 1.46;
+}
+
+export type LocomotionMode = 'slither' | 'glide' | 'hover' | 'swoop' | 'stomp';
+
+export interface LocomotionProfile {
+  mode: LocomotionMode;
+  /** Peak vertical lift during a normal tile step (0 = stays grounded, e.g., serpent slither) */
+  hopApex: number;
+  /** Peak vertical lift when exiting the yard onto the starting square */
+  baseExitApex: number;
+  /** Lateral sinusoidal wave amplitude during slither/glide */
+  wiggleAmp: number;
+  /** Accent particle trail color hex */
+  trailColor: number;
+}
+
+/**
+ * Distinct per-guardian locomotion physics so serpents slither along the tiles
+ * instead of hopping, Leviathan glides on water, Scarab hovers, Phoenix swoops,
+ * and Oni/Golem stomp heavily.
+ */
+export const GUARDIAN_LOCOMOTION: Record<GuardianId, LocomotionProfile> = {
+  'venomous-wyrm': { mode: 'slither', hopApex: 0, baseExitApex: -16, wiggleAmp: 6.5, trailColor: 0x84cc16 },
+  'void-leviathan': { mode: 'glide', hopApex: -5, baseExitApex: -22, wiggleAmp: 4.0, trailColor: 0x38bdf8 },
+  'chrono-scarab': { mode: 'hover', hopApex: -12, baseExitApex: -34, wiggleAmp: 2.2, trailColor: 0xfacc15 },
+  'solar-phoenix': { mode: 'swoop', hopApex: -30, baseExitApex: -52, wiggleAmp: 0, trailColor: 0xf97316 },
+  'shadow-oni': { mode: 'stomp', hopApex: -26, baseExitApex: -48, wiggleAmp: 0, trailColor: 0xa855f7 },
+  'astral-golem': { mode: 'stomp', hopApex: -22, baseExitApex: -44, wiggleAmp: 0, trailColor: 0xc084fc },
+};
+
+export interface CleanFatalityStageFrames {
+  /** Frame from baseAtlas for wind-up / anticipation (no baked pawn victim) */
+  windup: string;
+  /** Frame from baseAtlas for active strike / lunge / beam charge */
+  strike: string;
+  /** Frame from baseAtlas for impact climax / victory roar */
+  climax: string;
+  /** Matching StripMetrics key in GUARDIAN_SPRITE_METRICS */
+  windupStrip: AnimationState;
+  strikeStrip: AnimationState;
+  climaxStrip: AnimationState;
+}
+
+/**
+ * Clean 3-beat coherent Fatality choreography frames selected exclusively from
+ * baseAtlas strips that contain ZERO baked-in chess pawns and ZERO missing-attacker
+ * frames, ensuring the real attacker stays visible & grounded against the real victim.
+ */
+export const GUARDIAN_FATALITY_STAGES: Record<GuardianId, CleanFatalityStageFrames> = {
+  'shadow-oni': {
+    windup: 'idle_0',
+    strike: 'allyJubilee_1',
+    climax: 'allyJubilee_3',
+    windupStrip: 'idle',
+    strikeStrip: 'allyJubilee',
+    climaxStrip: 'allyJubilee',
+  },
+  'venomous-wyrm': {
+    windup: 'allyJubilee_0',
+    strike: 'allyJubilee_2',
+    climax: 'allyJubilee_3',
+    windupStrip: 'allyJubilee',
+    strikeStrip: 'allyJubilee',
+    climaxStrip: 'allyJubilee',
+  },
+  'solar-phoenix': {
+    windup: 'idle_3',
+    strike: 'allyJubilee_1',
+    climax: 'victoryCenter_3',
+    windupStrip: 'idle',
+    strikeStrip: 'allyJubilee',
+    climaxStrip: 'victoryCenter',
+  },
+  'chrono-scarab': {
+    windup: 'idle_3',
+    strike: 'moveTile_3',
+    climax: 'victoryCenter_3',
+    windupStrip: 'idle',
+    strikeStrip: 'moveTile',
+    climaxStrip: 'victoryCenter',
+  },
+  'void-leviathan': {
+    windup: 'idle_0',
+    strike: 'moveTile_2',
+    climax: 'victoryCenter_2',
+    windupStrip: 'idle',
+    strikeStrip: 'moveTile',
+    climaxStrip: 'victoryCenter',
+  },
+  'astral-golem': {
+    windup: 'idle_2',
+    strike: 'victoryCenter_1',
+    climax: 'victoryCenter_2',
+    windupStrip: 'idle',
+    strikeStrip: 'victoryCenter',
+    climaxStrip: 'victoryCenter',
+  },
+};
+
+export type FatalityBeatMotion =
+  | 'crouch'
+  | 'charge'
+  | 'leap'
+  | 'slam'
+  | 'roar'
+  | 'grin'
+  | 'hover'
+  | 'swoop'
+  | 'dive'
+  | 'ascend'
+  | 'beam'
+  | 'slither'
+  | 'lunge'
+  | 'coil'
+  | 'emerge'
+  | 'whirlpool'
+  | 'crown';
+
+export type FatalityFxCue = 'windup' | 'approach' | 'apex' | 'impact' | 'show' | 'triumph';
+
+export interface FatalityBeat {
+  /** Frame name in baseAtlas (or logical key when customTexture is set) */
+  frame: string;
+  /** Matching StripMetrics key in GUARDIAN_SPRITE_METRICS */
+  strip: AnimationState;
+  /** Normalized share of the Fatality duration (all beats sum to 1.0) */
+  durationRatio: number;
+  /** Short Portuguese label for preview / debug UI */
+  label: string;
+  /** Choreography motion cue */
+  motion: FatalityBeatMotion;
+  /** Optional screen shake intensity triggered when entering this beat */
+  shake?: number;
+  /** Optional custom pedestal-free texture strip (used by Solar Phoenix) */
+  customTexture?: 'phoenix-nobase';
+  /** Frame index (0..5) inside the custom texture strip */
+  customFrameIndex?: number;
+  /** Elemental FX phase cue */
+  fxCue: FatalityFxCue;
+}
+
+export const PHOENIX_NOBASE_TEXTURE_KEY = 'guardian-phoenix-nobase-strip';
+export const PHOENIX_NOBASE_STRIP_PATH = '/assets/sprites/fatalities/nobase/phoenix-nobase-strip.png';
+export const PHOENIX_NOBASE_FRAME_WIDTH = 192;
+export const PHOENIX_NOBASE_FRAME_HEIGHT = 150;
+
+export const GUARDIAN_FATALITY_PORTRAIT_PATHS: Record<GuardianId, string> = {
+  'shadow-oni': '/assets/sprites/fatalities/portraits/shadow-oni-face.png',
+  'void-leviathan': '/assets/sprites/fatalities/portraits/void-leviathan-face.png',
+  'venomous-wyrm': '/assets/sprites/fatalities/portraits/venomous-wyrm-face.png',
+  'solar-phoenix': '/assets/sprites/fatalities/portraits/solar-phoenix-face.png',
+  'astral-golem': '/assets/sprites/fatalities/portraits/astral-golem-face.png',
+  'chrono-scarab': '/assets/sprites/fatalities/portraits/chrono-scarab-face.png',
+};
+
+/**
+ * Full 6-beat cinematic Fatality choreography for every guardian.
+ * Every frame comes from baseAtlas (or pedestal-free Phoenix strip), with zero baked chess pawns
+ * and zero missing-attacker frames.
+ */
+export const GUARDIAN_FATALITY_BEATS: Record<GuardianId, FatalityBeat[]> = {
+  'shadow-oni': [
+    { frame: 'offArena_0', strip: 'offArena', durationRatio: 0.14, label: 'Prepara agachado', motion: 'crouch', fxCue: 'windup' },
+    { frame: 'moveTile_1', strip: 'moveTile', durationRatio: 0.18, label: 'Corre erguendo o Kanabo', motion: 'charge', fxCue: 'approach' },
+    { frame: 'moveTile_2', strip: 'moveTile', durationRatio: 0.16, label: 'Salta para o golpe', motion: 'leap', fxCue: 'apex' },
+    { frame: 'moveTile_3', strip: 'moveTile', durationRatio: 0.2, label: 'Impacto sísmico!', motion: 'slam', shake: 0.032, fxCue: 'impact' },
+    { frame: 'allyJubilee_2', strip: 'allyJubilee', durationRatio: 0.16, label: 'Ruge após o abate', motion: 'roar', shake: 0.014, fxCue: 'show' },
+    { frame: 'allyJubilee_3', strip: 'allyJubilee', durationRatio: 0.16, label: 'Sorriso tenebroso', motion: 'grin', fxCue: 'triumph' },
+  ],
+  'astral-golem': [
+    { frame: 'offArena_0', strip: 'offArena', durationRatio: 0.14, label: 'Núcleo selado', motion: 'coil', fxCue: 'windup' },
+    { frame: 'offArena_1', strip: 'offArena', durationRatio: 0.15, label: 'Fissura astral', motion: 'crouch', fxCue: 'approach' },
+    { frame: 'offArena_2', strip: 'offArena', durationRatio: 0.16, label: 'Fragmentos em órbita', motion: 'hover', shake: 0.01, fxCue: 'apex' },
+    { frame: 'victoryCenter_1', strip: 'victoryCenter', durationRatio: 0.17, label: 'Coroa de cristais', motion: 'crown', fxCue: 'apex' },
+    { frame: 'victoryCenter_2', strip: 'victoryCenter', durationRatio: 0.22, label: 'Feixe gravitacional!', motion: 'beam', shake: 0.034, fxCue: 'impact' },
+    { frame: 'allyJubilee_3', strip: 'allyJubilee', durationRatio: 0.16, label: 'Ruptura cristalina', motion: 'roar', shake: 0.015, fxCue: 'triumph' },
+  ],
+  'void-leviathan': [
+    { frame: 'offArena_1', strip: 'offArena', durationRatio: 0.14, label: 'Maré desperta', motion: 'emerge', fxCue: 'windup' },
+    { frame: 'moveTile_1', strip: 'moveTile', durationRatio: 0.17, label: 'Onda crescente', motion: 'charge', fxCue: 'approach' },
+    { frame: 'moveTile_2', strip: 'moveTile', durationRatio: 0.16, label: 'Ataque do tsunami', motion: 'lunge', fxCue: 'apex' },
+    { frame: 'victoryCenter_1', strip: 'victoryCenter', durationRatio: 0.19, label: 'Inundação abissal!', motion: 'whirlpool', shake: 0.028, fxCue: 'impact' },
+    { frame: 'victoryCenter_2', strip: 'victoryCenter', durationRatio: 0.18, label: 'Coroa das marés', motion: 'crown', shake: 0.018, fxCue: 'show' },
+    { frame: 'victoryCenter_3', strip: 'victoryCenter', durationRatio: 0.16, label: 'Soberano do oceano', motion: 'roar', fxCue: 'triumph' },
+  ],
+  'venomous-wyrm': [
+    { frame: 'offArena_2', strip: 'offArena', durationRatio: 0.14, label: 'Enrodilha no bote', motion: 'coil', fxCue: 'windup' },
+    { frame: 'moveTile_1', strip: 'moveTile', durationRatio: 0.16, label: 'Rastejo tóxico', motion: 'slither', fxCue: 'approach' },
+    { frame: 'moveTile_2', strip: 'moveTile', durationRatio: 0.15, label: 'Presas abertas', motion: 'lunge', fxCue: 'apex' },
+    { frame: 'allyJubilee_3', strip: 'allyJubilee', durationRatio: 0.23, label: 'Ácido derrete tudo!', motion: 'beam', shake: 0.024, fxCue: 'impact' },
+    { frame: 'victoryCenter_2', strip: 'victoryCenter', durationRatio: 0.16, label: 'Lótus venenoso', motion: 'crown', shake: 0.012, fxCue: 'show' },
+    { frame: 'victoryCenter_3', strip: 'victoryCenter', durationRatio: 0.16, label: 'Névoa corrosiva', motion: 'roar', fxCue: 'triumph' },
+  ],
+  'chrono-scarab': [
+    { frame: 'offArena_1', strip: 'offArena', durationRatio: 0.14, label: 'Carapaça temporal', motion: 'crouch', fxCue: 'windup' },
+    { frame: 'moveTile_2', strip: 'moveTile', durationRatio: 0.16, label: 'Asas douradas abrem', motion: 'hover', fxCue: 'approach' },
+    { frame: 'moveTile_3', strip: 'moveTile', durationRatio: 0.17, label: 'Tempestade de areia', motion: 'charge', fxCue: 'apex' },
+    { frame: 'victoryCenter_1', strip: 'victoryCenter', durationRatio: 0.18, label: 'Poeira & engrenagens!', motion: 'whirlpool', shake: 0.022, fxCue: 'impact' },
+    { frame: 'victoryCenter_3', strip: 'victoryCenter', durationRatio: 0.19, label: 'Feixes cronológicos', motion: 'beam', shake: 0.028, fxCue: 'show' },
+    { frame: 'allyJubilee_3', strip: 'allyJubilee', durationRatio: 0.16, label: 'Triunfo temporal', motion: 'roar', fxCue: 'triumph' },
+  ],
+  'solar-phoenix': [
+    { frame: 'moveTile_0', strip: 'moveTile', durationRatio: 0.14, label: 'Alça voo solar', motion: 'hover', customTexture: 'phoenix-nobase', customFrameIndex: 0, fxCue: 'windup' },
+    { frame: 'moveTile_1', strip: 'moveTile', durationRatio: 0.16, label: 'Rasante flamejante', motion: 'swoop', customTexture: 'phoenix-nobase', customFrameIndex: 1, fxCue: 'approach' },
+    { frame: 'moveTile_2', strip: 'moveTile', durationRatio: 0.15, label: 'Giro incandescente', motion: 'swoop', customTexture: 'phoenix-nobase', customFrameIndex: 2, fxCue: 'apex' },
+    { frame: 'moveTile_3', strip: 'moveTile', durationRatio: 0.18, label: 'Mergulho meteoro!', motion: 'dive', shake: 0.026, customTexture: 'phoenix-nobase', customFrameIndex: 3, fxCue: 'impact' },
+    { frame: 'victoryCenter_2', strip: 'victoryCenter', durationRatio: 0.18, label: 'Mar de fogo!', motion: 'ascend', shake: 0.02, customTexture: 'phoenix-nobase', customFrameIndex: 4, fxCue: 'show' },
+    { frame: 'victoryCenter_3', strip: 'victoryCenter', durationRatio: 0.19, label: 'Supernova celestial!', motion: 'roar', shake: 0.032, customTexture: 'phoenix-nobase', customFrameIndex: 5, fxCue: 'triumph' },
+  ],
+};
 
 export function getAtlasTextureKey(id: GuardianId): string {
   return `guardian-atlas-${id}`;
@@ -468,6 +880,7 @@ function buildLegacyConfig(manifest: GuardianManifest): GuardianConfig {
     },
     assets: manifest.assets,
     animations: manifest.animations,
+    spriteMetrics: GUARDIAN_SPRITE_METRICS[id],
     fatalityFrames,
     fatalityId: manifest.fatality.id,
     fatalityNome: manifest.fatality.name,

@@ -2,6 +2,7 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
+import { getLocalizedGuardian, t } from '../../services/I18nService';
 import {
   PIECE_STYLES,
   PieceStyleId,
@@ -40,7 +41,11 @@ export function createMainMenu(): HTMLElement {
   const haptic = HapticService.getInstance();
   const nav = NavigationService.getInstance();
 
-  const playerName = storage.getPlayerName();
+  const rawSavedName = storage.getPlayerName();
+  const playerName =
+    rawSavedName === 'Jogador 1' || rawSavedName === 'Player 1'
+      ? t('defaultPlayerName')
+      : rawSavedName;
   const stats = storage.getStats();
   let selectedStyle: PieceStyleId = normalizePieceStyleId(storage.getPieceStyle());
 
@@ -54,41 +59,43 @@ export function createMainMenu(): HTMLElement {
 
   const renderGuardianStage = (meta = getPieceStyleMeta(selectedStyle)) => {
     const guardian = getGuardianConfig(meta.id);
+    const loc = getLocalizedGuardian(meta.id);
     return `
       <div class="guardian-plaque" style="--guardian-accent: ${guardian.corPrimaria};">
-        <span class="guardian-plaque-title">Guardião Atual · ${guardian.raridade}</span>
+        <span class="guardian-plaque-title">${t('menuGuardianCurrent')} · ${loc.rarity}</span>
       </div>
 
       <div class="guardian-pedestal-stage" style="--guardian-accent: ${guardian.corPrimaria};">
         <div class="guardian-aura" aria-hidden="true"></div>
-        <div class="guardian-canvas-slot" id="guardian-showcase-slot" title="Toque no guardião para animar"></div>
+        <div class="guardian-canvas-slot" id="guardian-showcase-slot" title="${t('menuTapToAnimate')}"></div>
         <div class="guardian-rune-ring" aria-hidden="true"></div>
       </div>
 
       <div class="guardian-roster-card" style="--guardian-accent: ${guardian.corPrimaria};">
         <div class="guardian-carousel-row">
-          <button class="guardian-arrow-btn" id="btn-guardian-prev" aria-label="Guardião anterior">
+          <button class="guardian-arrow-btn" id="btn-guardian-prev" aria-label="${t('menuPrevGuardian')}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 18 9 12 15 6"/>
             </svg>
           </button>
 
-          <div class="guardian-mini-strip" role="radiogroup" aria-label="Escolher guardião ativo">
-            ${PIECE_STYLES.map(
-              (st) => `
+          <div class="guardian-mini-strip" role="radiogroup" aria-label="${t('menuChooseGuardian')}">
+            ${PIECE_STYLES.map((st) => {
+              const stLoc = getLocalizedGuardian(st.id);
+              return `
                 <button
                   type="button"
                   class="guardian-mini-tile ${st.id === selectedStyle ? 'active' : ''}"
                   data-guardian-id="${st.id}"
-                  title="${st.name} · ${st.killTitle}"
+                  title="${stLoc.name} · ${stLoc.fatalityName}"
                 >
-                  <img src="${getCreatureHeroPath(st.id)}" alt="${st.name}" referrerPolicy="no-referrer" />
+                  <img src="${getCreatureHeroPath(st.id)}" alt="${stLoc.name}" referrerPolicy="no-referrer" />
                 </button>
-              `
-            ).join('')}
+              `;
+            }).join('')}
           </div>
 
-          <button class="guardian-arrow-btn" id="btn-guardian-next" aria-label="Próximo guardião">
+          <button class="guardian-arrow-btn" id="btn-guardian-next" aria-label="${t('menuNextGuardian')}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="9 18 15 12 9 6"/>
             </svg>
@@ -96,13 +103,13 @@ export function createMainMenu(): HTMLElement {
         </div>
 
         <div class="guardian-caption-box">
-          <h3 class="guardian-active-name" id="menu-guardian-name">${meta.name}</h3>
-          <p class="guardian-active-sub" id="menu-guardian-sub">${meta.subtitle} · Fatality: <strong>${meta.killTitle}</strong></p>
+          <h3 class="guardian-active-name" id="menu-guardian-name">${loc.name}</h3>
+          <p class="guardian-active-sub" id="menu-guardian-sub">${loc.subtitle} · Fatality: <strong>${loc.fatalityName}</strong></p>
           <button type="button" class="guardian-preview-btn" id="btn-preview-fatality">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
-            <span>Preview Fatality</span>
+            <span>${t('menuPreviewFatality')}</span>
           </button>
         </div>
       </div>
@@ -114,11 +121,11 @@ export function createMainMenu(): HTMLElement {
   container.innerHTML = `
     <div class="realms-menu-shell">
       <header class="realms-menu-topbar">
-        <button class="realms-profile-plate" id="user-badge" aria-label="Abrir perfil e estatísticas">
+        <button class="realms-profile-plate" id="user-badge" aria-label="${t('menuProfileAria')}">
           <div class="avatar-circle">${initials}</div>
           <div class="user-info">
             <span class="user-name">${playerName}</span>
-            <span class="user-level tabular-nums">${stats.gamesWon} vitórias · ${stats.gamesPlayed} partidas</span>
+            <span class="user-level tabular-nums">${stats.gamesWon} ${t('winsShort')} · ${stats.gamesPlayed} ${t('matchesShort')}</span>
           </div>
         </button>
 
@@ -126,18 +133,18 @@ export function createMainMenu(): HTMLElement {
           <button
             class="btn-icon ${musicMuted ? '' : 'is-music-on'}"
             id="btn-toggle-music-menu"
-            aria-label="${musicMuted ? 'Ativar trilha sonora' : 'Silenciar trilha sonora'}"
-            title="Trilha Sonora"
+            aria-label="${musicMuted ? t('menuMusicOffAria') : t('menuMusicOnAria')}"
+            title="${t('menuMusicTitle')}"
           >
             ${musicMuted ? MUSIC_OFF_SVG : MUSIC_ON_SVG}
           </button>
-          <button class="btn-icon" id="nav-profile" aria-label="Perfil e histórico">
+          <button class="btn-icon" id="nav-profile" aria-label="${t('menuProfileAria')}">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="8" r="5"/>
               <path d="M20 21a8 8 0 0 0-16 0"/>
             </svg>
           </button>
-          <button class="btn-icon" id="btn-quick-settings" aria-label="Configurações">
+          <button class="btn-icon" id="btn-quick-settings" aria-label="${t('menuSettingsAria')}">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -161,38 +168,38 @@ export function createMainMenu(): HTMLElement {
             </svg>
             <h1 class="realms-main-title">Ludo</h1>
             <p class="realms-sub-title">Exotic Realms</p>
-            <span class="realms-tagline">Batalha dos Seis Guardiões</span>
+            <span class="realms-tagline">${t('menuTagline')}</span>
           </div>
 
           <div class="realms-nav-buttons">
-            <button class="btn-primary realms-play-cta" id="btn-play" aria-label="Configurar e iniciar partida">
+            <button class="btn-primary realms-play-cta" id="btn-play" aria-label="${t('menuPlay')}">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <polygon points="5 3 19 12 5 21 5 3"/>
               </svg>
-              <span>Jogar</span>
+              <span>${t('menuPlay')}</span>
             </button>
 
-            <button class="realms-rail-btn" id="btn-modes" aria-label="Escolher modo de jogo">
+            <button class="realms-rail-btn" id="btn-modes" aria-label="${t('menuModes')}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect width="7" height="7" x="3" y="3" rx="1"/>
                 <rect width="7" height="7" x="14" y="3" rx="1"/>
                 <rect width="7" height="7" x="14" y="14" rx="1"/>
                 <rect width="7" height="7" x="3" y="14" rx="1"/>
               </svg>
-              <span>Modos</span>
+              <span>${t('menuModes')}</span>
             </button>
 
-            <button class="realms-rail-btn" id="btn-classic-quick" aria-label="Escolher mesa e bots">
+            <button class="realms-rail-btn" id="btn-classic-quick" aria-label="${t('menuGuardians')}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
                 <circle cx="9" cy="7" r="4"/>
                 <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
               </svg>
-              <span>Guardiões</span>
+              <span>${t('menuGuardians')}</span>
             </button>
 
-            <button class="realms-rail-btn" id="btn-menu-profile" aria-label="Ver perfil e conquistas">
+            <button class="realms-rail-btn" id="btn-menu-profile" aria-label="${t('menuProfile')}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
                 <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
@@ -201,10 +208,10 @@ export function createMainMenu(): HTMLElement {
                 <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
                 <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
               </svg>
-              <span>Perfil</span>
+              <span>${t('menuProfile')}</span>
             </button>
 
-            <button class="realms-rail-btn" id="nav-settings" aria-label="Configurações de áudio e vibração">
+            <button class="realms-rail-btn" id="nav-settings" aria-label="${t('menuSettingsAria')}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="4" y1="21" x2="4" y2="14"/>
                 <line x1="4" y1="10" x2="4" y2="3"/>
@@ -216,7 +223,7 @@ export function createMainMenu(): HTMLElement {
                 <line x1="9" y1="8" x2="15" y2="8"/>
                 <line x1="17" y1="16" x2="23" y2="16"/>
               </svg>
-              <span>Ajustes</span>
+              <span>${t('menuSettings')}</span>
             </button>
           </div>
         </aside>
@@ -230,14 +237,14 @@ export function createMainMenu(): HTMLElement {
     <div class="modal-backdrop" id="fatality-preview-modal">
       <div class="modal-card fatality-preview-card" id="fatality-preview-card">
         <span class="fatality-banner-tag">PREVIEW FATALITY</span>
-        <h3 class="modal-title" id="preview-guardian-title">Chrono-Scarab</h3>
-        <p class="fatality-preview-move" id="preview-fatality-name">Temporal Disintegration</p>
+        <h3 class="modal-title" id="preview-guardian-title"></h3>
+        <p class="fatality-preview-move" id="preview-fatality-name"></p>
         <div class="fatality-preview-stage" id="fatality-preview-stage"></div>
-        <span class="fatality-preview-step" id="preview-fatality-step">Fase 1/3 · Concentração</span>
+        <span class="fatality-preview-step" id="preview-fatality-step"></span>
         <p class="modal-desc" id="preview-fatality-desc"></p>
         <div class="modal-actions">
-          <button type="button" class="btn-primary" id="btn-replay-fatality-preview">Reiniciar Golpe</button>
-          <button type="button" class="btn-secondary" id="btn-close-fatality-preview">Fechar</button>
+          <button type="button" class="btn-primary" id="btn-replay-fatality-preview">${t('menuReplayFatality')}</button>
+          <button type="button" class="btn-secondary" id="btn-close-fatality-preview">${t('close')}</button>
         </div>
       </div>
     </div>
@@ -273,10 +280,11 @@ export function createMainMenu(): HTMLElement {
 
   const playFatalityPreview = () => {
     const guardian = getGuardianConfig(selectedStyle);
+    const loc = getLocalizedGuardian(selectedStyle);
     previewCard?.style.setProperty('--guardian-accent', guardian.corPrimaria);
-    if (previewTitle) previewTitle.textContent = `${guardian.nome} · ${guardian.raridade}`;
-    if (previewMove) previewMove.textContent = guardian.fatalityNome;
-    if (previewDesc) previewDesc.textContent = guardian.fatalityDesc;
+    if (previewTitle) previewTitle.textContent = `${loc.name} · ${loc.rarity}`;
+    if (previewMove) previewMove.textContent = loc.fatalityName;
+    if (previewDesc) previewDesc.textContent = loc.fatalityDesc;
 
     showcaseController?.setPaused(true);
     audio.playSfx(guardian.sfxKey);
@@ -300,7 +308,7 @@ export function createMainMenu(): HTMLElement {
     const isNowPlaying = audio.toggleMusic();
     musicBtn.innerHTML = isNowPlaying ? MUSIC_ON_SVG : MUSIC_OFF_SVG;
     musicBtn.classList.toggle('is-music-on', isNowPlaying);
-    musicBtn.setAttribute('aria-label', isNowPlaying ? 'Silenciar trilha sonora' : 'Ativar trilha sonora');
+    musicBtn.setAttribute('aria-label', isNowPlaying ? t('menuMusicOnAria') : t('menuMusicOffAria'));
     if (isNowPlaying) audio.playSfx('button');
   });
 
@@ -342,7 +350,6 @@ export function createMainMenu(): HTMLElement {
 
     showcaseMount.querySelector('#btn-preview-fatality')?.addEventListener('click', () => {
       previewModal?.classList.add('open');
-      // Auto-play immediately on open
       playFatalityPreview();
     });
   };

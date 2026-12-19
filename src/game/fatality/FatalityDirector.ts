@@ -196,12 +196,14 @@ export class FatalityDirector {
     const speed = Math.max(0.5, Math.min(3, context.speedMultiplier || 1));
     const reduced = mode === 'REDUCED';
 
+    const stripDurationMs = manifest.animations.fatality.durationMs || guardian.duracaoMs;
+    const effectiveActionMs = Math.max(guardian.duracaoMs, stripDurationMs);
     const hitstopMs = reduced ? Math.round(90 / speed) : Math.round(guardian.hitstopMs / speed);
-    const choreographyMs = reduced ? Math.round(240 / speed) : Math.round((guardian.duracaoMs * 0.62) / speed);
+    const choreographyMs = reduced ? Math.round(240 / speed) : Math.round((effectiveActionMs * 0.65) / speed);
     const totalDurationMs = reduced
       ? Math.round(520 / speed)
-      : Math.round((guardian.duracaoMs + guardian.hitstopMs) / speed);
-    const climaxMs = Math.max(hitstopMs + 80, Math.round(totalDurationMs * 0.68));
+      : Math.round((effectiveActionMs + guardian.hitstopMs + 220) / speed);
+    const climaxMs = Math.max(hitstopMs + 90, Math.round(totalDurationMs * 0.66));
     const allyJubileePieceIds = Array.from(
       new Set((context.alliedPieceIds || []).filter((id) => id && id !== context.attackerPieceId))
     );

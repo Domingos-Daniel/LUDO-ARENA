@@ -241,7 +241,7 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
 
     const manifest = GUARDIANS_MANIFEST[guardianId];
     const cx = cssW * 0.5;
-    const footY = cssH * 0.83;
+    const footY = cssH * 0.85;
 
     // Ambient elemental emitters
     if (particles.length < 22 && Math.random() < 0.35) {
@@ -365,14 +365,14 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     ctx.save();
     ctx.fillStyle = 'rgba(2, 6, 20, 0.56)';
     ctx.beginPath();
-    ctx.ellipse(cx, footY + 4, cssW * 0.22 * liftFactor, 9 * liftFactor, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, footY + 4, cssW * 0.25 * liftFactor, 11 * liftFactor, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     // Main Living Guardian Sprite
     const sx = (1 - breath * 0.025) * flourishScaleX;
     const sy = (1 + breath * 0.032) * flourishScaleY;
-    const spriteH = cssH * 0.72;
+    const spriteH = cssH * 0.80;
     const drawY = footY + bob + flourishLift;
 
     if (assets) {

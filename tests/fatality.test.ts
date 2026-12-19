@@ -166,8 +166,8 @@ test('GameEngine bloqueia inputs concorrentes e aciona allyJubilee apenas em ali
   const moved = engine.movePiece(p1.pieces[0].id);
   assert.equal(moved, true);
 
-  // Aguarda pouso dos 2 passos + início do Fatality
-  await new Promise((r) => setTimeout(r, 220));
+  // Aguarda pouso dos 2 passos (2 * 155ms = 310ms a 2x) + início do Fatality
+  await new Promise((r) => setTimeout(r, 400));
 
   assert.equal(fatalityStartedGuardian, 'shadow-oni');
   assert.equal(capturedAttackerAnimKey, 'oni_fatality');

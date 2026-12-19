@@ -9,10 +9,15 @@ export type ScreenName =
 
 export type NavigationListener = (screen: ScreenName, params?: Record<string, unknown>) => void;
 
+interface NavigationEntry {
+  screen: ScreenName;
+  params?: Record<string, unknown>;
+}
+
 export class NavigationService {
   private static instance: NavigationService;
-  private currentScreen: ScreenName = 'MAIN_MENU';
-  private history: ScreenName[] = [];
+  private currentEntry: NavigationEntry = { screen: 'MAIN_MENU' };
+  private history: NavigationEntry[] = [];
   private listeners: NavigationListener[] = [];
 
   public static getInstance(): NavigationService {
@@ -23,21 +28,25 @@ export class NavigationService {
   }
 
   public getCurrentScreen(): ScreenName {
-    return this.currentScreen;
+    return this.currentEntry.screen;
   }
 
   public navigate(to: ScreenName, params?: Record<string, unknown>): void {
-    if (this.currentScreen === to) return;
-    this.history.push(this.currentScreen);
-    this.currentScreen = to;
+    if (this.currentEntry.screen === to) return;
+    this.history.push(this.currentEntry);
+    this.currentEntry = { screen: to, params };
     this.notify(to, params);
+  }
+
+  public refreshCurrentScreen(): void {
+    this.notify(this.currentEntry.screen, this.currentEntry.params);
   }
 
   public goBack(): boolean {
     if (this.history.length === 0) return false;
     const prev = this.history.pop()!;
-    this.currentScreen = prev;
-    this.notify(prev);
+    this.currentEntry = prev;
+    this.notify(prev.screen, prev.params);
     return true;
   }
 

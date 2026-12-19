@@ -2,6 +2,14 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
+import {
+  AppLanguage,
+  FLAG_EN_SVG,
+  FLAG_PT_SVG,
+  getLanguage,
+  setLanguage,
+  t,
+} from '../../services/I18nService';
 
 export function createSettingsScreen(): HTMLElement {
   const container = document.createElement('div');
@@ -14,45 +22,85 @@ export function createSettingsScreen(): HTMLElement {
   const nav = NavigationService.getInstance();
 
   const settings = storage.getSettings();
+  const currentLang = getLanguage();
 
   container.innerHTML = `
     <header class="screen-top-nav">
-      <button class="btn-icon" id="btn-settings-back" aria-label="Voltar">
+      <button class="btn-icon" id="btn-settings-back" aria-label="${t('back')}">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
       </button>
       <div class="screen-title-group">
-        <h2 class="screen-title">Ajustes da Mesa</h2>
-        <span class="screen-subtitle">Trilha sonora, efeitos e vibração</span>
+        <h2 class="screen-title">${t('settingsTitle')}</h2>
+        <span class="screen-subtitle">${t('settingsSubtitle')}</span>
       </div>
       <div style="width: 44px;"></div>
     </header>
 
     <main class="setup-scroll-container">
       <div class="setup-section">
-        <label class="setup-section-title">Trilha Sonora &amp; Efeitos</label>
+        <label class="setup-section-title">${t('settingsLanguageSection')}</label>
+        <div class="slot-card">
+          <div class="slot-details" style="margin-bottom: 8px;">
+            <span class="ranking-player-name">${t('settingsLanguageTitle')}</span>
+            <span class="slot-color-name">${t('settingsLanguageDesc')}</span>
+          </div>
+          <div class="language-flag-grid" role="radiogroup" aria-label="${t('settingsLanguageTitle')}">
+            <button
+              type="button"
+              class="language-flag-btn ${currentLang === 'pt-BR' ? 'active' : ''}"
+              id="btn-lang-pt"
+              data-lang="pt-BR"
+              aria-pressed="${currentLang === 'pt-BR'}"
+            >
+              ${FLAG_PT_SVG}
+              <div class="language-flag-meta">
+                <span class="language-flag-name">Português</span>
+                <span class="language-flag-code">PT</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="language-flag-btn ${currentLang === 'en-US' ? 'active' : ''}"
+              id="btn-lang-en"
+              data-lang="en-US"
+              aria-pressed="${currentLang === 'en-US'}"
+            >
+              ${FLAG_EN_SVG}
+              <div class="language-flag-meta">
+                <span class="language-flag-name">English</span>
+                <span class="language-flag-code">EN</span>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="setup-section">
+        <label class="setup-section-title">${t('settingsAudioSection')}</label>
         <div class="slots-container">
           <label class="slot-card slot-toggle-row" for="toggle-music">
             <div class="slot-details">
-              <span class="ranking-player-name">Trilha Sonora Exotic Realms</span>
-              <span class="slot-color-name">Música temática mística no menu e batalha épica na arena</span>
+              <span class="ranking-player-name">${t('settingsMusicTitle')}</span>
+              <span class="slot-color-name">${t('settingsMusicDesc')}</span>
             </div>
             <input type="checkbox" class="realms-switch" id="toggle-music" ${settings.musicVolume > 0 ? 'checked' : ''} />
           </label>
 
           <label class="slot-card slot-toggle-row" for="toggle-sfx">
             <div class="slot-details">
-              <span class="ranking-player-name">Efeitos Sonoros</span>
-              <span class="slot-color-name">Dado, saltos, golpes especiais e vitória</span>
+              <span class="ranking-player-name">${t('settingsSfxTitle')}</span>
+              <span class="slot-color-name">${t('settingsSfxDesc')}</span>
             </div>
             <input type="checkbox" class="realms-switch" id="toggle-sfx" ${settings.sfxVolume > 0 ? 'checked' : ''} />
           </label>
 
           <label class="slot-card slot-toggle-row" for="toggle-haptic">
             <div class="slot-details">
-              <span class="ranking-player-name">Resposta Tátil</span>
-              <span class="slot-color-name">Vibração leve nos movimentos e impactos</span>
+              <span class="ranking-player-name">${t('settingsHapticTitle')}</span>
+              <span class="slot-color-name">${t('settingsHapticDesc')}</span>
             </div>
             <input type="checkbox" class="realms-switch" id="toggle-haptic" ${settings.hapticsEnabled ? 'checked' : ''} />
           </label>
@@ -60,31 +108,31 @@ export function createSettingsScreen(): HTMLElement {
       </div>
 
       <div class="setup-section">
-        <label class="setup-section-title" for="select-fatality-mode">Fatalities &amp; Acessibilidade</label>
+        <label class="setup-section-title" for="select-fatality-mode">${t('settingsFatalitySection')}</label>
         <div class="slots-container">
           <div class="slot-card slot-toggle-row">
             <div class="slot-details">
-              <span class="ranking-player-name">Modo de Fatalities</span>
-              <span class="slot-color-name">Controle a intensidade cinematográfica das capturas</span>
+              <span class="ranking-player-name">${t('settingsFatalityTitle')}</span>
+              <span class="slot-color-name">${t('settingsFatalityDesc')}</span>
             </div>
-            <select class="slot-select" id="select-fatality-mode" aria-label="Modo de Fatalities">
-              <option value="ALWAYS" ${settings.fatalityMode === 'ALWAYS' ? 'selected' : ''}>Sempre</option>
-              <option value="CRITICAL_ONLY" ${settings.fatalityMode === 'CRITICAL_ONLY' ? 'selected' : ''}>Apenas Captura Crítica</option>
-              <option value="REDUCED" ${settings.fatalityMode === 'REDUCED' ? 'selected' : ''}>Reduzido</option>
-              <option value="OFF" ${settings.fatalityMode === 'OFF' ? 'selected' : ''}>Desativado</option>
+            <select class="slot-select" id="select-fatality-mode" aria-label="${t('settingsFatalityTitle')}">
+              <option value="ALWAYS" ${settings.fatalityMode === 'ALWAYS' ? 'selected' : ''}>${t('settingsFatalityAlways')}</option>
+              <option value="CRITICAL_ONLY" ${settings.fatalityMode === 'CRITICAL_ONLY' ? 'selected' : ''}>${t('settingsFatalityCritical')}</option>
+              <option value="REDUCED" ${settings.fatalityMode === 'REDUCED' ? 'selected' : ''}>${t('settingsFatalityReduced')}</option>
+              <option value="OFF" ${settings.fatalityMode === 'OFF' ? 'selected' : ''}>${t('settingsFatalityOff')}</option>
             </select>
           </div>
         </div>
       </div>
 
       <div class="setup-section">
-        <label class="setup-section-title">Dados Locais</label>
+        <label class="setup-section-title">${t('settingsLocalSection')}</label>
         <div class="slot-card slot-toggle-row">
           <div class="slot-details">
-            <span class="ranking-player-name">Zerar Histórico de Partidas</span>
-            <span class="slot-color-name">Reinicia contadores de vitórias e capturas</span>
+            <span class="ranking-player-name">${t('settingsResetTitle')}</span>
+            <span class="slot-color-name">${t('settingsResetDesc')}</span>
           </div>
-          <button class="btn-secondary" id="btn-reset-stats">Limpar</button>
+          <button class="btn-secondary" id="btn-reset-stats">${t('settingsResetBtn')}</button>
         </div>
       </div>
     </main>
@@ -94,6 +142,17 @@ export function createSettingsScreen(): HTMLElement {
     audio.playSfx('button');
     haptic.light();
     nav.goBack();
+  });
+
+  container.querySelectorAll('.language-flag-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetLang = btn.getAttribute('data-lang') as AppLanguage;
+      if (!targetLang || targetLang === getLanguage()) return;
+      audio.playSfx('button');
+      haptic.light();
+      setLanguage(targetLang);
+      nav.refreshCurrentScreen();
+    });
   });
 
   container.querySelector('#toggle-music')?.addEventListener('change', (e) => {
@@ -140,7 +199,7 @@ export function createSettingsScreen(): HTMLElement {
     });
     const toast = document.createElement('div');
     toast.className = 'quick-toast';
-    toast.textContent = 'Estatísticas reiniciadas.';
+    toast.textContent = t('settingsResetToast');
     document.body.appendChild(toast);
     setTimeout(() => toast.remove(), 2200);
   });

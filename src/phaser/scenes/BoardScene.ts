@@ -11,20 +11,34 @@ import {
 } from '../../game/board/PieceCatalog';
 import {
   AnimationState,
+  FatalityBeat,
   GUARDIANS_MANIFEST,
+  GUARDIAN_FATALITY_BEATS,
   GUARDIAN_IDS,
+  GUARDIAN_LOCOMOTION,
+  GUARDIAN_SPRITE_METRICS,
   GuardianConfig,
   GuardianId,
+  PHOENIX_NOBASE_FRAME_HEIGHT,
+  PHOENIX_NOBASE_FRAME_WIDTH,
+  PHOENIX_NOBASE_STRIP_PATH,
+  PHOENIX_NOBASE_TEXTURE_KEY,
+  computeNormalizedSpriteSize,
   getAtlasJsonPath,
   getAtlasTextureKey,
   getFatalitySheetTextureKey,
+  getFatalityStageScale,
   getGuardianConfig,
+  getStepHopDurationMs,
   normalizeGuardianId,
+  resolveFlipXForTarget,
 } from '../../game/board/guardians.config';
+import { getForwardDirectionDx } from '../../game/board/BoardModel';
 import { ActiveFatalitySequence } from '../../game/fatality/FatalityDirector';
 import { AudioService, SoundEffect } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
+import { getLocalizedGuardian, t } from '../../services/I18nService';
 
 interface PieceVisual {
   pieceId: string;
@@ -39,8 +53,11 @@ interface PieceVisual {
   restX: number;
   restY: number;
   restScale: number;
+  facingFlipX: boolean;
+  isMoving: boolean;
+  activeMoveToken: number;
   activeAnimState?: AnimationState;
-  activeBoxSize?: number;
+  activeTargetHeight?: number;
   livingTween?: Phaser.Tweens.Tween;
   shadowTween?: Phaser.Tweens.Tween;
   pieceIndex: number;
@@ -49,28 +66,42 @@ interface PieceVisual {
   shieldGraphic?: Phaser.GameObjects.Graphics;
 }
 
+interface ActiveFatalityDecal {
+  node: Phaser.GameObjects.Container;
+  turnsRemaining: number;
+}
+
 export class BoardScene extends Phaser.Scene {
   private engine!: GameEngine;
   private boardLayer!: Phaser.GameObjects.Container;
-  private piecesLayer!: Phaser.GameObjects.Container;
+  private decalsLayer!: Phaser.GameObjects.Container;
   private effectsLayer!: Phaser.GameObjects.Container;
+  private piecesLayer!: Phaser.GameObjects.Container;
+  private fatalityVignetteLayer!: Phaser.GameObjects.Container;
+  private fatalityStageLayer!: Phaser.GameObjects.Container;
   private pieceVisuals: Map<string, PieceVisual> = new Map();
   private previewDots: Phaser.GameObjects.GameObject[] = [];
   private reachableMarkers: Phaser.GameObjects.GameObject[] = [];
   private boardSize = 720;
   private cellSize = 48;
   private baseCameraZoom = 1;
+  private courtyardGlowGraphics: Map<PlayerColor, Phaser.GameObjects.Graphics> = new Map();
+  private activeGlowTween?: Phaser.Tweens.Tween;
+  private activeCourtyardColor?: PlayerColor;
+  private activeCourtyardRolling = false;
 
   // Active Fatality tracking for clean skip/cancel restoration
   private fatalityVignette: Phaser.GameObjects.Rectangle | null = null;
   private fatalityNodes: Phaser.GameObjects.GameObject[] = [];
   private fatalityTimers: Phaser.Time.TimerEvent[] = [];
+  private fatalityDecals: ActiveFatalityDecal[] = [];
   private activeFatalityAttackerId?: string;
   private activeFatalityOriginalStyle?: PieceStyleId;
   private activeFatalityVictimId?: string;
   private activeFatalityJubileeIds: string[] = [];
   private activeFatalityImpactCoord: { x: number; y: number } | null = null;
   private climaxVisualPlayed = false;
+  private victoryCeremonyTimer?: Phaser.Time.TimerEvent;
 
   constructor() {
     super({ key: 'BoardScene' });
@@ -106,12 +137,22 @@ export class BoardScene extends Phaser.Scene {
         }
       });
     });
+
+    if (!this.textures.exists(PHOENIX_NOBASE_TEXTURE_KEY)) {
+      this.load.spritesheet(PHOENIX_NOBASE_TEXTURE_KEY, PHOENIX_NOBASE_STRIP_PATH, {
+        frameWidth: PHOENIX_NOBASE_FRAME_WIDTH,
+        frameHeight: PHOENIX_NOBASE_FRAME_HEIGHT,
+      });
+    }
   }
 
   public create(): void {
-    this.boardLayer = this.add.container(0, 0);
-    this.effectsLayer = this.add.container(0, 0);
-    this.piecesLayer = this.add.container(0, 0);
+    this.boardLayer = this.add.container(0, 0).setDepth(0);
+    this.decalsLayer = this.add.container(0, 0).setDepth(5);
+    this.effectsLayer = this.add.container(0, 0).setDepth(10);
+    this.piecesLayer = this.add.container(0, 0).setDepth(20);
+    this.fatalityVignetteLayer = this.add.container(0, 0).setDepth(40);
+    this.fatalityStageLayer = this.add.container(0, 0).setDepth(50);
 
     this.ensureProceduralTextures();
     this.drawBoardBackground();
@@ -126,6 +167,11 @@ export class BoardScene extends Phaser.Scene {
     this.updateAllPiecePositions();
     this.setupEngineEventListeners();
 
+    const initialActive = this.engine.getActivePlayer();
+    if (initialActive) {
+      this.updateActiveCourtyardGlow(initialActive.color, false);
+    }
+
     this.scale.on('resize', this.handleResize, this);
     this.handleResize();
   }
@@ -136,9 +182,9 @@ export class BoardScene extends Phaser.Scene {
 
     const width = this.scale.width;
     const height = this.scale.height;
-    const frameSpan = this.boardSize + 52;
-    const availW = Math.max(200, width - 12);
-    const availH = Math.max(200, height - 12);
+    const frameSpan = this.boardSize + 30;
+    const availW = Math.max(200, width - 2);
+    const availH = Math.max(200, height - 2);
     const scale = Math.min(availW / frameSpan, availH / frameSpan);
 
     this.baseCameraZoom = scale;
@@ -525,55 +571,83 @@ export class BoardScene extends Phaser.Scene {
       const baseAtlasKey = getAtlasTextureKey(gid);
       const fatalitySheetKey = getFatalitySheetTextureKey(gid);
 
-      baseStates.forEach((state) => {
-        const animSpec = manifest.animations[state];
-        if (!this.anims.exists(animSpec.key) && this.textures.exists(baseAtlasKey)) {
-          const frames = Array.from({ length: animSpec.frames }, (_, i) => ({
-            key: baseAtlasKey,
-            frame: `${state}_${i}`,
-          }));
+      if (this.textures.exists(baseAtlasKey)) {
+        const tex = this.textures.get(baseAtlasKey);
+        baseStates.forEach((state) => {
+          const animSpec = manifest.animations[state];
+          if (this.anims.exists(animSpec.key)) return;
+
+          const frames = Array.from({ length: animSpec.frames }, (_, i) => `${state}_${i}`)
+            .filter((frameName) => tex.has(frameName))
+            .map((frameName) => ({ key: baseAtlasKey, frame: frameName }));
+
+          if (frames.length === 0) return;
+
           this.anims.create({
             key: animSpec.key,
             frames,
-            frameRate: Math.max(2, Math.round((animSpec.frames * 1000) / animSpec.durationMs)),
+            frameRate: Math.max(4, Math.round((frames.length * 1000) / Math.max(240, animSpec.durationMs))),
             repeat: animSpec.loop ? -1 : 0,
           });
-        }
-      });
+        });
+      }
 
       const fatSpec = manifest.animations.fatality;
       if (!this.anims.exists(fatSpec.key) && this.textures.exists(fatalitySheetKey)) {
-        const frames = Array.from({ length: fatSpec.frames }, (_, i) => ({
-          key: fatalitySheetKey,
-          frame: `fatality_${i}`,
-        }));
-        this.anims.create({
-          key: fatSpec.key,
-          frames,
-          frameRate: Math.max(2, Math.round((fatSpec.frames * 1000) / fatSpec.durationMs)),
-          repeat: 0,
-        });
+        const tex = this.textures.get(fatalitySheetKey);
+        const frames = Array.from({ length: fatSpec.frames }, (_, i) => `fatality_${i}`)
+          .filter((frameName) => tex.has(frameName))
+          .map((frameName) => ({ key: fatalitySheetKey, frame: frameName }));
+
+        if (frames.length > 0) {
+          this.anims.create({
+            key: fatSpec.key,
+            frames,
+            frameRate: Math.max(4, (frames.length * 1000) / Math.max(400, fatSpec.durationMs)),
+            repeat: 0,
+          });
+        }
       }
     });
   }
 
-  private sizeSpriteToBox(
-    sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite,
-    maxW: number,
-    maxH: number
-  ): void {
-    const frame = sprite.frame;
-    if (!frame) return;
-    const fw = Math.max(1, frame.realWidth || frame.width || 192);
-    const fh = Math.max(1, frame.realHeight || frame.height || 192);
-    const ratio = Math.min(maxW / fw, maxH / fh);
-    sprite.setDisplaySize(Math.round(fw * ratio), Math.round(fh * ratio));
+  /**
+   * Returns the uniform visible character height (in px) for a given piece state.
+   */
+  private getTargetHeightForState(gid: GuardianId, state: PieceState): number {
+    const metrics = GUARDIAN_SPRITE_METRICS[gid];
+    if (state === PieceState.BASE) return metrics.yardHeightPx;
+    if (state === PieceState.FINISHED) return metrics.centerHeightPx;
+    return metrics.targetHeightPx;
   }
 
-  private getBoxSizeForState(state: PieceState): number {
-    if (state === PieceState.BASE) return 72;
-    if (state === PieceState.FINISHED) return 50;
-    return 54;
+  /**
+   * Normalizes a guardian sprite to its visible alpha bounding box height and
+   * anchors its feet firmly onto (originX, footOriginY) so frames never shrink or jump.
+   */
+  private applyNormalizedSpriteSize(
+    visual: PieceVisual,
+    animState: AnimationState,
+    targetHeightPx: number
+  ): void {
+    const gid = normalizeGuardianId(visual.styleId);
+    const metrics = GUARDIAN_SPRITE_METRICS[gid];
+    const strip = metrics.strips[animState] || metrics.strips.idle;
+    const maxWidthRatio =
+      animState === 'fatality'
+        ? 2.15
+        : animState === 'offArena'
+          ? 1.38
+          : 1.9;
+    const norm = computeNormalizedSpriteSize(strip, targetHeightPx, maxWidthRatio);
+
+    visual.pawnSprite.setOrigin(metrics.originX, norm.originY);
+    visual.pawnSprite.setDisplaySize(norm.displayWidth, norm.displayHeight);
+    visual.pawnSprite.setFlipX(visual.facingFlipX);
+    // Seat feet squarely inside the lower half of courtyard pedestals on offArena, or on ground plane on board
+    const footY = animState === 'offArena' ? 21 : animState === 'victoryCenter' ? 14 : 10;
+    visual.pawnSprite.y = footY;
+    visual.shadow.y = footY - 2;
   }
 
   private getRestingAnimationState(pieceId: string): AnimationState {
@@ -596,22 +670,63 @@ export class BoardScene extends Phaser.Scene {
     const hasFrame = (name: string) => Boolean(tex && tex.has(name));
 
     if (animState === 'offArena') {
-      // Pick the emerged, unmistakable resting stance in the yard so creatures never flicker into sub-frames
       if (hasFrame('offArena_3')) return 'offArena_3';
       if (hasFrame('offArena_2')) return 'offArena_2';
       return 'idle_0';
     }
     if (animState === 'victoryCenter') {
+      if (hasFrame('victoryCenter_3')) return 'victoryCenter_3';
       if (hasFrame('victoryCenter_2')) return 'victoryCenter_2';
       if (hasFrame('victoryCenter_1')) return 'victoryCenter_1';
       return 'idle_0';
     }
     if (animState === 'allyJubilee') {
-      if (hasFrame('allyJubilee_1')) return 'allyJubilee_1';
       if (hasFrame('allyJubilee_2')) return 'allyJubilee_2';
+      if (hasFrame('allyJubilee_1')) return 'allyJubilee_1';
       return 'idle_0';
     }
     return 'idle_0';
+  }
+
+  private updateFacing(visual: PieceVisual, currentX: number, targetX: number): void {
+    const gid = normalizeGuardianId(visual.styleId);
+    const metrics = GUARDIAN_SPRITE_METRICS[gid];
+    visual.facingFlipX = resolveFlipXForTarget(
+      metrics.defaultFacing,
+      currentX,
+      targetX,
+      visual.facingFlipX,
+      2
+    );
+    visual.pawnSprite.setFlipX(visual.facingFlipX);
+  }
+
+  private faceTarget(attackerVisual: PieceVisual, targetX: number): void {
+    const gid = normalizeGuardianId(attackerVisual.styleId);
+    const metrics = GUARDIAN_SPRITE_METRICS[gid];
+    attackerVisual.facingFlipX = resolveFlipXForTarget(
+      metrics.defaultFacing,
+      attackerVisual.container.x,
+      targetX,
+      attackerVisual.facingFlipX,
+      1
+    );
+    attackerVisual.pawnSprite.setFlipX(attackerVisual.facingFlipX);
+  }
+
+  private reparentToLayer(
+    obj: Phaser.GameObjects.Container,
+    layer: Phaser.GameObjects.Container
+  ): void {
+    if (obj.parentContainer === layer) {
+      layer.bringToTop(obj);
+      return;
+    }
+    if (obj.parentContainer) {
+      obj.parentContainer.remove(obj, false);
+    }
+    layer.add(obj);
+    layer.bringToTop(obj);
   }
 
   private stopLivingIdleAnimation(visual: PieceVisual): void {
@@ -637,16 +752,16 @@ export class BoardScene extends Phaser.Scene {
     const isInYard = animState === 'offArena';
     const isFloating = gid === 'solar-phoenix' || gid === 'astral-golem';
     const isAquatic = gid === 'void-leviathan';
-    const liftY = isFloating ? (isInYard ? -6.5 : -4.5) : isInYard ? -3.4 : -2.2;
-    const breathDuration = (isInYard ? 920 : 820) + (visual.pieceIndex % 4) * 115;
-    const phaseDelay = (visual.pieceIndex * 190) % 720;
+    const liftY = isFloating ? (isInYard ? -8.5 : -6.2) : isInYard ? -4.8 : -3.4;
+    const breathDuration = (isInYard ? 820 : 760) + (visual.pieceIndex % 4) * 95;
+    const phaseDelay = (visual.pieceIndex * 165) % 620;
 
     visual.livingTween = this.tweens.add({
       targets: visual.pawnBody,
       y: liftY,
-      scaleX: isInYard ? 1.055 : 1.04,
-      scaleY: isInYard ? 0.955 : 0.965,
-      angle: isAquatic || isFloating ? 2.2 : 1.6,
+      scaleX: isInYard ? 1.055 : 1.045,
+      scaleY: isInYard ? 0.955 : 0.962,
+      angle: isAquatic || isFloating ? 2.6 : 1.9,
       yoyo: true,
       repeat: -1,
       delay: phaseDelay,
@@ -654,13 +769,14 @@ export class BoardScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
 
-    const baseShadowScale = isInYard ? 1.24 : 1.05;
+    const baseShadowScale = isInYard ? 1.24 : 1.08;
     visual.shadow.setScale(baseShadowScale, baseShadowScale);
+    visual.shadow.setAlpha(0.5);
     visual.shadowTween = this.tweens.add({
       targets: visual.shadow,
-      scaleX: baseShadowScale * 0.9,
-      scaleY: baseShadowScale * 0.9,
-      alpha: 0.34,
+      scaleX: baseShadowScale * 0.82,
+      scaleY: baseShadowScale * 0.82,
+      alpha: 0.3,
       yoyo: true,
       repeat: -1,
       delay: phaseDelay,
@@ -672,73 +788,122 @@ export class BoardScene extends Phaser.Scene {
   private setPieceAnimationState(
     visual: PieceVisual,
     animState: AnimationState,
-    boxSize: number = 54,
-    forceRestart: boolean = false
+    targetHeightPx?: number,
+    forceRestart: boolean = false,
+    options?: { loopOverride?: number; durationOverrideMs?: number }
   ): void {
     const gid = normalizeGuardianId(visual.styleId);
     const manifest = GUARDIANS_MANIFEST[gid];
     const animSpec = manifest.animations[animState];
     const baseAtlas = getAtlasTextureKey(gid);
-    const isRestingLoop = animState === 'idle' || animState === 'offArena' || animState === 'victoryCenter';
+    const fatalitySheet = getFatalitySheetTextureKey(gid);
+    const resolvedHeight =
+      targetHeightPx ?? GUARDIAN_SPRITE_METRICS[gid].targetHeightPx;
 
-    // Keep yard sprites cleanly seated on single sculpted pedestals without double discs
-    const isYardSize = boxSize >= 64;
-    const isCenterSize = boxSize <= 51;
-    visual.teamBase.setAlpha(isYardSize || isCenterSize ? 0 : 0.9);
-    visual.glowRing.setScale(isYardSize ? 1.24 : 1.0);
-    visual.pawnSprite.y = isYardSize ? -9 : -7;
+    const isYard = animState === 'offArena';
+    const isCenter = animState === 'victoryCenter';
+    visual.teamBase.setAlpha(isYard || isCenter ? 0 : 0.92);
+    visual.glowRing.setScale(isYard ? 1.24 : 1.06);
+
+    const isRestingLoop =
+      (animState === 'idle' || animState === 'offArena' || animState === 'victoryCenter') &&
+      !options?.durationOverrideMs &&
+      options?.loopOverride === undefined;
 
     if (isRestingLoop) {
-      if (!forceRestart && visual.activeAnimState === animState && visual.livingTween?.isPlaying()) {
-        if (visual.activeBoxSize !== boxSize) {
-          visual.activeBoxSize = boxSize;
-          this.sizeSpriteToBox(visual.pawnSprite, boxSize, boxSize);
+      if (
+        !forceRestart &&
+        visual.activeAnimState === animState &&
+        visual.livingTween?.isPlaying()
+      ) {
+        if (visual.activeTargetHeight !== resolvedHeight) {
+          visual.activeTargetHeight = resolvedHeight;
+          this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
         }
         return;
       }
 
       visual.activeAnimState = animState;
-      visual.activeBoxSize = boxSize;
+      visual.activeTargetHeight = resolvedHeight;
       visual.pawnSprite.anims?.stop();
 
       if (this.textures.exists(baseAtlas)) {
         const frameName = this.getCoherentStaticFrame(gid, animState);
         visual.pawnSprite.setTexture(baseAtlas, frameName);
-        this.sizeSpriteToBox(visual.pawnSprite, boxSize, boxSize);
+        this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
       }
       this.startLivingIdleAnimation(visual, animState);
       return;
     }
 
-    // Active one-shot clips (moveTile / allyJubilee / fatality)
+    // Active full-strip animations: moveTile, allyJubilee, victoryCenter (arrival), fatality
     this.stopLivingIdleAnimation(visual);
 
-    if (!forceRestart && visual.activeAnimState === animState && visual.pawnSprite.anims?.isPlaying) {
-      if (visual.activeBoxSize !== boxSize) {
-        visual.activeBoxSize = boxSize;
-        this.sizeSpriteToBox(visual.pawnSprite, boxSize, boxSize);
+    if (
+      !forceRestart &&
+      visual.activeAnimState === animState &&
+      visual.pawnSprite.anims?.isPlaying
+    ) {
+      if (visual.activeTargetHeight !== resolvedHeight) {
+        visual.activeTargetHeight = resolvedHeight;
+        this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
       }
       return;
     }
 
     visual.activeAnimState = animState;
-    visual.activeBoxSize = boxSize;
+    visual.activeTargetHeight = resolvedHeight;
 
-    if (animState === 'allyJubilee' && this.textures.exists(baseAtlas)) {
-      visual.pawnSprite.anims?.stop();
-      visual.pawnSprite.setTexture(baseAtlas, this.getCoherentStaticFrame(gid, 'allyJubilee'));
-      this.sizeSpriteToBox(visual.pawnSprite, boxSize, boxSize);
-    } else if (animState === 'moveTile' && this.anims.exists(animSpec.key)) {
+    const stripDuration = Math.max(
+      240,
+      options?.durationOverrideMs ?? animSpec.durationMs
+    );
+    const repeatCount =
+      options?.loopOverride !== undefined
+        ? options.loopOverride
+        : animState === 'moveTile'
+          ? -1
+          : 0;
+
+    if (animState === 'fatality') {
+      if (this.anims.exists(animSpec.key) && this.textures.exists(fatalitySheet)) {
+        const tex = this.textures.get(fatalitySheet);
+        if (tex.has('fatality_0')) {
+          visual.pawnSprite.setTexture(fatalitySheet, 'fatality_0');
+        }
+        this.applyNormalizedSpriteSize(visual, 'fatality', resolvedHeight);
+        const frameRate = Math.max(
+          3.5,
+          (animSpec.frames * 1000) / stripDuration
+        );
+        visual.pawnSprite.play({
+          key: animSpec.key,
+          frameRate,
+          repeat: 0,
+        });
+        return;
+      }
+    }
+
+    if (this.anims.exists(animSpec.key) && this.textures.exists(baseAtlas)) {
+      const firstFrame = `${animState}_0`;
+      if (this.textures.get(baseAtlas).has(firstFrame)) {
+        visual.pawnSprite.setTexture(baseAtlas, firstFrame);
+      }
+      this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
+      const frameRate = Math.max(
+        4,
+        (animSpec.frames * 1000) / stripDuration
+      );
       visual.pawnSprite.play({
         key: animSpec.key,
-        frameRate: Math.max(8, Math.round((animSpec.frames * 1000) / Math.max(260, animSpec.durationMs))),
-        repeat: 0,
+        frameRate,
+        repeat: repeatCount,
       });
-      this.sizeSpriteToBox(visual.pawnSprite, boxSize, boxSize);
     } else if (this.textures.exists(baseAtlas)) {
       visual.pawnSprite.anims?.stop();
-      visual.pawnSprite.setTexture(baseAtlas, 'idle_0');
-      this.sizeSpriteToBox(visual.pawnSprite, boxSize, boxSize);
+      visual.pawnSprite.setTexture(baseAtlas, this.getCoherentStaticFrame(gid, animState));
+      this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
     }
   }
 
@@ -747,48 +912,44 @@ export class BoardScene extends Phaser.Scene {
    */
   private drawBoardBackground(): void {
     const g = this.add.graphics();
-    const pad = 24;
+    const pad = 13;
 
     // Outer dark bronze shadow lip
     g.fillStyle(0x1f170d, 1);
-    g.fillRoundedRect(-pad - 2, -pad - 2, this.boardSize + (pad + 2) * 2, this.boardSize + (pad + 2) * 2, 16);
+    g.fillRoundedRect(-pad - 2, -pad - 2, this.boardSize + (pad + 2) * 2, this.boardSize + (pad + 2) * 2, 14);
 
     // Sculpted antique bronze-gold frame body
     g.fillStyle(0x6e5324, 1);
-    g.fillRoundedRect(-pad, -pad, this.boardSize + pad * 2, this.boardSize + pad * 2, 14);
-    g.lineStyle(2.4, 0xd4af37, 0.92);
-    g.strokeRoundedRect(-pad, -pad, this.boardSize + pad * 2, this.boardSize + pad * 2, 14);
+    g.fillRoundedRect(-pad, -pad, this.boardSize + pad * 2, this.boardSize + pad * 2, 12);
+    g.lineStyle(2.2, 0xd4af37, 0.94);
+    g.strokeRoundedRect(-pad, -pad, this.boardSize + pad * 2, this.boardSize + pad * 2, 12);
 
     // Recessed runic engraving channel along all 4 rails
     g.fillStyle(0x281f13, 1);
-    g.fillRoundedRect(-pad + 5, -pad + 5, this.boardSize + (pad - 5) * 2, this.boardSize + (pad - 5) * 2, 11);
-    g.lineStyle(1.4, 0xb88f34, 0.8);
-    g.strokeRoundedRect(-pad + 5, -pad + 5, this.boardSize + (pad - 5) * 2, this.boardSize + (pad - 5) * 2, 11);
+    g.fillRoundedRect(-pad + 3.5, -pad + 3.5, this.boardSize + (pad - 3.5) * 2, this.boardSize + (pad - 3.5) * 2, 10);
+    g.lineStyle(1.1, 0xb88f34, 0.78);
+    g.strokeRoundedRect(-pad + 3.5, -pad + 3.5, this.boardSize + (pad - 3.5) * 2, this.boardSize + (pad - 3.5) * 2, 10);
 
     // Engraved subtle runic markings along top, bottom, left, right borders
-    g.lineStyle(1.2, 0xc79c3c, 0.42);
+    g.lineStyle(1, 0xc79c3c, 0.44);
     for (let i = 34; i < this.boardSize - 34; i += 24) {
-      // Skip near midpoint clasps
       if (Math.abs(i - this.boardSize / 2) < 28) continue;
-      // Top & Bottom runes
-      g.lineBetween(i, -16, i + 6, -11);
-      g.lineBetween(i + 6, -16, i + 6, -10);
-      g.lineBetween(i, this.boardSize + 11, i + 6, this.boardSize + 16);
-      g.lineBetween(i + 3, this.boardSize + 10, i + 3, this.boardSize + 17);
-      // Left & Right runes
-      g.lineBetween(-16, i, -10, i + 5);
-      g.lineBetween(-14, i + 6, -11, i + 1);
-      g.lineBetween(this.boardSize + 10, i, this.boardSize + 16, i + 5);
-      ctxDrawDiamondTick(g, this.boardSize + 13, i + 9, 2.2);
+      g.lineBetween(i, -9.5, i + 5, -5.5);
+      g.lineBetween(i + 5, -9.5, i + 5, -5);
+      g.lineBetween(i, this.boardSize + 5.5, i + 5, this.boardSize + 9.5);
+      g.lineBetween(i + 2.5, this.boardSize + 5, i + 2.5, this.boardSize + 10);
+      g.lineBetween(-9.5, i, -5.5, i + 4.5);
+      g.lineBetween(this.boardSize + 5.5, i, this.boardSize + 9.5, i + 4.5);
+      ctxDrawDiamondTick(g, this.boardSize + 7.5, i + 8, 1.8);
     }
 
     // Inner recessed obsidian moat framing the playing board
     g.fillStyle(0x09101d, 1);
-    g.fillRoundedRect(-5, -5, this.boardSize + 10, this.boardSize + 10, 10);
+    g.fillRoundedRect(-3.5, -3.5, this.boardSize + 7, this.boardSize + 7, 8);
 
     // Brushed antique-gold inner fillet
-    g.lineStyle(2.4, 0xd4af37, 0.96);
-    g.strokeRoundedRect(-2, -2, this.boardSize + 4, this.boardSize + 4, 8);
+    g.lineStyle(2.2, 0xd4af37, 0.96);
+    g.strokeRoundedRect(-1.5, -1.5, this.boardSize + 3, this.boardSize + 3, 7);
 
     this.boardLayer.add(g);
 
@@ -799,16 +960,16 @@ export class BoardScene extends Phaser.Scene {
 
     // 4 Corner + 4 Midpoint Diamond Amethyst & Gold Clasps
     const clasps = this.add.graphics();
-    const edgeOffset = -12;
+    const edgeOffset = -6.5;
     const claspSpots = [
-      { x: edgeOffset, y: edgeOffset, r: 10 },
-      { x: this.boardSize - edgeOffset, y: edgeOffset, r: 10 },
-      { x: edgeOffset, y: this.boardSize - edgeOffset, r: 10 },
-      { x: this.boardSize - edgeOffset, y: this.boardSize - edgeOffset, r: 10 },
-      { x: this.boardSize / 2, y: edgeOffset, r: 9.5 },
-      { x: this.boardSize / 2, y: this.boardSize - edgeOffset, r: 9.5 },
-      { x: edgeOffset, y: this.boardSize / 2, r: 9.5 },
-      { x: this.boardSize - edgeOffset, y: this.boardSize / 2, r: 9.5 },
+      { x: edgeOffset, y: edgeOffset, r: 7.5 },
+      { x: this.boardSize - edgeOffset, y: edgeOffset, r: 7.5 },
+      { x: edgeOffset, y: this.boardSize - edgeOffset, r: 7.5 },
+      { x: this.boardSize - edgeOffset, y: this.boardSize - edgeOffset, r: 7.5 },
+      { x: this.boardSize / 2, y: edgeOffset, r: 7.2 },
+      { x: this.boardSize / 2, y: this.boardSize - edgeOffset, r: 7.2 },
+      { x: edgeOffset, y: this.boardSize / 2, r: 7.2 },
+      { x: this.boardSize - edgeOffset, y: this.boardSize / 2, r: 7.2 },
     ];
 
     claspSpots.forEach((spot) => {
@@ -821,7 +982,7 @@ export class BoardScene extends Phaser.Scene {
       ];
       clasps.fillStyle(0xd4af37, 1);
       clasps.fillPoints(diamond, true);
-      clasps.lineStyle(1.4, 0x451a03, 0.95);
+      clasps.lineStyle(1.2, 0x451a03, 0.95);
       clasps.strokePoints(diamond, true);
 
       const innerGem = [
@@ -900,7 +1061,7 @@ export class BoardScene extends Phaser.Scene {
       trim.strokeRoundedRect(q.x + wallPad + 3, q.y + wallPad + 3, innerSize - 6, innerSize - 6, 5);
       this.boardLayer.add(trim);
 
-      // 4 Clean Single Sunken Stone Pedestals (zero double medallions!)
+      // 4 Clean Single Sunken Stone Pedestals (wider for heroic mobile visibility, zero double medallions!)
       const pathInfo = COLOR_PATHS[q.color];
       pathInfo.baseCoords.forEach((coord) => {
         const px = (coord.gridX + 0.5) * this.cellSize;
@@ -909,24 +1070,36 @@ export class BoardScene extends Phaser.Scene {
         const pod = this.add.graphics();
         // Ground contact ambient recess
         pod.fillStyle(0x040812, 0.72);
-        pod.fillCircle(px, py + 3, 29.5);
+        pod.fillCircle(px, py + 3, 36.5);
 
         // Single sculpted dark-bronze & gold stone pedestal rim
         pod.fillStyle(0x523c1a, 1);
-        pod.fillCircle(px, py + 2, 27.5);
+        pod.fillCircle(px, py + 2, 34);
         pod.fillStyle(0xb68d3a, 1);
-        pod.fillCircle(px, py, 27);
+        pod.fillCircle(px, py, 33.5);
 
         // Single sunken slate socket plate directly beneath the Guardian
         pod.fillStyle(0x111c2e, 1);
-        pod.fillCircle(px, py, 23.5);
-        pod.fillStyle(q.hex, 0.14);
-        pod.fillCircle(px, py, 23);
-        pod.lineStyle(1.3, 0xfde68a, 0.45);
-        pod.strokeCircle(px, py, 25);
+        pod.fillCircle(px, py, 29.5);
+        pod.fillStyle(q.hex, 0.16);
+        pod.fillCircle(px, py, 29);
+        pod.lineStyle(1.4, 0xfde68a, 0.5);
+        pod.strokeCircle(px, py, 31);
 
         this.boardLayer.add(pod);
       });
+
+      // Dynamic active-turn & dice-rolling highlight overlay framing this player's courtyard
+      const glow = this.add.graphics();
+      glow.fillStyle(q.lightHex, 0.12);
+      glow.fillRoundedRect(q.x + outerPad, q.y + outerPad, baseW - outerPad * 2, baseH - outerPad * 2, 10);
+      glow.lineStyle(8, q.lightHex, 0.45);
+      glow.strokeRoundedRect(q.x + outerPad + 1, q.y + outerPad + 1, baseW - (outerPad + 1) * 2, baseH - (outerPad + 1) * 2, 10);
+      glow.lineStyle(4, 0xffffff, 0.92);
+      glow.strokeRoundedRect(q.x + outerPad + 2, q.y + outerPad + 2, baseW - (outerPad + 2) * 2, baseH - (outerPad + 2) * 2, 9);
+      glow.setAlpha(0);
+      this.boardLayer.add(glow);
+      this.courtyardGlowGraphics.set(q.color, glow);
     });
   }
 
@@ -1157,27 +1330,27 @@ export class BoardScene extends Phaser.Scene {
     g.lineBetween(cx - half, cy + half, cx + half, cy - half);
     this.boardLayer.add(g);
 
-    // Outer circular stone & bronze portal housing
-    const portalRadius = Math.round(half * 0.84);
+    // Outer circular stone & bronze portal housing (bold, commanding centerpiece for mobile & desktop)
+    const portalRadius = Math.round(half * 0.97);
     const housing = this.add.graphics();
-    housing.fillStyle(0x091326, 1);
+    housing.fillStyle(0x061022, 1);
     housing.fillCircle(cx, cy, portalRadius);
-    housing.lineStyle(6.5, 0x8a6523, 1);
+    housing.lineStyle(8, 0x8a6523, 1);
     housing.strokeCircle(cx, cy, portalRadius - 1);
-    housing.lineStyle(2.2, 0xfde68a, 0.95);
-    housing.strokeCircle(cx, cy, portalRadius + 2);
-    housing.lineStyle(1.4, 0x38bdf8, 0.55);
-    housing.strokeCircle(cx, cy, portalRadius - 7);
+    housing.lineStyle(2.8, 0xfde68a, 0.98);
+    housing.strokeCircle(cx, cy, portalRadius + 2.5);
+    housing.lineStyle(2, 0x38bdf8, 0.72);
+    housing.strokeCircle(cx, cy, portalRadius - 8.5);
     this.boardLayer.add(housing);
 
-    // Swirling Arcane Sapphire Vortex Image (slow continuous spin)
+    // Swirling Arcane Sapphire Vortex Image (lively continuous spin)
     const vortex = this.add.image(cx, cy, 'ludo-center-vortex');
-    vortex.setDisplaySize(portalRadius * 1.72, portalRadius * 1.72);
+    vortex.setDisplaySize(portalRadius * 1.92, portalRadius * 1.92);
     this.boardLayer.add(vortex);
     this.tweens.add({
       targets: vortex,
       angle: 360,
-      duration: 18000,
+      duration: 12000,
       repeat: -1,
       ease: 'Linear',
     });
@@ -1192,69 +1365,71 @@ export class BoardScene extends Phaser.Scene {
     ];
     cardinalGems.forEach((gem) => {
       ringOverlay.fillStyle(0x3b2609, 1);
-      ringOverlay.fillCircle(gem.x, gem.y, 5.5);
+      ringOverlay.fillCircle(gem.x, gem.y, 7);
       ringOverlay.fillStyle(gem.col, 1);
-      ringOverlay.fillCircle(gem.x, gem.y, 3.6);
+      ringOverlay.fillCircle(gem.x, gem.y, 4.6);
     });
     this.boardLayer.add(ringOverlay);
 
-    // Center Golden Dais Pedestal & Sculpted Crown
+    // Center Golden Dais Pedestal & Enlarged Sculpted 3D Crown
     const crownGroup = this.add.container(cx, cy);
     const crownG = this.add.graphics();
 
     // Dais shadow & bronze base ring
-    crownG.fillStyle(0x061326, 0.72);
-    crownG.fillCircle(0, 3, 25);
+    crownG.fillStyle(0x061326, 0.78);
+    crownG.fillCircle(0, 4, 33);
     crownG.fillStyle(0xb68d3a, 1);
-    crownG.fillCircle(0, 0, 22);
+    crownG.fillCircle(0, 0, 29);
     crownG.fillStyle(0x0f2747, 1);
-    crownG.fillCircle(0, 0, 17.5);
-    crownG.lineStyle(1.6, 0xfde68a, 0.92);
-    crownG.strokeCircle(0, 0, 21);
+    crownG.fillCircle(0, 0, 23);
+    crownG.lineStyle(2, 0xfde68a, 0.96);
+    crownG.strokeCircle(0, 0, 27.5);
+    crownG.lineStyle(1.4, 0x38bdf8, 0.65);
+    crownG.strokeCircle(0, 0, 22);
 
-    // Sculpted 3D Golden Crown body
+    // Sculpted 3D Golden Crown body (~1.32x larger)
     const crownBack = [
-      new Phaser.Math.Vector2(-12, 8),
-      new Phaser.Math.Vector2(-14, -5),
-      new Phaser.Math.Vector2(-6, 0),
-      new Phaser.Math.Vector2(0, -11),
-      new Phaser.Math.Vector2(6, 0),
-      new Phaser.Math.Vector2(14, -5),
-      new Phaser.Math.Vector2(12, 8),
+      new Phaser.Math.Vector2(-16, 10.5),
+      new Phaser.Math.Vector2(-18.5, -6.5),
+      new Phaser.Math.Vector2(-8, 0),
+      new Phaser.Math.Vector2(0, -14.5),
+      new Phaser.Math.Vector2(8, 0),
+      new Phaser.Math.Vector2(18.5, -6.5),
+      new Phaser.Math.Vector2(16, 10.5),
     ];
     crownG.fillStyle(0xb45309, 1);
     crownG.fillPoints(crownBack, true);
 
     const crownFront = [
-      new Phaser.Math.Vector2(-11, 7),
-      new Phaser.Math.Vector2(-12.5, -4),
-      new Phaser.Math.Vector2(-5.5, 1),
-      new Phaser.Math.Vector2(0, -9.5),
-      new Phaser.Math.Vector2(5.5, 1),
-      new Phaser.Math.Vector2(12.5, -4),
-      new Phaser.Math.Vector2(11, 7),
+      new Phaser.Math.Vector2(-14.5, 9),
+      new Phaser.Math.Vector2(-16.5, -5.5),
+      new Phaser.Math.Vector2(-7.2, 1.4),
+      new Phaser.Math.Vector2(0, -12.5),
+      new Phaser.Math.Vector2(7.2, 1.4),
+      new Phaser.Math.Vector2(16.5, -5.5),
+      new Phaser.Math.Vector2(14.5, 9),
     ];
     crownG.fillStyle(0xfde047, 1);
     crownG.fillPoints(crownFront, true);
-    crownG.lineStyle(1.3, 0x713f12, 1);
+    crownG.lineStyle(1.6, 0x713f12, 1);
     crownG.strokePoints(crownFront, true);
 
-    // Crown headband & jewel dots
+    // Crown headband & luminous jewel dots
     crownG.fillStyle(0xd97706, 1);
-    crownG.fillRoundedRect(-11, 4, 22, 4, 2);
+    crownG.fillRoundedRect(-14.5, 5.5, 29, 5.2, 2.5);
     crownG.fillStyle(0x38bdf8, 1);
-    crownG.fillCircle(0, -9.5, 2.2);
+    crownG.fillCircle(0, -12.5, 2.8);
     crownG.fillStyle(0xf43f5e, 1);
-    crownG.fillCircle(-12.5, -4, 1.8);
-    crownG.fillCircle(12.5, -4, 1.8);
+    crownG.fillCircle(-16.5, -5.5, 2.3);
+    crownG.fillCircle(16.5, -5.5, 2.3);
 
     crownGroup.add(crownG);
     this.boardLayer.add(crownGroup);
     this.tweens.add({
       targets: crownGroup,
-      scaleX: 1.05,
-      scaleY: 1.05,
-      duration: 1900,
+      scaleX: 1.07,
+      scaleY: 1.07,
+      duration: 1600,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
@@ -1272,14 +1447,14 @@ export class BoardScene extends Phaser.Scene {
 
     // Subtle guardian realm aura ring around the board perimeter & center sanctum
     const aura = this.add.graphics();
-    aura.lineStyle(3, guardian.corPrimariaHex, 0.36);
-    aura.strokeRoundedRect(-12, -12, this.boardSize + 24, this.boardSize + 24, 20);
-    aura.lineStyle(2.2, guardian.corPrimariaHex, 0.42);
-    aura.strokeCircle(cx, cy, 32);
+    aura.lineStyle(2.5, guardian.corPrimariaHex, 0.34);
+    aura.strokeRoundedRect(-10, -10, this.boardSize + 20, this.boardSize + 20, 12);
+    aura.lineStyle(2.2, guardian.corPrimariaHex, 0.46);
+    aura.strokeCircle(cx, cy, 42);
     this.boardLayer.add(aura);
 
     // Gentle pulsing center sanctum glow in the Guardian's primary elemental color
-    const sanctumGlow = this.add.circle(cx, cy, 29, guardian.corPrimariaHex, 0.14);
+    const sanctumGlow = this.add.circle(cx, cy, 38, guardian.corPrimariaHex, 0.16);
     this.boardLayer.add(sanctumGlow);
     this.tweens.add({
       targets: sanctumGlow,
@@ -1332,37 +1507,36 @@ export class BoardScene extends Phaser.Scene {
         const pal = PAWN_PALETTES[piece.color];
         const container = this.add.container(0, 0);
 
-        // Selection golden halo under piece
-        const glowRing = this.add.arc(0, 9, 22, 0, 360, false, pal.glowHex, 0.28);
-        glowRing.setStrokeStyle(3.5, 0xfde68a, 0);
+        // Selection golden halo directly on the ground plane under feet
+        const glowRing = this.add.arc(0, 1, 28, 0, 360, false, pal.glowHex, 0.34);
+        glowRing.setStrokeStyle(4, 0xfde68a, 0);
         glowRing.setAlpha(0);
 
-        // Soft sculpted ground shadow directly beneath the Guardian
-        const shadow = this.add.ellipse(0, 14, 34, 12, 0x000000, 0.54);
+        // Soft sculpted ground contact shadow directly beneath feet
+        const shadow = this.add.ellipse(0, 4, 44, 14, 0x000000, 0.56);
 
         // Crisp subtle team rim ring (visible ONLY on shared board/home track, hidden in yard pedestals to avoid double medallions)
         const teamBase = this.add.graphics();
-        teamBase.fillStyle(pal.darkHex, 0.32);
-        teamBase.fillEllipse(0, 12, 32, 11);
-        teamBase.lineStyle(2.2, pal.glowHex, 0.94);
-        teamBase.strokeEllipse(0, 12, 32, 11);
-        teamBase.lineStyle(1, 0xfde68a, 0.55);
-        teamBase.strokeEllipse(0, 12, 34, 12.5);
-        teamBase.setAlpha(piece.state === PieceState.BASE || piece.state === PieceState.FINISHED ? 0 : 0.9);
+        teamBase.fillStyle(pal.darkHex, 0.34);
+        teamBase.fillEllipse(0, 2, 42, 14);
+        teamBase.lineStyle(2.6, pal.glowHex, 0.96);
+        teamBase.strokeEllipse(0, 2, 42, 14);
+        teamBase.lineStyle(1.2, 0xfde68a, 0.62);
+        teamBase.strokeEllipse(0, 2, 45, 16);
+        teamBase.setAlpha(piece.state === PieceState.BASE || piece.state === PieceState.FINISHED ? 0 : 0.92);
 
-        // Animated Guardian sprite wrapped inside pawnBody for smooth 60fps breathing/hop/squash/jubilee/fatality
+        // Animated Guardian sprite anchored by its feet inside pawnBody for smooth 60fps squash/hop/jubilee/fatality
         const pawnBody = this.add.container(0, 0);
         const gid = normalizeGuardianId(styleId);
         const baseAtlasKey = getAtlasTextureKey(gid);
         const initialState: AnimationState = piece.state === PieceState.BASE ? 'offArena' : 'idle';
         const initialFrame = this.getCoherentStaticFrame(gid, initialState);
-        const boxSize = this.getBoxSizeForState(piece.state);
-        const pawnSprite = this.add.sprite(0, piece.state === PieceState.BASE ? -9 : -7, baseAtlasKey, initialFrame);
-        this.sizeSpriteToBox(pawnSprite, boxSize, boxSize);
+        const targetHeight = this.getTargetHeightForState(gid, piece.state);
+        const pawnSprite = this.add.sprite(0, 6, baseAtlasKey, initialFrame);
         pawnBody.add(pawnSprite);
 
         // Multi-piece stack badge (sapphire-obsidian & antique gold)
-        const badge = this.add.container(16, -24);
+        const badge = this.add.container(22, -46);
         const badgeBg = this.add.graphics();
         badgeBg.fillStyle(0x0c172b, 0.96);
         badgeBg.fillRoundedRect(-10, -8, 20, 16, 5);
@@ -1380,13 +1554,13 @@ export class BoardScene extends Phaser.Scene {
         // Subtle gold shield indicator on safe cells
         const shieldGraphic = this.add.graphics();
         shieldGraphic.fillStyle(0xeab308, 1);
-        shieldGraphic.fillRoundedRect(-20, -25, 10, 11, 3);
+        shieldGraphic.fillRoundedRect(-26, -48, 11, 12, 3);
         shieldGraphic.lineStyle(1.2, 0x0c172b, 0.95);
-        shieldGraphic.strokeRoundedRect(-20, -25, 10, 11, 3);
+        shieldGraphic.strokeRoundedRect(-26, -48, 11, 12, 3);
         shieldGraphic.setAlpha(0);
 
         container.add([glowRing, shadow, teamBase, pawnBody, badge, shieldGraphic]);
-        container.setSize(68, 72);
+        container.setSize(76, 84);
         container.setInteractive({ useHandCursor: true });
 
         const pos = this.engine.getBoardModel().getPiecePixelPosition(piece, allPieces);
@@ -1420,13 +1594,17 @@ export class BoardScene extends Phaser.Scene {
           restX: pos.x,
           restY: pos.y,
           restScale: pos.scale,
+          facingFlipX: false,
+          isMoving: false,
+          activeMoveToken: 0,
           pieceIndex: piece.index,
           badge,
           badgeText,
           shieldGraphic,
         };
         this.pieceVisuals.set(piece.id, visual);
-        this.setPieceAnimationState(visual, initialState, boxSize, true);
+        this.applyNormalizedSpriteSize(visual, initialState, targetHeight);
+        this.setPieceAnimationState(visual, initialState, targetHeight, true);
       });
     });
   }
@@ -1465,16 +1643,104 @@ export class BoardScene extends Phaser.Scene {
     if (activePlayer.type !== 'HUMAN') return;
     if (!state.validPieceIds.includes(piece.id)) return;
 
-    AudioService.getInstance().playSfx('button');
     HapticService.getInstance().medium();
 
     this.engine.movePiece(piece.id);
   }
 
+  private updateActiveCourtyardGlow(color: PlayerColor, isRolling: boolean): void {
+    if (this.activeCourtyardColor === color && this.activeCourtyardRolling === isRolling && this.activeGlowTween?.isPlaying()) {
+      return;
+    }
+
+    this.activeCourtyardColor = color;
+    this.activeCourtyardRolling = isRolling;
+
+    if (this.activeGlowTween) {
+      this.activeGlowTween.stop();
+      this.activeGlowTween.remove();
+      this.activeGlowTween = undefined;
+    }
+
+    this.courtyardGlowGraphics.forEach((glow, col) => {
+      glow.setAlpha(col === color ? (isRolling ? 0.95 : 0.48) : 0);
+    });
+
+    const activeGlow = this.courtyardGlowGraphics.get(color);
+    if (!activeGlow) return;
+
+    this.activeGlowTween = this.tweens.add({
+      targets: activeGlow,
+      alpha: isRolling ? 0.25 : 0.14,
+      duration: isRolling ? 240 : 950,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  private spawnEntryBurst(x: number, y: number, colorHex: number, isFinish: boolean = false): void {
+    const outerR = isFinish ? 64 : 46;
+    const ringOuter = this.add.circle(x, y, isFinish ? 20 : 12, colorHex, 0.18);
+    ringOuter.setStrokeStyle(isFinish ? 5 : 4, 0xfde68a, 1);
+    this.effectsLayer.add(ringOuter);
+
+    const ringInner = this.add.circle(x, y, isFinish ? 14 : 8, 0xffffff, 0.22);
+    ringInner.setStrokeStyle(3, colorHex, 1);
+    this.effectsLayer.add(ringInner);
+
+    this.tweens.add({
+      targets: ringOuter,
+      radius: outerR,
+      alpha: 0,
+      duration: isFinish ? 540 : 420,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ringOuter.destroy(),
+    });
+
+    this.tweens.add({
+      targets: ringInner,
+      radius: outerR * 0.72,
+      alpha: 0,
+      duration: isFinish ? 400 : 320,
+      ease: 'Quad.easeOut',
+      onComplete: () => ringInner.destroy(),
+    });
+
+    const moteCount = isFinish ? 14 : 10;
+    for (let i = 0; i < moteCount; i++) {
+      const angle = (Math.PI * 2 * i) / moteCount + (Math.random() - 0.5) * 0.25;
+      const dist = (isFinish ? 56 : 38) + Math.random() * 18;
+      const mote = this.add.circle(x, y, isFinish ? 4.5 : 3.5, i % 2 === 0 ? 0xfde68a : colorHex, 1);
+      this.effectsLayer.add(mote);
+      this.tweens.add({
+        targets: mote,
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist - (isFinish ? 10 : 4),
+        scale: 0.2,
+        alpha: 0,
+        duration: isFinish ? 520 : 380,
+        ease: 'Cubic.easeOut',
+        onComplete: () => mote.destroy(),
+      });
+    }
+  }
+
   private setupEngineEventListeners(): void {
     const events = this.engine.getEvents();
 
-    events.on(GameEventType.VALID_MOVES_UPDATED, (data: { validPieceIds: string[]; player: { type: string } }) => {
+    events.on(GameEventType.TURN_STARTED, (data: { player?: { color: PlayerColor } }) => {
+      const color = data?.player?.color ?? this.engine.getActivePlayer()?.color;
+      if (color) this.updateActiveCourtyardGlow(color, false);
+      this.tickFatalityDecals();
+    });
+
+    events.on(GameEventType.DICE_ROLLED, (data: { player: { color: PlayerColor } }) => {
+      this.updateActiveCourtyardGlow(data.player.color, true);
+    });
+
+    events.on(GameEventType.VALID_MOVES_UPDATED, (data: { validPieceIds: string[]; player: { type: string; color: PlayerColor } }) => {
+      this.updateActiveCourtyardGlow(data.player.color, false);
       if (data.player.type === 'HUMAN') {
         this.highlightValidPieces(data.validPieceIds);
       } else {
@@ -1485,11 +1751,16 @@ export class BoardScene extends Phaser.Scene {
     events.on(GameEventType.PIECE_MOVED, (data: any) => {
       this.clearHighlights();
       this.clearPreviewDots();
-      this.animatePieceSteps(
+      const landedOnSafeTile =
+        data.targetState === PieceState.BOARD &&
+        typeof data.targetPosition === 'number' &&
+        SAFE_CELL_INDICES.includes(data.targetPosition);
+      void this.moveStepByStep(
         data.piece.id,
         data.steps,
         data.targetState === PieceState.FINISHED,
-        data.previousState === PieceState.BASE
+        data.previousState === PieceState.BASE,
+        landedOnSafeTile
       );
     });
 
@@ -1530,11 +1801,28 @@ export class BoardScene extends Phaser.Scene {
       }
     });
 
-    events.on(GameEventType.GAME_FINISHED, (data: any) => {
-      this.launchGrandVictoryConfetti(data.winner?.color || PlayerColor.RED);
+    events.on(GameEventType.BOARD_SYNC, () => {
+      this.clearHighlights();
+      this.clearPreviewDots();
+      this.updateAllPiecePositions();
     });
 
-    events.on(GameEventType.NO_VALID_MOVES, () => {
+    events.on(GameEventType.PLAYER_FINISHED, (data: any) => {
+      const winnerColor: PlayerColor = data?.player?.color || PlayerColor.RED;
+      this.clearHighlights();
+      this.clearPreviewDots();
+      this.updateAllPiecePositions();
+      this.launchGrandVictoryConfetti(winnerColor);
+      this.pulseThroneCelebration(winnerColor);
+    });
+
+    events.on(GameEventType.GAME_FINISHED, (data: any) => {
+      this.launchGrandVictoryConfetti(data.winner?.color || PlayerColor.RED);
+      this.pulseThroneCelebration(data.winner?.color || PlayerColor.RED);
+    });
+
+    events.on(GameEventType.NO_VALID_MOVES, (data: { player?: { color: PlayerColor } }) => {
+      if (data?.player?.color) this.updateActiveCourtyardGlow(data.player.color, false);
       this.clearHighlights();
       this.clearPreviewDots();
     });
@@ -1565,8 +1853,9 @@ export class BoardScene extends Phaser.Scene {
         this.piecesLayer.bringToTop(visual.container);
         visual.glowRing.setAlpha(1);
         visual.glowRing.setStrokeStyle(3.8, 0xfde68a, 1);
-        const boxSize = this.getBoxSizeForState(piece.state);
-        this.setPieceAnimationState(visual, this.getRestingAnimationState(piece.id), boxSize);
+        const gid = normalizeGuardianId(visual.styleId);
+        const targetHeight = this.getTargetHeightForState(gid, piece.state);
+        this.setPieceAnimationState(visual, this.getRestingAnimationState(piece.id), targetHeight);
 
         this.tweens.add({
           targets: visual.container,
@@ -1628,11 +1917,13 @@ export class BoardScene extends Phaser.Scene {
       visual.container.setScale(visual.restScale);
       if (
         visual.pieceId !== this.activeFatalityAttackerId &&
+        visual.pieceId !== this.activeFatalityVictimId &&
         !this.activeFatalityJubileeIds.includes(visual.pieceId)
       ) {
         const piece = allPieces.find((p) => p.id === visual.pieceId);
-        const boxSize = this.getBoxSizeForState(piece?.state ?? PieceState.BOARD);
-        this.setPieceAnimationState(visual, this.getRestingAnimationState(visual.pieceId), boxSize);
+        const gid = normalizeGuardianId(visual.styleId);
+        const targetHeight = this.getTargetHeightForState(gid, piece?.state ?? PieceState.BOARD);
+        this.setPieceAnimationState(visual, this.getRestingAnimationState(visual.pieceId), targetHeight);
       }
     });
   }
@@ -1653,140 +1944,445 @@ export class BoardScene extends Phaser.Scene {
     this.previewDots = [];
   }
 
-  private animatePieceSteps(
+  private spawnStepDust(x: number, y: number, colorHex: number, isHeavy: boolean = false): void {
+    const count = isHeavy ? 7 : 4;
+    for (let i = 0; i < count; i++) {
+      const spreadX = (Math.random() - 0.5) * (isHeavy ? 28 : 18);
+      const puff = this.add.circle(
+        x + spreadX,
+        y + 4,
+        isHeavy ? Phaser.Math.Between(3, 6) : Phaser.Math.Between(2.2, 4.2),
+        i % 2 === 0 ? 0xf8fafc : colorHex,
+        isHeavy ? 0.68 : 0.48
+      );
+      this.effectsLayer.add(puff);
+      this.tweens.add({
+        targets: puff,
+        x: puff.x + spreadX * 1.4,
+        y: puff.y - Phaser.Math.Between(5, isHeavy ? 18 : 12),
+        scale: 0.18,
+        alpha: 0,
+        duration: isHeavy ? 320 : 240,
+        ease: 'Quad.easeOut',
+        onComplete: () => puff.destroy(),
+      });
+    }
+  }
+
+  private playLandingSquash(visual: PieceVisual, isHeavy: boolean, speed: number): Promise<void> {
+    return new Promise((resolve) => {
+      if (!visual.pawnBody.scene) {
+        resolve();
+        return;
+      }
+      this.tweens.add({
+        targets: visual.pawnBody,
+        scaleX: isHeavy ? 1.16 : 1.1,
+        scaleY: isHeavy ? 0.84 : 0.9,
+        duration: Math.max(30, Math.round((isHeavy ? 58 : 42) / speed)),
+        yoyo: true,
+        ease: 'Quad.easeOut',
+        onComplete: () => {
+          if (visual.pawnBody.scene) {
+            visual.pawnBody.setScale(1, 1);
+            visual.pawnBody.y = 0;
+          }
+          resolve();
+        },
+      });
+    });
+  }
+
+  private spawnSafeSanctuaryEffect(x: number, y: number): void {
+    const outer = this.add.circle(x, y, 10, 0xfde68a, 0.24);
+    outer.setStrokeStyle(3.2, 0xfacc15, 0.98);
+    this.effectsLayer.add(outer);
+
+    const inner = this.add.circle(x, y, 6, 0x38bdf8, 0.2);
+    inner.setStrokeStyle(2.2, 0xffffff, 0.95);
+    this.effectsLayer.add(inner);
+
+    this.tweens.add({
+      targets: outer,
+      radius: 44,
+      alpha: 0,
+      duration: 480,
+      ease: 'Cubic.easeOut',
+      onComplete: () => outer.destroy(),
+    });
+
+    this.tweens.add({
+      targets: inner,
+      radius: 30,
+      alpha: 0,
+      duration: 360,
+      ease: 'Quad.easeOut',
+      onComplete: () => inner.destroy(),
+    });
+
+    const label = this.add
+      .text(x, y - 22, t('boardSafeCallout'), {
+        fontSize: '12px',
+        fontFamily: 'Cinzel, Georgia, serif',
+        fontStyle: 'bold',
+        color: '#fef08a',
+        stroke: '#090d16',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5);
+    this.effectsLayer.add(label);
+
+    this.tweens.add({
+      targets: label,
+      y: y - 48,
+      alpha: 0,
+      scaleX: 1.12,
+      scaleY: 1.12,
+      duration: 720,
+      ease: 'Cubic.easeOut',
+      onComplete: () => label.destroy(),
+    });
+  }
+
+  /**
+   * True asynchronous cell-by-cell parabolic hop movement with dynamic facing,
+   * split easeOutQuad/easeInQuad vertical arc, ground shadow scaling, dust puffs, and squash & stretch.
+   */
+  private async moveStepByStep(
     pieceId: string,
     steps: Array<{ x: number; y: number }>,
     isFinish: boolean,
-    isBaseExit: boolean = false
-  ): void {
+    isBaseExit: boolean = false,
+    landedOnSafeTile: boolean = false
+  ): Promise<void> {
     const visual = this.pieceVisuals.get(pieceId);
     if (!visual || steps.length === 0) {
       this.updateAllPiecePositions();
       return;
     }
 
+    const token = ++visual.activeMoveToken;
+    visual.isMoving = true;
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
     const speed = this.engine.getSpeedMultiplier();
+    const pal = PAWN_PALETTES[visual.color];
     const gid = normalizeGuardianId(visual.styleId);
     const manifest = GUARDIANS_MANIFEST[gid];
+    const loco = GUARDIAN_LOCOMOTION[gid];
+    const moveHeight = GUARDIAN_SPRITE_METRICS[gid].targetHeightPx;
+
+    // Sync any non-moving pieces (e.g., victim staged by debugForceKill) without interrupting active motion
+    this.updateAllPiecePositions();
 
     this.stopLivingIdleAnimation(visual);
     this.tweens.killTweensOf(visual.container);
     this.tweens.killTweensOf(visual.pawnBody);
     this.tweens.killTweensOf(visual.shadow);
 
-    this.piecesLayer.bringToTop(visual.container);
-    visual.container.setScale(Math.max(visual.restScale, 0.96));
+    this.reparentToLayer(visual.container, this.piecesLayer);
+    visual.container.setScale(Math.max(visual.restScale, 1.0));
+    visual.teamBase.setAlpha(0.92);
 
-    // Trigger cell-to-cell moveTile animation clip
-    this.setPieceAnimationState(visual, 'moveTile', 56, true);
+    // Keep full moveTile strip active continuously throughout the path
+    this.setPieceAnimationState(visual, 'moveTile', moveHeight, true, {
+      loopOverride: -1,
+      durationOverrideMs: Math.max(185, getStepHopDurationMs(false, speed)),
+    });
 
-    let currentStep = 0;
+    if (isBaseExit) {
+      this.spawnEntryBurst(visual.container.x, visual.container.y, pal.glowHex, false);
+    }
 
-    const finishMoveSequence = () => {
-      haptic.light();
-      audio.playSfx('pieceLand');
+    const isSlither = loco.mode === 'slither';
+    const isGlide = loco.mode === 'glide';
+    const isHover = loco.mode === 'hover';
 
-      this.tweens.add({
-        targets: visual.pawnBody,
-        scaleX: 1.14,
-        scaleY: 0.86,
-        duration: Math.round(70 / speed),
-        yoyo: true,
-        ease: 'Sine.easeOut',
-        onComplete: () => {
-          visual.pawnBody.setScale(1, 1);
-          visual.pawnBody.y = 0;
-          visual.shadow.setScale(1, 1);
-          visual.shadow.setAlpha(0.38);
-
-          if (isFinish) {
-            audio.playSfx((manifest.animations.victoryCenter.sfxKey as SoundEffect) || 'victory');
-            haptic.success();
-            this.setPieceAnimationState(visual, 'victoryCenter', 56, true);
-            this.spawnVictoryConfetti(visual.container.x, visual.container.y);
-          } else {
-            this.setPieceAnimationState(visual, this.getRestingAnimationState(pieceId), 54, true);
-          }
-
-          this.updateAllPiecePositions();
-        },
-      });
-    };
-
-    const runHop = () => {
-      if (currentStep >= steps.length) {
-        finishMoveSequence();
+    for (let i = 0; i < steps.length; i++) {
+      if (token !== visual.activeMoveToken || !visual.container.scene) {
+        visual.isMoving = false;
+        return;
+      }
+      // If a Fatality grabbed this piece mid-settlement, stop cleanly
+      if (pieceId === this.activeFatalityAttackerId || pieceId === this.activeFatalityVictimId) {
+        visual.isMoving = false;
         return;
       }
 
       const startX = visual.container.x;
       const startY = visual.container.y;
-      const target = steps[currentStep];
-      const isLastStep = currentStep === steps.length - 1;
-      currentStep++;
+      const target = steps[i];
+      const isLastStep = i === steps.length - 1;
+      const hopDuration = getStepHopDurationMs(isBaseExit, speed);
+      const hopApex = isBaseExit ? loco.baseExitApex : loco.hopApex;
+      const hopScaleBoost = isBaseExit ? 0.16 : isSlither ? 0 : 0.09;
+      const moveDx = target.x - startX;
+      const moveDy = target.y - startY;
+      const isMostlyHorizontal = Math.abs(moveDx) >= Math.abs(moveDy);
+      let trailTick = 0;
 
-      const hopDuration = isBaseExit
-        ? Math.round(310 / speed)
-        : Math.round(135 / speed);
-      const hopApex = isBaseExit ? -38 : -22;
+      // Always face the next tile before moving (never walks backwards!)
+      this.updateFacing(visual, startX, target.x);
 
-      if (!visual.pawnSprite.anims?.isPlaying || isBaseExit) {
-        this.setPieceAnimationState(visual, 'moveTile', 48, isBaseExit);
-      }
+      await new Promise<void>((resolve) => {
+        this.tweens.addCounter({
+          from: 0,
+          to: 1,
+          duration: hopDuration,
+          ease: 'Linear',
+          onUpdate: (tween) => {
+            if (token !== visual.activeMoveToken || !visual.container.scene) return;
+            const t = tween.getValue() ?? 0;
+            const travelEase = isSlither || isGlide
+              ? t
+              : Phaser.Math.Easing.Sine.InOut(t);
+            const curX = Phaser.Math.Linear(startX, target.x, travelEase);
+            const curY = Phaser.Math.Linear(startY, target.y, travelEase);
+            visual.container.setPosition(curX, curY);
 
-      // Flip horizontally toward direction of travel (reset cleanly on land)
-      const dx = target.x - startX;
-      if (Math.abs(dx) > 4) {
-        visual.pawnSprite.setFlipX(dx < 0);
-      }
+            if (isSlither && !isBaseExit) {
+              // Authentic grounded serpentine slither: ZERO hop, sinusoidal wave & horizontal stretch!
+              const wave = Math.sin(t * Math.PI * 3);
+              const env = Math.sin(t * Math.PI);
+              visual.pawnBody.y = 0;
+              if (isMostlyHorizontal) {
+                visual.pawnBody.x = 0;
+                visual.pawnBody.y = wave * (loco.wiggleAmp * 0.42) * env;
+              } else {
+                visual.pawnBody.x = wave * loco.wiggleAmp * env;
+              }
+              visual.pawnBody.angle = wave * 7.5 * env;
+              const stretch = Math.abs(Math.cos(t * Math.PI * 3)) * 0.08 * env;
+              visual.pawnBody.setScale(1 + stretch, 1 - stretch * 0.7);
+              visual.shadow.setScale(1.08 + stretch, 1.0);
+              visual.shadow.setAlpha(0.56);
 
-      this.tweens.addCounter({
-        from: 0,
-        to: 1,
-        duration: hopDuration,
-        ease: 'Linear',
-        onUpdate: (tween) => {
-          const t = tween.getValue() ?? 0;
-          const travelEase = isBaseExit
-            ? Phaser.Math.Easing.Cubic.InOut(t)
-            : Phaser.Math.Easing.Sine.InOut(t);
+              if (Math.floor(t * 5) > trailTick) {
+                trailTick++;
+                const trail = this.add.circle(curX, curY + 7, Phaser.Math.Between(3, 5), loco.trailColor, 0.45);
+                this.effectsLayer.add(trail);
+                this.tweens.add({
+                  targets: trail,
+                  alpha: 0,
+                  scale: 0.2,
+                  duration: Math.round(280 / speed),
+                  onComplete: () => trail.destroy(),
+                });
+              }
+            } else if (isGlide && !isBaseExit) {
+              // Low hydro-wave glide for Void Leviathan
+              const wave = Math.sin(t * Math.PI * 2);
+              const env = Math.sin(t * Math.PI);
+              visual.pawnBody.x = isMostlyHorizontal ? 0 : wave * loco.wiggleAmp * env;
+              visual.pawnBody.y = hopApex * env;
+              visual.pawnBody.angle = wave * 4 * env;
+              visual.pawnBody.setScale(1 + 0.05 * env, 1 - 0.03 * env);
+              visual.shadow.setScale(1.06, 0.96);
+              visual.shadow.setAlpha(0.5);
 
-          const curX = Phaser.Math.Linear(startX, target.x, travelEase);
-          const curY = Phaser.Math.Linear(startY, target.y, travelEase);
-          visual.container.setPosition(curX, curY);
+              if (Math.floor(t * 4) > trailTick) {
+                trailTick++;
+                const ripple = this.add.circle(curX, curY + 6, 8, loco.trailColor, 0.2);
+                ripple.setStrokeStyle(1.6, 0xbae6fd, 0.7);
+                this.effectsLayer.add(ripple);
+                this.tweens.add({
+                  targets: ripple,
+                  scale: 2.2,
+                  alpha: 0,
+                  duration: Math.round(320 / speed),
+                  onComplete: () => ripple.destroy(),
+                });
+              }
+            } else {
+              // Split parabolic arc for swoop / hover / stomp
+              const arc =
+                t < 0.5
+                  ? Phaser.Math.Easing.Quadratic.Out(t * 2)
+                  : 1 - Phaser.Math.Easing.Quadratic.In((t - 0.5) * 2);
 
-          // Continuous parabolic lift curve
-          const arc = Math.sin(t * Math.PI);
-          visual.pawnBody.y = hopApex * arc;
-          visual.pawnBody.setScale(1 - 0.06 * arc, 1 + 0.08 * arc);
-
-          visual.shadow.setScale(1 - 0.45 * arc, 1 - 0.45 * arc);
-          visual.shadow.setAlpha(0.42 - 0.24 * arc);
-        },
-        onComplete: () => {
-          visual.container.setPosition(target.x, target.y);
-          visual.restX = target.x;
-          visual.restY = target.y;
-          visual.pawnBody.y = 0;
-          visual.pawnBody.setScale(1, 1);
-          visual.shadow.setScale(1, 1);
-          visual.shadow.setAlpha(0.42);
-
-          if (!isLastStep) {
-            audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
-            haptic.light();
-          } else {
-            visual.pawnSprite.setFlipX(false);
-          }
-
-          runHop();
-        },
+              visual.pawnBody.x = 0;
+              visual.pawnBody.y = hopApex * arc;
+              visual.pawnBody.angle = isHover ? Math.sin(t * Math.PI) * (moveDx >= 0 ? 5 : -5) : 0;
+              visual.pawnBody.setScale(
+                1 - 0.04 * arc + hopScaleBoost * arc,
+                1 + 0.08 * arc + hopScaleBoost * arc
+              );
+              visual.shadow.setScale(1 - 0.42 * arc, 1 - 0.42 * arc);
+              visual.shadow.setAlpha(0.54 - 0.28 * arc);
+            }
+          },
+          onComplete: () => {
+            if (visual.container.scene) {
+              visual.container.setPosition(target.x, target.y);
+              visual.restX = target.x;
+              visual.restY = target.y;
+              visual.pawnBody.x = 0;
+              visual.pawnBody.y = 0;
+              visual.pawnBody.angle = 0;
+              visual.pawnBody.setScale(1, 1);
+              visual.shadow.setScale(1.06, 1.06);
+              visual.shadow.setAlpha(0.56);
+            }
+            resolve();
+          },
+        });
       });
-    };
 
-    runHop();
+      if (token !== visual.activeMoveToken || !visual.container.scene) {
+        visual.isMoving = false;
+        return;
+      }
+
+      if (!isSlither) {
+        this.spawnStepDust(target.x, target.y, pal.glowHex, isBaseExit || isFinish);
+      }
+      if (isBaseExit) {
+        this.spawnEntryBurst(target.x, target.y, pal.glowHex, false);
+      }
+
+      if (!isLastStep) {
+        audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
+        haptic.light();
+        if (!isSlither && !isGlide) {
+          await this.playLandingSquash(visual, loco.mode === 'stomp', speed);
+        }
+      } else {
+        if (!isFinish) {
+          if (landedOnSafeTile && !isBaseExit) {
+            audio.playSfx('safeTile');
+            this.spawnSafeSanctuaryEffect(target.x, target.y);
+          } else {
+            audio.playSfx('pieceLand');
+          }
+        }
+        haptic.light();
+        if (!isSlither && !isGlide) {
+          await this.playLandingSquash(visual, isBaseExit || isFinish || loco.mode === 'stomp', speed);
+        }
+      }
+    }
+
+    visual.isMoving = false;
+    if (token !== visual.activeMoveToken || !visual.container.scene) return;
+    if (pieceId === this.activeFatalityAttackerId || pieceId === this.activeFatalityVictimId) {
+      return;
+    }
+
+    if (isFinish) {
+      this.playCenterVictoryCeremony(visual, speed);
+    } else {
+      this.setPieceAnimationState(
+        visual,
+        this.getRestingAnimationState(pieceId),
+        this.getTargetHeightForState(gid, PieceState.BOARD),
+        true
+      );
+      this.updateAllPiecePositions();
+    }
+  }
+
+  /**
+   * Celebrates a Guardian entering the Center Throne with pulse ring, 1.12x zoom, 1.3x spotlight scale,
+   * complete victoryCenter animation strip, and golden/elemental particle rain.
+   */
+  private playCenterVictoryCeremony(visual: PieceVisual, speed: number): void {
+    const audio = AudioService.getInstance();
+    const haptic = HapticService.getInstance();
+    const pal = PAWN_PALETTES[visual.color];
+    const gid = normalizeGuardianId(visual.styleId);
+    const manifest = GUARDIANS_MANIFEST[gid];
+    const cx = this.boardSize / 2;
+    const cy = this.boardSize / 2;
+    const centerTargetH = this.getTargetHeightForState(gid, PieceState.FINISHED);
+
+    audio.playSfx((manifest.animations.victoryCenter.sfxKey as SoundEffect) || 'victory');
+    haptic.success();
+
+    this.reparentToLayer(visual.container, this.piecesLayer);
+    visual.teamBase.setAlpha(0);
+
+    // Expanding luminous golden & elemental Throne pulse
+    [0xfde047, pal.glowHex, 0xffffff].forEach((colHex, idx) => {
+      const pulse = this.add.circle(cx, cy, 18 + idx * 8, colHex, 0.22 - idx * 0.04);
+      pulse.setStrokeStyle(5 - idx * 1.2, colHex, 0.98);
+      this.effectsLayer.add(pulse);
+      this.tweens.add({
+        targets: pulse,
+        radius: 112 + idx * 18,
+        alpha: 0,
+        duration: Math.round((680 + idx * 140) / speed),
+        delay: idx * 70,
+        ease: 'Cubic.easeOut',
+        onComplete: () => pulse.destroy(),
+      });
+    });
+
+    // Brief triumphant camera zoom (1.12x) if no Fatality is overriding camera
+    const cam = this.cameras.main;
+    const canZoom = cam && !this.activeFatalityAttackerId && !this.engine.isInputBlocked();
+    if (canZoom) {
+      cam.pan(cx, cy, Math.round(240 / speed), 'Cubic.easeOut', true);
+      cam.zoomTo(this.baseCameraZoom * 1.12, Math.round(260 / speed), 'Cubic.easeOut', true);
+    }
+
+    // Play complete victoryCenter strip at 1.3x spotlight scale
+    const victoryDurationMs = Math.max(950, Math.round(manifest.animations.victoryCenter.durationMs / speed));
+    this.setPieceAnimationState(visual, 'victoryCenter', centerTargetH, true, {
+      loopOverride: 0,
+      durationOverrideMs: victoryDurationMs,
+    });
+
+    this.tweens.add({
+      targets: visual.container,
+      x: cx,
+      y: cy - 6,
+      scaleX: 1.3,
+      scaleY: 1.3,
+      duration: Math.round(280 / speed),
+      ease: 'Back.easeOut',
+    });
+
+    this.spawnEntryBurst(cx, cy, pal.glowHex, true);
+    this.spawnVictoryConfetti(cx, cy);
+
+    // Golden/elemental particle rain around Throne
+    for (let i = 0; i < 18; i++) {
+      const drop = this.add.circle(
+        cx + Phaser.Math.Between(-88, 88),
+        cy - Phaser.Math.Between(90, 150),
+        Phaser.Math.Between(3, 5.5),
+        i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? pal.glowHex : 0xffffff,
+        0.95
+      );
+      this.effectsLayer.add(drop);
+      this.tweens.add({
+        targets: drop,
+        y: cy + Phaser.Math.Between(25, 72),
+        alpha: 0,
+        scale: 0.25,
+        duration: Math.round(Phaser.Math.Between(650, 1050) / speed),
+        delay: i * 35,
+        ease: 'Quad.easeIn',
+        onComplete: () => drop.destroy(),
+      });
+    }
+
+    if (this.victoryCeremonyTimer) {
+      this.victoryCeremonyTimer.remove(false);
+    }
+    this.victoryCeremonyTimer = this.time.delayedCall(
+      Math.round(Math.min(1250, victoryDurationMs * 0.85)),
+      () => {
+        if (!this.activeFatalityAttackerId && this.cameras.main) {
+          this.cameras.main.pan(this.boardSize / 2, this.boardSize / 2, 240, 'Cubic.easeOut', true);
+          this.cameras.main.zoomTo(this.baseCameraZoom, 260, 'Cubic.easeOut', true);
+        }
+        if (visual.container.scene && visual.pieceId !== this.activeFatalityAttackerId) {
+          this.setPieceAnimationState(visual, 'victoryCenter', centerTargetH, true);
+          this.updateAllPiecePositions();
+        }
+      }
+    );
   }
 
   private updateAllPiecePositions(): void {
@@ -1805,6 +2401,15 @@ export class BoardScene extends Phaser.Scene {
       const visual = this.pieceVisuals.get(piece.id);
       if (!visual) return;
 
+      // Never yank or teleport a piece that is currently animating step-by-step
+      if (visual.isMoving) return;
+
+      const isInActiveFatality =
+        piece.id === this.activeFatalityAttackerId ||
+        piece.id === this.activeFatalityVictimId ||
+        this.activeFatalityJubileeIds.includes(piece.id);
+      if (isInActiveFatality) return;
+
       const targetPos = this.engine.getBoardModel().getPiecePixelPosition(piece, allPieces);
       visual.restX = targetPos.x;
       visual.restY = targetPos.y;
@@ -1820,19 +2425,29 @@ export class BoardScene extends Phaser.Scene {
         ease: 'Cubic.easeOut',
       });
 
-      const isInActiveFatality =
-        piece.id === this.activeFatalityAttackerId ||
-        this.activeFatalityJubileeIds.includes(piece.id);
-      if (!isInActiveFatality) {
-        const restingState: AnimationState =
-          piece.state === PieceState.BASE
-            ? 'offArena'
-            : piece.state === PieceState.FINISHED
-              ? 'victoryCenter'
-              : 'idle';
-        const boxSize = this.getBoxSizeForState(piece.state);
-        this.setPieceAnimationState(visual, restingState, boxSize);
+      const gid = normalizeGuardianId(visual.styleId);
+      const metrics = GUARDIAN_SPRITE_METRICS[gid];
+      // Always align resting pieces to face forward along their actual path direction!
+      const forwardDx = getForwardDirectionDx(piece);
+      if (forwardDx !== null && Math.abs(forwardDx) > 0) {
+        visual.facingFlipX = resolveFlipXForTarget(
+          metrics.defaultFacing,
+          0,
+          forwardDx,
+          visual.facingFlipX,
+          0.1
+        );
+        visual.pawnSprite.setFlipX(visual.facingFlipX);
       }
+
+      const restingState: AnimationState =
+        piece.state === PieceState.BASE
+          ? 'offArena'
+          : piece.state === PieceState.FINISHED
+            ? 'victoryCenter'
+            : 'idle';
+      const targetHeight = this.getTargetHeightForState(gid, piece.state);
+      this.setPieceAnimationState(visual, restingState, targetHeight);
 
       if (piece.state === PieceState.BOARD && piece.boardPosition >= 0) {
         const group = cellGroups.get(piece.boardPosition) || [];
@@ -1840,14 +2455,28 @@ export class BoardScene extends Phaser.Scene {
 
         if (group.length > 1 && isFirstInGroup && visual.badge && visual.badgeText) {
           visual.badgeText.setText(`x${group.length}`);
+          // Keep badge crisp and cell-bounded regardless of scaled piece cluster or viewport
+          const invScale = 1 / Math.max(0.42, targetPos.scale);
+          const cellOrigin = this.engine.getBoardModel().gridToPixel(
+            MAIN_PATH_GRID_COORDS[piece.boardPosition].gridX,
+            MAIN_PATH_GRID_COORDS[piece.boardPosition].gridY
+          );
+          const badgeOffsetX = Math.max(11, this.cellSize * 0.42);
+          const badgeOffsetY = -Math.max(13, this.cellSize * 0.48);
+          visual.badge.setScale(invScale);
+          visual.badge.setPosition(
+            (badgeOffsetX - (targetPos.x - cellOrigin.x)) * invScale,
+            (badgeOffsetY - (targetPos.y - cellOrigin.y)) * invScale
+          );
           visual.badge.setAlpha(1);
+          this.piecesLayer.bringToTop(visual.container);
         } else if (visual.badge) {
           visual.badge.setAlpha(0);
         }
 
         const isSafe = SAFE_CELL_INDICES.includes(piece.boardPosition) || piece.shielded;
         if (visual.shieldGraphic) {
-          visual.shieldGraphic.setAlpha(isSafe ? 0.95 : 0);
+          visual.shieldGraphic.setAlpha(isSafe && group.length === 1 ? 0.95 : 0);
         }
       } else {
         if (visual.badge) visual.badge.setAlpha(0);
@@ -1906,7 +2535,8 @@ export class BoardScene extends Phaser.Scene {
     victimVisual.restX = basePos.x;
     victimVisual.restY = basePos.y;
     victimVisual.restScale = basePos.scale;
-    this.setPieceAnimationState(victimVisual, 'offArena', this.getBoxSizeForState(PieceState.BASE), true);
+    const victimGid = normalizeGuardianId(victimVisual.styleId);
+    this.setPieceAnimationState(victimVisual, 'offArena', this.getTargetHeightForState(victimGid, PieceState.BASE), true);
 
     this.tweens.add({
       targets: victimVisual.container,
@@ -1921,9 +2551,12 @@ export class BoardScene extends Phaser.Scene {
 
   /**
    * Full Mortal-Kombat-inspired Fatality pipeline:
-   * 1) Hitstop freeze + dark vignette + camera focus zoom
-   * 2) Multi-frame Guardian `fatality` sheet choreography on attacker + parallel `allyJubilee` on allied board pieces
-   * 3) Climax respawn & clean camera/turn restoration (safe under skip/cancel)
+   * 1) Dark vignette on fatalityVignetteLayer (0.65 alpha) + smooth camera zoom (1.20-1.25x)
+   * 2) Attacker & Victim elevated onto fatalityStageLayer at 1.46x scale (pop 3D effect)
+   * 3) Real hitstop freeze (125-155ms) with crisp white/elemental flash + facing locked BEFORE frame 0
+   * 4) Complete fatality sprite sheet animation (`fatality_0..N-1`) normalized via SpriteMetrics
+   * 5) Signature floor fracture/puddle/ring decal persisting for 2 full rounds on decalsLayer
+   * 6) Victim shakes, launches/dissolves at climax, and Skip/2x cleanly restores everything
    */
   private playFatalitySequence(data: {
     sequence: ActiveFatalitySequence;
@@ -1949,6 +2582,7 @@ export class BoardScene extends Phaser.Scene {
     const speed = this.engine.getSpeedMultiplier();
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
+    const stageScale = getFatalityStageScale(sequence.reduced);
 
     const ix = impactCoord ? impactCoord.x : victimVisual.container.x;
     const iy = impactCoord ? impactCoord.y : victimVisual.container.y;
@@ -1959,18 +2593,20 @@ export class BoardScene extends Phaser.Scene {
     this.activeFatalityJubileeIds = allyJubileePieceIds ? [...allyJubileePieceIds] : [];
     this.activeFatalityImpactCoord = { x: ix, y: iy };
     this.climaxVisualPlayed = false;
-    this.spawnFatalityDecal(ix, iy, guardian.corPrimaria);
 
-    // 1. Hitstop Wind-up Anticipation & Background Vignette
+    // Signature floor fracture / puddle / temporal rings persisted for 2 full rounds
+    this.spawnSignatureFatalityDecal(ix, iy, guardian.id);
+
+    // 1. Dark vignette layer ABOVE innocent board pieces, BELOW spotlight showdown stage
     const vignette = this.add.rectangle(
       this.boardSize / 2,
       this.boardSize / 2,
-      this.boardSize + 180,
-      this.boardSize + 180,
+      this.boardSize + 360,
+      this.boardSize + 360,
       0x030712,
       0
     );
-    this.effectsLayer.add(vignette);
+    this.fatalityVignetteLayer.add(vignette);
     this.fatalityVignette = vignette;
 
     const targetAlpha = sequence.reduced ? 0.36 : guardian.cameraPreset.vignetteAlpha;
@@ -1981,8 +2617,18 @@ export class BoardScene extends Phaser.Scene {
       ease: 'Quad.easeOut',
     });
 
-    // Subtle impact freeze-flash on victim (Phaser 4 TintModes.FILL)
+    // Elevate Victim onto spotlight stage at dramatic scale, framed cleanly opposite Attacker
+    const offsetDir = attackerVisual && attackerVisual.container.x <= ix ? -1 : 1;
+    const stageVictimX = ix - offsetDir * 28;
+    const stageAttackerX = ix + offsetDir * 30;
+
+    victimVisual.activeMoveToken++;
     this.stopLivingIdleAnimation(victimVisual);
+    this.tweens.killTweensOf(victimVisual.container);
+    this.tweens.killTweensOf(victimVisual.pawnBody);
+    this.reparentToLayer(victimVisual.container, this.fatalityStageLayer);
+    victimVisual.container.setPosition(stageVictimX, iy);
+    victimVisual.container.setScale(stageScale * 0.96);
     victimVisual.pawnSprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     this.fatalityTimers.push(
       this.time.delayedCall(sequence.hitstopMs, () => {
@@ -1992,35 +2638,51 @@ export class BoardScene extends Phaser.Scene {
       })
     );
 
-    // Wind-up crouch on Attacker right during hitstop
+    // Elevate Attacker onto spotlight stage above Victim & lock facing BEFORE beat 1!
+    // Uses clean baseAtlas 3-beat frames (zero baked chess pawns, attacker NEVER disappears/shrinks!)
     if (attackerVisual) {
+      attackerVisual.activeMoveToken++;
+      attackerVisual.isMoving = false;
       this.stopLivingIdleAnimation(attackerVisual);
       this.tweens.killTweensOf(attackerVisual.container);
       this.tweens.killTweensOf(attackerVisual.pawnBody);
       attackerVisual.styleId = guardian.styleId;
-      this.piecesLayer.bringToTop(attackerVisual.container);
-      this.setPieceAnimationState(attackerVisual, 'moveTile', 64, true);
+      this.reparentToLayer(attackerVisual.container, this.fatalityStageLayer);
+
+      attackerVisual.container.setPosition(stageAttackerX, iy);
+      attackerVisual.container.setScale(stageScale);
       attackerVisual.pawnBody.setAlpha(1);
+      attackerVisual.pawnBody.setPosition(0, 0);
+
+      // Lock facing toward each other BEFORE beat 1
+      this.faceTarget(attackerVisual, stageVictimX);
+      this.faceTarget(victimVisual, stageAttackerX);
+
+      const normH = GUARDIAN_SPRITE_METRICS[guardian.id].targetHeightPx;
+      const beats = GUARDIAN_FATALITY_BEATS[guardian.id];
+      attackerVisual.pawnSprite.anims?.stop();
+      if (beats && beats[0]) {
+        this.applyFatalityBeatTexture(attackerVisual, guardian.id, beats[0], normH);
+      }
       this.tweens.add({
         targets: attackerVisual.pawnBody,
-        scaleX: 1.18,
-        scaleY: 0.84,
-        angle: -10,
-        y: 4,
-        duration: Math.max(75, Math.round(sequence.hitstopMs / speed)),
+        scaleX: 1.12,
+        scaleY: 0.9,
+        y: 3,
+        duration: Math.max(70, sequence.hitstopMs),
         ease: 'Sine.easeOut',
       });
     }
 
-    // Camera zoom + pan on full mode (skipped on REDUCED for motion comfort)
+    // Smooth camera zoom + pan centered on capture point
     const cam = this.cameras.main;
     if (cam && !sequence.reduced) {
       const targetZoom = this.baseCameraZoom * guardian.cameraPreset.zoom;
-      cam.pan(ix, iy, Math.round(220 / speed), 'Cubic.easeOut', true);
-      cam.zoomTo(targetZoom, Math.round(240 / speed), 'Cubic.easeOut', true);
+      cam.pan(ix, iy, Math.round(240 / speed), 'Cubic.easeOut', true);
+      cam.zoomTo(targetZoom, Math.round(260 / speed), 'Cubic.easeOut', true);
     }
 
-    // Begin real 60fps combat choreography right after hitstop freeze
+    // Resume full fatality sprite strip + strike VFX right after hitstop freeze
     const hitstopTimer = this.time.delayedCall(sequence.hitstopMs, () => {
       audio.playSfx(guardian.sfxKey as SoundEffect);
       haptic.heavy();
@@ -2034,49 +2696,62 @@ export class BoardScene extends Phaser.Scene {
         );
       }
 
-      // Attacker 60fps real-time signature strike choreography (keeps attacker fully solid & alive!)
+      // Attacker full normalized fatality sheet animation + dynamic strike motion
       if (attackerVisual) {
+        attackerVisual.pawnSprite.anims?.resume();
         this.playGuardianCombatChoreography(attackerVisual, victimVisual, ix, iy, guardian, sequence, speed);
       } else {
         this.spawnFatalityCallout(ix, iy, guardian, sequence);
       }
 
-      // Parallel 60fps Ally Jubilee on remaining allied pieces currently on the board
+      // Parallel staggered Ally Jubilee on remaining allied pieces on the board (80ms stagger)
       if (this.activeFatalityJubileeIds.length > 0) {
         if (manifest.animations.allyJubilee.sfxKey) {
           audio.playSfx(manifest.animations.allyJubilee.sfxKey as SoundEffect);
         }
+        const jubileeDurationMs = Math.max(700, Math.round(manifest.animations.allyJubilee.durationMs / speed));
         this.activeFatalityJubileeIds.forEach((allyId, idx) => {
           const allyVisual = this.pieceVisuals.get(allyId);
           if (!allyVisual) return;
+          const allyGid = normalizeGuardianId(allyVisual.styleId);
+          const allyTargetH = GUARDIAN_SPRITE_METRICS[allyGid].targetHeightPx;
           this.piecesLayer.bringToTop(allyVisual.container);
           this.stopLivingIdleAnimation(allyVisual);
           this.tweens.killTweensOf(allyVisual.pawnBody);
-          this.setPieceAnimationState(allyVisual, 'allyJubilee', 58, true);
 
-          this.tweens.add({
-            targets: allyVisual.pawnBody,
-            y: -15,
-            scaleX: 1.18,
-            scaleY: 1.14,
-            angle: idx % 2 === 0 ? 7 : -7,
-            yoyo: true,
-            repeat: sequence.reduced ? 1 : 2,
-            delay: idx * 50,
-            duration: Math.round(210 / speed),
-            ease: 'Back.easeOut',
-          });
+          const startDelay = idx * 80;
+          this.fatalityTimers.push(
+            this.time.delayedCall(startDelay, () => {
+              if (!allyVisual.container.scene) return;
+              this.setPieceAnimationState(allyVisual, 'allyJubilee', allyTargetH, true, {
+                loopOverride: 0,
+                durationOverrideMs: jubileeDurationMs,
+              });
 
-          if (!sequence.reduced) {
-            this.spawnRadialBurst(
-              allyVisual.container.x,
-              allyVisual.container.y - 14,
-              7,
-              [0xfde68a, guardian.corPrimariaHex, 0xffffff],
-              38,
-              speed
-            );
-          }
+              this.tweens.add({
+                targets: allyVisual.pawnBody,
+                y: -18,
+                scaleX: 1.18,
+                scaleY: 1.18,
+                angle: idx % 2 === 0 ? 7 : -7,
+                yoyo: true,
+                repeat: sequence.reduced ? 0 : 1,
+                duration: Math.round(230 / speed),
+                ease: 'Back.easeOut',
+              });
+
+              if (!sequence.reduced) {
+                this.spawnRadialBurst(
+                  allyVisual.container.x,
+                  allyVisual.container.y - 16,
+                  10,
+                  [0xfde68a, guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff],
+                  48,
+                  speed
+                );
+              }
+            })
+          );
         });
       }
 
@@ -2092,30 +2767,59 @@ export class BoardScene extends Phaser.Scene {
     guardian: GuardianConfig,
     sequence: ActiveFatalitySequence
   ): void {
+    const localized = getLocalizedGuardian(guardian.id);
     const callout = this.trackFatalityNode(
-      this.add.text(ix, iy - 58, `${guardian.fatalityNome.toUpperCase()}!`, {
-        fontSize: '15px',
+      this.add.text(ix, iy - 92, `${localized.fatalityName.toUpperCase()}!`, {
+        fontSize: '16px',
         fontFamily: 'Fraunces, Georgia, serif',
         fontStyle: 'bold',
         color: '#fde68a',
         stroke: '#090d16',
-        strokeThickness: 5,
+        strokeThickness: 6,
       }).setOrigin(0.5)
     );
-    this.effectsLayer.add(callout);
+    this.fatalityStageLayer.add(callout);
     this.tweens.add({
       targets: callout,
-      y: iy - 98,
+      y: iy - 130,
       scaleX: 1.16,
       scaleY: 1.16,
       alpha: 0,
-      duration: Math.max(460, sequence.totalDurationMs - sequence.hitstopMs),
+      duration: Math.max(520, sequence.totalDurationMs - sequence.hitstopMs),
       ease: 'Cubic.easeOut',
     });
   }
 
+  private applyFatalityBeatTexture(
+    visual: PieceVisual,
+    gid: GuardianId,
+    beat: FatalityBeat,
+    normH: number
+  ): void {
+    if (beat.customTexture === 'phoenix-nobase' && this.textures.exists(PHOENIX_NOBASE_TEXTURE_KEY)) {
+      const idx = Math.max(0, Math.min(5, beat.customFrameIndex ?? 0));
+      visual.pawnSprite.setTexture(PHOENIX_NOBASE_TEXTURE_KEY, idx);
+      const scale = (normH * 1.18) / PHOENIX_NOBASE_FRAME_HEIGHT;
+      visual.pawnSprite.setDisplaySize(
+        Math.round(PHOENIX_NOBASE_FRAME_WIDTH * scale),
+        Math.round(PHOENIX_NOBASE_FRAME_HEIGHT * scale)
+      );
+      visual.pawnSprite.setOrigin(0.5, 0.84);
+      return;
+    }
+
+    const baseAtlasKey = getAtlasTextureKey(gid);
+    if (!this.textures.exists(baseAtlasKey)) return;
+    const tex = this.textures.get(baseAtlasKey);
+    const frameKey = tex.has(beat.frame) ? beat.frame : 'idle_0';
+    visual.pawnSprite.setTexture(baseAtlasKey, frameKey);
+    this.applyNormalizedSpriteSize(visual, beat.strip, normH);
+  }
+
   /**
-   * True 60fps real-time Guardian Fatality choreography on the board (zero slideshow frames!)
+   * True 60fps real-time 6-beat Guardian Fatality choreography.
+   * Every beat plays cleanly from baseAtlas (or pedestal-free Phoenix strip),
+   * with tailored locomotion, landing shockwaves, dust bursts, beams, and camera shake.
    */
   private playGuardianCombatChoreography(
     attackerVisual: PieceVisual,
@@ -2127,22 +2831,18 @@ export class BoardScene extends Phaser.Scene {
     speed: number
   ): void {
     const gid = guardian.id;
-    const baseAtlas = getAtlasTextureKey(gid);
     const attackStartX = attackerVisual.container.x;
-    const attackStartY = attackerVisual.container.y;
-    const dx = ix - attackStartX;
-    if (Math.abs(dx) > 4) {
-      attackerVisual.pawnSprite.setFlipX(dx < 0);
-    }
-
+    const targetVictimX = victimVisual.container.x;
+    const dirSign = attackStartX <= targetVictimX ? 1 : -1;
+    this.faceTarget(attackerVisual, targetVictimX);
     this.spawnFatalityCallout(ix, iy, guardian, sequence);
 
     if (sequence.reduced) {
       this.tweens.add({
         targets: attackerVisual.pawnBody,
-        scaleX: 1.32,
-        scaleY: 1.32,
-        y: -12,
+        scaleX: 1.12,
+        scaleY: 1.12,
+        y: -10,
         angle: 0,
         alpha: 1,
         duration: Math.round(180 / speed),
@@ -2151,141 +2851,432 @@ export class BoardScene extends Phaser.Scene {
       return;
     }
 
-    const totalActionMs = Math.max(650, sequence.totalDurationMs - sequence.hitstopMs);
-    const strikeMs = Math.round(Math.min(540, totalActionMs * 0.42));
+    const totalActionMs = Math.max(1150, sequence.totalDurationMs - sequence.hitstopMs);
+    const normH = GUARDIAN_SPRITE_METRICS[gid].targetHeightPx;
+    const beats = GUARDIAN_FATALITY_BEATS[gid];
+    const cam = this.cameras.main;
 
-    // Switch attacker smoothly to triumphant attack/victory sprite pose while keeping solid visibility
-    if (this.textures.exists(baseAtlas)) {
-      const strikeFrame =
-        this.textures.get(baseAtlas).has('victoryCenter_1')
-          ? 'victoryCenter_1'
-          : this.textures.get(baseAtlas).has('moveTile_2')
-            ? 'moveTile_2'
-            : 'idle_0';
-      attackerVisual.pawnSprite.anims?.stop();
-      attackerVisual.pawnSprite.setTexture(baseAtlas, strikeFrame);
-      this.sizeSpriteToBox(attackerVisual.pawnSprite, 68, 68);
-    }
+    // Victim flinches & trembles violently during the showdown before climax blast
+    this.tweens.add({
+      targets: victimVisual.pawnBody,
+      x: 6,
+      angle: 6,
+      yoyo: true,
+      repeat: Math.max(6, Math.floor(totalActionMs / 95)),
+      duration: Math.max(38, Math.round(48 / speed)),
+    });
 
-    if (gid === 'shadow-oni') {
-      // High parabolic Kanabo leap straight onto victim with purple shadow afterimages
-      let ghostCount = 0;
-      this.tweens.addCounter({
-        from: 0,
-        to: 1,
-        duration: strikeMs,
-        ease: 'Linear',
-        onUpdate: (tw) => {
-          if (!attackerVisual.container.scene) return;
-          const p = tw.getValue() ?? 0;
-          const pe = Phaser.Math.Easing.Cubic.Out(p);
-          const curX = Phaser.Math.Linear(attackStartX, ix - (dx >= 0 ? 18 : -18), pe);
-          const curY = Phaser.Math.Linear(attackStartY, iy, pe);
-          const arc = Math.sin(p * Math.PI);
-          attackerVisual.container.setPosition(curX, curY);
-          attackerVisual.pawnBody.y = -74 * arc;
-          attackerVisual.pawnBody.setScale(1.24 + 0.14 * arc, 1.24 + 0.14 * arc);
-          attackerVisual.pawnBody.angle = Phaser.Math.Linear(-12, 14, pe);
+    // Walk through all 6 beats sequentially using normalized durationRatio
+    let elapsedMs = 0;
+    beats.forEach((beat, idx) => {
+      const beatDurMs = Math.max(120, Math.round(totalActionMs * beat.durationRatio));
+      const startAt = idx === 0 ? 0 : elapsedMs;
+      elapsedMs += beatDurMs;
 
-          if (p > 0.12 && p < 0.88 && Math.floor(p * 8) > ghostCount) {
-            ghostCount++;
-            const ghost = this.trackFatalityNode(
-              this.add.circle(curX, curY + attackerVisual.pawnBody.y - 10, 14, 0xa855f7, 0.45)
-            );
-            this.effectsLayer.add(ghost);
+      const runBeat = () => {
+        if (!attackerVisual.pawnSprite.scene || !attackerVisual.container.scene) return;
+        this.applyFatalityBeatTexture(attackerVisual, gid, beat, normH);
+        this.faceTarget(attackerVisual, targetVictimX);
+
+        if (beat.shake && cam) {
+          cam.shake(Math.round(Math.min(480, beatDurMs * 1.1) / speed), beat.shake);
+        }
+
+        // Per-guardian signature physical motion for each beat
+        this.tweens.killTweensOf(attackerVisual.pawnBody);
+
+        if (gid === 'shadow-oni') {
+          if (beat.motion === 'crouch') {
             this.tweens.add({
-              targets: ghost,
-              scale: 0.2,
-              alpha: 0,
-              duration: Math.round(240 / speed),
-              onComplete: () => ghost.destroy(),
+              targets: attackerVisual.pawnBody,
+              x: -dirSign * 10,
+              y: 4,
+              scaleX: 1.12,
+              scaleY: 0.88,
+              angle: -dirSign * 6,
+              duration: Math.round(beatDurMs * 0.85),
+              ease: 'Sine.easeOut',
+            });
+          } else if (beat.motion === 'charge') {
+            // Running forward raising kanabo overhead
+            this.tweens.add({
+              targets: attackerVisual.container,
+              x: Phaser.Math.Linear(attackStartX, ix - dirSign * 22, 0.55),
+              y: iy,
+              duration: Math.round(beatDurMs * 0.92),
+              ease: 'Quad.easeIn',
+            });
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              x: 0,
+              y: -14,
+              scaleX: 1.06,
+              scaleY: 1.06,
+              angle: -dirSign * 8,
+              duration: Math.round(beatDurMs * 0.9),
+              ease: 'Quad.easeOut',
+            });
+          } else if (beat.motion === 'leap') {
+            // High mid-air leap slam trajectory with purple afterimages
+            const startX = attackerVisual.container.x;
+            let ghosts = 0;
+            this.tweens.addCounter({
+              from: 0,
+              to: 1,
+              duration: Math.round(beatDurMs * 0.96),
+              ease: 'Linear',
+              onUpdate: (tw) => {
+                if (!attackerVisual.container.scene) return;
+                const p = tw.getValue() ?? 0;
+                const cx = Phaser.Math.Linear(startX, ix - dirSign * 12, p);
+                const arc = Math.sin(p * Math.PI);
+                attackerVisual.container.setPosition(cx, iy);
+                attackerVisual.pawnBody.y = -82 * arc;
+                attackerVisual.pawnBody.angle = Phaser.Math.Linear(-10 * dirSign, 10 * dirSign, p);
+                attackerVisual.pawnBody.setScale(1.1 + 0.1 * arc, 1.1 + 0.1 * arc);
+                if (p > 0.15 && Math.floor(p * 6) > ghosts) {
+                  ghosts++;
+                  const ghost = this.trackFatalityNode(
+                    this.add.circle(cx, iy + attackerVisual.pawnBody.y - 14, 16, 0xa855f7, 0.45)
+                  );
+                  this.fatalityStageLayer.add(ghost);
+                  this.fatalityStageLayer.sendToBack(ghost);
+                  this.tweens.add({
+                    targets: ghost,
+                    scale: 0.2,
+                    alpha: 0,
+                    duration: Math.round(240 / speed),
+                    onComplete: () => ghost.destroy(),
+                  });
+                }
+              },
+            });
+          } else if (beat.motion === 'slam') {
+            // Heavy earth-cracking slam landing + shockwave + stone dust burst
+            attackerVisual.container.setPosition(ix - dirSign * 12, iy);
+            attackerVisual.pawnBody.setPosition(0, 0);
+            attackerVisual.pawnBody.setAngle(0);
+            attackerVisual.pawnBody.setScale(1.22, 0.84);
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              scaleX: 1.04,
+              scaleY: 1.04,
+              duration: Math.round(beatDurMs * 0.55),
+              ease: 'Back.easeOut',
+            });
+            this.spawnRadialBurst(
+              ix,
+              iy + 4,
+              18,
+              [0xd8b4fe, 0xa855f7, 0xe7e5e4, 0x581c87],
+              108,
+              speed,
+              this.fatalityStageLayer
+            );
+            this.spawnShockwaveRing(ix, iy + 6, 0xc084fc, 118, speed);
+          } else if (beat.motion === 'roar') {
+            // Roars arms-up showing the enemy was obliterated
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -14,
+              scaleX: 1.14,
+              scaleY: 1.14,
+              angle: 0,
+              yoyo: true,
+              duration: Math.round(beatDurMs * 0.5),
+              ease: 'Back.easeOut',
+            });
+          } else {
+            // Sinister grinning taunt pointing kanabo
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: 0,
+              scaleX: 1.1,
+              scaleY: 1.1,
+              angle: dirSign * 3,
+              duration: Math.round(beatDurMs * 0.75),
+              ease: 'Back.easeOut',
             });
           }
-        },
-        onComplete: () => {
-          if (!attackerVisual.container.scene) return;
-          attackerVisual.pawnBody.y = 0;
-          attackerVisual.pawnBody.angle = 0;
-          this.tweens.add({
-            targets: attackerVisual.pawnBody,
-            scaleX: 1.42,
-            scaleY: 1.14,
-            duration: Math.round(90 / speed),
-            yoyo: true,
-            ease: 'Quad.easeOut',
-          });
-        },
-      });
-    } else if (gid === 'solar-phoenix') {
-      // Soaring fiery swoop right over victim igniting a roaring supernova flare
-      this.tweens.addCounter({
-        from: 0,
-        to: 1,
-        duration: strikeMs,
-        ease: 'Linear',
-        onUpdate: (tw) => {
-          if (!attackerVisual.container.scene) return;
-          const p = tw.getValue() ?? 0;
-          const arc = Math.sin(p * Math.PI);
-          attackerVisual.pawnBody.y = -52 * arc;
-          attackerVisual.pawnBody.setScale(1.28 + 0.18 * arc, 1.28 + 0.18 * arc);
-          attackerVisual.pawnBody.angle = Math.sin(p * Math.PI * 2) * 8;
-        },
-        onComplete: () => {
-          if (!attackerVisual.container.scene) return;
-          attackerVisual.pawnBody.setScale(1.32, 1.32);
-          attackerVisual.pawnBody.angle = 0;
-        },
-      });
-    } else if (gid === 'chrono-scarab') {
-      // Winged temporal hover + crisp laser beam connecting Scarab directly to victim
-      this.tweens.add({
-        targets: attackerVisual.pawnBody,
-        y: -26,
-        scaleX: 1.34,
-        scaleY: 1.34,
-        angle: 0,
-        duration: Math.round(strikeMs * 0.65),
-        ease: 'Back.easeOut',
-      });
-      const beam = this.trackFatalityNode(
-        this.add.line(0, 0, attackStartX, attackStartY - 22, ix, iy - 12, 0x38bdf8, 0.95)
-      );
-      beam.setOrigin(0, 0);
-      beam.setLineWidth(11, 4);
-      this.effectsLayer.add(beam);
-      this.tweens.add({
-        targets: beam,
-        alpha: 0,
-        duration: Math.round(480 / speed),
-        delay: Math.round(140 / speed),
-        ease: 'Quad.easeOut',
-      });
-    } else {
-      // Leviathan surge / Golem levitation / Wyrm serpentine strike
-      const lungeDist = gid === 'astral-golem' ? 14 : 26;
-      const dirX = Math.abs(dx) > 1 ? Math.sign(dx) * lungeDist : 0;
-      const dirY = Math.abs(iy - attackStartY) > 1 ? Math.sign(iy - attackStartY) * lungeDist : 0;
-      this.tweens.add({
-        targets: attackerVisual.pawnBody,
-        x: dirX,
-        y: dirY - (gid === 'astral-golem' ? 28 : 14),
-        scaleX: 1.36,
-        scaleY: 1.36,
-        angle: 0,
-        duration: Math.round(strikeMs * 0.55),
-        ease: 'Back.easeOut',
-        yoyo: true,
-      });
-      // Subtle victim tremble before climax blast
-      this.tweens.add({
-        targets: victimVisual.pawnBody,
-        x: 4,
-        yoyo: true,
-        repeat: 4,
-        duration: Math.round(45 / speed),
-      });
-    }
+        } else if (gid === 'solar-phoenix') {
+          if (beat.motion === 'hover') {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -26,
+              scaleX: 1.08,
+              scaleY: 1.08,
+              duration: Math.round(beatDurMs * 0.9),
+              ease: 'Sine.easeOut',
+            });
+          } else if (beat.motion === 'swoop') {
+            const targetX = idx === 1 ? ix - dirSign * 26 : ix + dirSign * 22;
+            this.tweens.add({
+              targets: attackerVisual.container,
+              x: targetX,
+              y: iy,
+              duration: Math.round(beatDurMs * 0.95),
+              ease: 'Sine.easeInOut',
+            });
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: idx === 1 ? -62 : -44,
+              angle: idx === 1 ? dirSign * 14 : -dirSign * 10,
+              scaleX: 1.14,
+              scaleY: 1.14,
+              duration: Math.round(beatDurMs * 0.9),
+              ease: 'Sine.easeInOut',
+            });
+            this.spawnRadialBurst(ix, iy - 24, 10, [0xfef08a, 0xf97316, 0xef4444], 76, speed, this.fatalityStageLayer);
+          } else if (beat.motion === 'dive') {
+            this.tweens.add({
+              targets: attackerVisual.container,
+              x: ix,
+              y: iy,
+              duration: Math.round(beatDurMs * 0.6),
+              ease: 'Cubic.easeIn',
+            });
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -8,
+              angle: 0,
+              scaleX: 1.24,
+              scaleY: 1.24,
+              duration: Math.round(beatDurMs * 0.55),
+              ease: 'Back.easeOut',
+            });
+            this.spawnRadialBurst(ix, iy - 8, 22, [0xffffff, 0xfef08a, 0xf97316, 0xdc2626], 132, speed, this.fatalityStageLayer);
+            this.spawnShockwaveRing(ix, iy, 0xfb923c, 134, speed);
+          } else {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: beat.motion === 'ascend' ? -52 : -62,
+              angle: 0,
+              scaleX: 1.26,
+              scaleY: 1.26,
+              duration: Math.round(beatDurMs * 0.8),
+              ease: 'Back.easeOut',
+            });
+          }
+        } else if (gid === 'astral-golem') {
+          if (beat.motion === 'coil' || beat.motion === 'crouch') {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -6,
+              scaleX: 1.05 + idx * 0.06,
+              scaleY: 1.05 + idx * 0.06,
+              duration: Math.round(beatDurMs * 0.85),
+              ease: 'Sine.easeInOut',
+            });
+          } else if (beat.motion === 'hover' || beat.motion === 'crown') {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: beat.motion === 'crown' ? -38 : -26,
+              scaleX: 1.14,
+              scaleY: 1.14,
+              duration: Math.round(beatDurMs * 0.85),
+              ease: 'Back.easeOut',
+            });
+            this.spawnShockwaveRing(ix, iy - 12, 0xc084fc, 96, speed);
+          } else if (beat.motion === 'beam') {
+            const pillar = this.trackFatalityNode(
+              this.add.rectangle(ix, iy - 140, 48, 300, 0xc084fc, 0.82)
+            );
+            pillar.setStrokeStyle(3, 0xffffff, 0.95);
+            this.fatalityStageLayer.add(pillar);
+            this.tweens.add({
+              targets: pillar,
+              scaleX: 1.75,
+              alpha: 0,
+              duration: Math.round(beatDurMs * 1.15),
+              ease: 'Quad.easeOut',
+              onComplete: () => pillar.destroy(),
+            });
+            this.spawnRadialBurst(ix, iy - 14, 24, [0xffffff, 0xe9d5ff, 0xa855f7, 0x6b21a8], 140, speed, this.fatalityStageLayer);
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -46,
+              scaleX: 1.24,
+              scaleY: 1.24,
+              duration: Math.round(beatDurMs * 0.4),
+              yoyo: true,
+              ease: 'Back.easeOut',
+            });
+          } else {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -22,
+              scaleX: 1.16,
+              scaleY: 1.16,
+              duration: Math.round(beatDurMs * 0.75),
+              ease: 'Back.easeOut',
+            });
+          }
+        } else if (gid === 'void-leviathan') {
+          if (beat.motion === 'emerge') {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: 6,
+              scaleX: 1.04,
+              scaleY: 0.96,
+              duration: Math.round(beatDurMs * 0.85),
+            });
+          } else if (beat.motion === 'charge' || beat.motion === 'lunge') {
+            this.tweens.add({
+              targets: attackerVisual.container,
+              x: ix - dirSign * 18,
+              y: iy,
+              duration: Math.round(beatDurMs * 0.9),
+              ease: 'Cubic.easeOut',
+            });
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: beat.motion === 'lunge' ? -18 : -8,
+              scaleX: 1.14,
+              scaleY: 1.1,
+              duration: Math.round(beatDurMs * 0.8),
+              ease: 'Sine.easeOut',
+            });
+            this.spawnShockwaveRing(ix, iy + 4, 0x38bdf8, 108, speed);
+          } else if (beat.motion === 'whirlpool') {
+            this.spawnRadialBurst(ix, iy, 22, [0xe0f2fe, 0x38bdf8, 0x0f766e, 0x0284c7], 132, speed, this.fatalityStageLayer);
+            this.spawnShockwaveRing(ix, iy, 0x7dd3fc, 136, speed);
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -24,
+              scaleX: 1.18,
+              scaleY: 1.18,
+              duration: Math.round(beatDurMs * 0.55),
+              yoyo: true,
+              ease: 'Back.easeOut',
+            });
+          } else {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -16,
+              scaleX: 1.18,
+              scaleY: 1.18,
+              duration: Math.round(beatDurMs * 0.75),
+              ease: 'Back.easeOut',
+            });
+          }
+        } else if (gid === 'venomous-wyrm') {
+          if (beat.motion === 'coil') {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: 2,
+              scaleX: 1.08,
+              scaleY: 0.92,
+              duration: Math.round(beatDurMs * 0.85),
+            });
+          } else if (beat.motion === 'slither' || beat.motion === 'lunge') {
+            // Strictly grounded slither strike — never bounces!
+            this.tweens.add({
+              targets: attackerVisual.container,
+              x: ix - dirSign * (beat.motion === 'lunge' ? 26 : 36),
+              y: iy,
+              duration: Math.round(beatDurMs * 0.85),
+              ease: 'Cubic.easeOut',
+            });
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: 0,
+              scaleX: 1.14,
+              scaleY: 0.98,
+              duration: Math.round(beatDurMs * 0.7),
+              ease: 'Sine.easeOut',
+            });
+          } else if (beat.motion === 'beam') {
+            // Thick acid stream directly from Wyrm open jaws to the real victim
+            const curX = attackerVisual.container.x;
+            const stream = this.trackFatalityNode(
+              this.add.line(0, 0, curX + dirSign * 18, iy - 30, targetVictimX, iy - 16, 0x84cc16, 0.96)
+            );
+            stream.setOrigin(0, 0);
+            stream.setLineWidth(18, 8);
+            this.fatalityStageLayer.add(stream);
+            this.tweens.add({
+              targets: stream,
+              alpha: 0,
+              duration: Math.round(beatDurMs * 1.1),
+              ease: 'Quad.easeOut',
+              onComplete: () => stream.destroy(),
+            });
+            this.spawnRadialBurst(targetVictimX, iy - 10, 20, [0xecfccb, 0xa3e635, 0x65a30d, 0x166534], 108, speed, this.fatalityStageLayer);
+            this.spawnShockwaveRing(targetVictimX, iy + 2, 0xa3e635, 114, speed);
+          } else {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: 0,
+              scaleX: 1.14,
+              scaleY: 1.14,
+              duration: Math.round(beatDurMs * 0.75),
+              ease: 'Back.easeOut',
+            });
+          }
+        } else {
+          // chrono-scarab: wing flare, sandstorm dash, clockwork vortex, golden beams!
+          if (beat.motion === 'hover' || beat.motion === 'charge') {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -26,
+              scaleX: 1.14,
+              scaleY: 1.14,
+              angle: beat.motion === 'charge' ? dirSign * 8 : 0,
+              duration: Math.round(beatDurMs * 0.85),
+              ease: 'Back.easeOut',
+            });
+          } else if (beat.motion === 'whirlpool') {
+            this.spawnShockwaveRing(ix, iy, 0xfde047, 126, speed);
+            this.spawnRadialBurst(ix, iy - 10, 18, [0xfef08a, 0xd97706, 0x38bdf8], 112, speed, this.fatalityStageLayer);
+          } else if (beat.motion === 'beam') {
+            const beam = this.trackFatalityNode(
+              this.add.line(0, 0, attackerVisual.container.x + dirSign * 14, iy - 32, targetVictimX, iy - 16, 0xfef08a, 0.96)
+            );
+            beam.setOrigin(0, 0);
+            beam.setLineWidth(16, 6);
+            this.fatalityStageLayer.add(beam);
+            this.tweens.add({
+              targets: beam,
+              alpha: 0,
+              duration: Math.round(beatDurMs * 1.1),
+              ease: 'Quad.easeOut',
+              onComplete: () => beam.destroy(),
+            });
+            this.spawnRadialBurst(targetVictimX, iy - 12, 22, [0xffffff, 0xfef08a, 0xd97706, 0x38bdf8], 128, speed, this.fatalityStageLayer);
+          } else {
+            this.tweens.add({
+              targets: attackerVisual.pawnBody,
+              y: -18,
+              scaleX: 1.14,
+              scaleY: 1.14,
+              angle: 0,
+              duration: Math.round(beatDurMs * 0.75),
+              ease: 'Back.easeOut',
+            });
+          }
+        }
+      };
+
+      if (startAt === 0) {
+        runBeat();
+      } else {
+        this.fatalityTimers.push(this.time.delayedCall(startAt, runBeat));
+      }
+    });
+  }
+
+  private spawnShockwaveRing(x: number, y: number, color: number, maxRadius: number, speed: number): void {
+    const ring = this.trackFatalityNode(this.add.circle(x, y, 14, color, 0));
+    ring.setStrokeStyle(5, color, 0.95);
+    this.fatalityStageLayer.add(ring);
+    this.tweens.add({
+      targets: ring,
+      radius: maxRadius,
+      alpha: 0,
+      duration: Math.round(460 / speed),
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
   }
 
   private spawnGuardianElementalVFX(
@@ -2295,31 +3286,32 @@ export class BoardScene extends Phaser.Scene {
     speed: number,
     reduced: boolean
   ): void {
-    const flash = this.trackFatalityNode(this.add.circle(x, y, 16, 0xffffff, 0.92));
-    this.effectsLayer.add(flash);
+    const targetLayer = this.fatalityStageLayer;
+    const flash = this.trackFatalityNode(this.add.circle(x, y - 10, 14, 0xffffff, 0.56));
+    targetLayer.add(flash);
     this.tweens.add({
       targets: flash,
-      radius: reduced ? 42 : 68,
+      radius: reduced ? 36 : 52,
       alpha: 0,
-      duration: Math.round(240 / speed),
+      duration: Math.round(200 / speed),
       ease: 'Quad.easeOut',
       onComplete: () => flash.destroy(),
     });
 
     if (reduced) {
-      this.spawnRadialBurst(x, y, 14, [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff], 95, speed);
+      this.spawnRadialBurst(x, y, 14, [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff], 95, speed, targetLayer);
       return;
     }
 
     const id = guardian.id;
     if (id === 'chrono-scarab') {
-      const beam = this.trackFatalityNode(this.add.rectangle(x - 36, y - 16, 138, 14, 0x7dd3fc, 0.95));
-      beam.setAngle(22);
+      const beam = this.trackFatalityNode(this.add.rectangle(x - 36, y - 20, 150, 14, 0x7dd3fc, 0.95));
+      beam.setAngle(18);
       beam.setStrokeStyle(2, 0xfde68a, 1);
-      this.effectsLayer.add(beam);
+      targetLayer.add(beam);
       this.tweens.add({
         targets: beam,
-        scaleX: 1.4,
+        scaleX: 1.45,
         scaleY: 0.15,
         alpha: 0,
         duration: Math.round(480 / speed),
@@ -2327,99 +3319,98 @@ export class BoardScene extends Phaser.Scene {
       });
 
       for (let i = 0; i < 16; i++) {
-        const gear = this.trackFatalityNode(this.add.circle(x, y, Phaser.Math.Between(5, 8), 0xeab308, 1));
+        const gear = this.trackFatalityNode(this.add.circle(x, y - 10, Phaser.Math.Between(5, 8), 0xeab308, 1));
         gear.setStrokeStyle(2, 0x38bdf8, 0.95);
-        this.effectsLayer.add(gear);
+        targetLayer.add(gear);
         const rad = Phaser.Math.DegToRad(i * 22.5 + Phaser.Math.Between(-5, 5));
-        const dist = Phaser.Math.Between(60, 145);
+        const dist = Phaser.Math.Between(65, 150);
         this.tweens.add({
           targets: gear,
           x: x + Math.cos(rad) * dist,
           y: y + Math.sin(rad) * dist,
           scale: 0.2,
           alpha: 0,
-          duration: Math.round(580 / speed),
+          duration: Math.round(620 / speed),
           ease: 'Quad.easeOut',
         });
       }
-      this.spawnRadialBurst(x, y, 26, [0x38bdf8, 0xe0f2fe, 0xfacc15, 0xffffff], 145, speed);
+      this.spawnRadialBurst(x, y, 26, [0x38bdf8, 0xe0f2fe, 0xfacc15, 0xffffff], 150, speed, targetLayer);
     } else if (id === 'void-leviathan') {
       [0x0f766e, 0x2dd4bf, 0x67e8f9].forEach((cHex, idx) => {
-        const swirl = this.trackFatalityNode(this.add.circle(x, y, 16 + idx * 6, cHex, 0.18));
+        const swirl = this.trackFatalityNode(this.add.circle(x, y, 18 + idx * 6, cHex, 0.18));
         swirl.setStrokeStyle(5 - idx, cHex, 0.95);
-        this.effectsLayer.add(swirl);
+        targetLayer.add(swirl);
         this.tweens.add({
           targets: swirl,
           scale: 5.5 + idx * 0.9,
           alpha: 0,
-          duration: Math.round((520 + idx * 120) / speed),
+          duration: Math.round((540 + idx * 120) / speed),
           ease: 'Cubic.easeOut',
         });
       });
-      this.spawnRadialBurst(x, y, 30, [0x2dd4bf, 0xa5f3fc, 0x0e7490, 0x0f172a], 150, speed);
+      this.spawnRadialBurst(x, y, 30, [0x2dd4bf, 0xa5f3fc, 0x0e7490, 0x0f172a], 155, speed, targetLayer);
     } else if (id === 'solar-phoenix') {
       [0xf97316, 0xfacc15].forEach((cHex, idx) => {
-        const ring = this.trackFatalityNode(this.add.circle(x, y, 16, cHex, 0.24));
+        const ring = this.trackFatalityNode(this.add.circle(x, y, 18, cHex, 0.24));
         ring.setStrokeStyle(5.5 - idx * 1.5, cHex, 1);
-        this.effectsLayer.add(ring);
+        targetLayer.add(ring);
         this.tweens.add({
           targets: ring,
-          scale: 5.4 + idx * 1.3,
+          scale: 5.5 + idx * 1.3,
           alpha: 0,
-          duration: Math.round((480 + idx * 130) / speed),
+          duration: Math.round((500 + idx * 130) / speed),
           ease: 'Cubic.easeOut',
         });
       });
-      // Rising solar embers
       for (let i = 0; i < 20; i++) {
         const ember = this.trackFatalityNode(
-          this.add.circle(x + Phaser.Math.Between(-36, 36), y + 12, Phaser.Math.Between(3, 6), i % 2 === 0 ? 0xf97316 : 0xfde047)
+          this.add.circle(x + Phaser.Math.Between(-40, 40), y + 8, Phaser.Math.Between(3, 6.5), i % 2 === 0 ? 0xf97316 : 0xfde047)
         );
-        this.effectsLayer.add(ember);
+        targetLayer.add(ember);
         this.tweens.add({
           targets: ember,
-          y: y - Phaser.Math.Between(90, 170),
+          y: y - Phaser.Math.Between(95, 175),
           x: ember.x + Phaser.Math.Between(-30, 30),
           alpha: 0,
           scale: 0.2,
-          duration: Math.round(Phaser.Math.Between(520, 820) / speed),
+          duration: Math.round(Phaser.Math.Between(540, 860) / speed),
           ease: 'Quad.easeOut',
         });
       }
-      this.spawnRadialBurst(x, y, 30, [0xff3b00, 0xf97316, 0xfacc15, 0xffffff], 155, speed);
+      this.spawnRadialBurst(x, y, 30, [0xff3b00, 0xf97316, 0xfacc15, 0xffffff], 160, speed, targetLayer);
     } else if (id === 'shadow-oni') {
       [-32, 0, 32].forEach((deg) => {
-        const bolt = this.trackFatalityNode(this.add.rectangle(x, y - 36, 7, 130, 0xd8b4fe, 0.96));
+        const bolt = this.trackFatalityNode(this.add.rectangle(x, y - 42, 8, 148, 0xd8b4fe, 0.96));
         bolt.setAngle(deg);
         bolt.setStrokeStyle(2, 0x7e22ce, 1);
-        this.effectsLayer.add(bolt);
+        targetLayer.add(bolt);
         this.tweens.add({
           targets: bolt,
           scaleX: 0.1,
           alpha: 0,
-          duration: Math.round(420 / speed),
+          duration: Math.round(460 / speed),
           ease: 'Quad.easeOut',
         });
       });
-      const crack = this.trackFatalityNode(this.add.circle(x, y + 6, 18, 0x9333ea, 0.28));
+      const crack = this.trackFatalityNode(this.add.circle(x, y + 4, 20, 0x9333ea, 0.28));
       crack.setStrokeStyle(5, 0xe9d5ff, 1);
-      this.effectsLayer.add(crack);
+      targetLayer.add(crack);
       this.tweens.add({
         targets: crack,
-        scale: 5.2,
+        scale: 5.4,
         alpha: 0,
-        duration: Math.round(520 / speed),
+        duration: Math.round(540 / speed),
         ease: 'Quad.easeOut',
       });
-      this.spawnRadialBurst(x, y, 28, [0xa855f7, 0xe9d5ff, 0x22c55e, 0x64748b], 150, speed);
+      this.spawnRadialBurst(x, y, 28, [0xa855f7, 0xe9d5ff, 0x22c55e, 0x64748b], 155, speed, targetLayer);
     } else if (id === 'astral-golem') {
-      const gravPulse = this.trackFatalityNode(this.add.circle(x, y, 76, 0xa855f7, 0.22));
+      const gravPulse = this.trackFatalityNode(this.add.circle(x, y - 6, 82, 0xa855f7, 0.24));
       gravPulse.setStrokeStyle(4, 0xe9d5ff, 0.95);
-      this.effectsLayer.add(gravPulse);
+      targetLayer.add(gravPulse);
       this.tweens.add({
         targets: gravPulse,
         scale: 0.18,
-        duration: Math.round(220 / speed),
+        duration: Math.round(240 / speed),
         ease: 'Quad.easeIn',
         onComplete: () => {
           if (!gravPulse.scene) return;
@@ -2435,9 +3426,9 @@ export class BoardScene extends Phaser.Scene {
               )
             );
             shard.setAngle(i * 20);
-            this.effectsLayer.add(shard);
+            targetLayer.add(shard);
             const rad = Phaser.Math.DegToRad(i * 20 + Phaser.Math.Between(-8, 8));
-            const dist = Phaser.Math.Between(62, 150);
+            const dist = Phaser.Math.Between(64, 155);
             this.tweens.add({
               targets: shard,
               x: x + Math.cos(rad) * dist,
@@ -2445,7 +3436,7 @@ export class BoardScene extends Phaser.Scene {
               angle: shard.angle + 240,
               scale: 0.15,
               alpha: 0,
-              duration: Math.round(580 / speed),
+              duration: Math.round(600 / speed),
               ease: 'Quad.easeOut',
             });
           }
@@ -2454,23 +3445,23 @@ export class BoardScene extends Phaser.Scene {
     } else {
       // venomous-wyrm
       [0x84cc16, 0x4ade80].forEach((cHex, idx) => {
-        const acidRing = this.trackFatalityNode(this.add.circle(x, y, 14, cHex, 0.28));
+        const acidRing = this.trackFatalityNode(this.add.circle(x, y, 16, cHex, 0.28));
         acidRing.setStrokeStyle(4.5 - idx, 0xd9f99d, 1);
-        this.effectsLayer.add(acidRing);
+        targetLayer.add(acidRing);
         this.tweens.add({
           targets: acidRing,
-          scale: 5.1 + idx * 1.1,
+          scale: 5.2 + idx * 1.1,
           alpha: 0,
-          duration: Math.round((480 + idx * 110) / speed),
+          duration: Math.round((500 + idx * 110) / speed),
           ease: 'Quad.easeOut',
         });
       });
-      this.spawnRadialBurst(x, y, 28, [0x84cc16, 0xbef264, 0x22c55e, 0xd9f99d], 145, speed);
+      this.spawnRadialBurst(x, y, 28, [0x84cc16, 0xbef264, 0x22c55e, 0xd9f99d], 150, speed, targetLayer);
     }
   }
 
   /**
-   * Executes climax blast & respawn back to base (guaranteed on natural climax OR skip/cancel)
+   * Executes climax blast & launch/dissolve/shatter respawn back to base (guaranteed on climax OR skip)
    */
   private executeClimaxRespawn(capturedPieceId: string, sequence: ActiveFatalitySequence): void {
     if (this.climaxVisualPlayed) return;
@@ -2484,22 +3475,41 @@ export class BoardScene extends Phaser.Scene {
     const ix = this.activeFatalityImpactCoord?.x ?? victimVisual.container.x;
     const iy = this.activeFatalityImpactCoord?.y ?? victimVisual.container.y;
 
-    this.spawnRadialBurst(ix, iy, 22, [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff], 140, speed);
-    this.piecesLayer.bringToTop(victimVisual.container);
+    this.spawnRadialBurst(
+      ix,
+      iy,
+      24,
+      [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff],
+      150,
+      speed,
+      this.fatalityStageLayer
+    );
     this.tweens.killTweensOf(victimVisual.container);
     this.tweens.killTweensOf(victimVisual.pawnBody);
+    this.reparentToLayer(victimVisual.container, this.fatalityStageLayer);
+    victimVisual.pawnSprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+    this.fatalityTimers.push(
+      this.time.delayedCall(90, () => {
+        if (victimVisual.pawnSprite.scene) {
+          victimVisual.pawnSprite.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
+        }
+      })
+    );
 
-    const blastHeight = guardian.styleId === 'GOLEM' ? -68 : -52;
+    const blastHeight = guardian.styleId === 'GOLEM' ? -84 : -68;
     this.tweens.add({
       targets: victimVisual.pawnBody,
+      x: 42,
       y: blastHeight,
-      angle: 720,
-      scaleX: 0.4,
-      scaleY: 0.4,
-      alpha: 0.25,
-      duration: Math.round(280 / speed),
+      angle: 540,
+      scaleX: 0.25,
+      scaleY: 0.25,
+      alpha: 0.1,
+      duration: Math.round(320 / speed),
       ease: 'Quad.easeOut',
       onComplete: () => {
+        if (!victimVisual.container.scene) return;
+        victimVisual.pawnSprite.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
         const piece = this.engine
           .getState()
           .players.flatMap((p) => p.pieces)
@@ -2511,7 +3521,9 @@ export class BoardScene extends Phaser.Scene {
         victimVisual.restX = basePos.x;
         victimVisual.restY = basePos.y;
         victimVisual.restScale = basePos.scale;
-        this.setPieceAnimationState(victimVisual, 'offArena', this.getBoxSizeForState(PieceState.BASE), true);
+        this.reparentToLayer(victimVisual.container, this.piecesLayer);
+        const vGid = normalizeGuardianId(victimVisual.styleId);
+        this.setPieceAnimationState(victimVisual, 'offArena', this.getTargetHeightForState(vGid, PieceState.BASE), true);
 
         this.tweens.add({
           targets: victimVisual.container,
@@ -2519,18 +3531,19 @@ export class BoardScene extends Phaser.Scene {
           y: basePos.y,
           scaleX: basePos.scale,
           scaleY: basePos.scale,
-          duration: Math.round(340 / speed),
+          duration: Math.round(320 / speed),
           ease: 'Cubic.easeInOut',
         });
 
         this.tweens.add({
           targets: victimVisual.pawnBody,
+          x: 0,
           y: 0,
           angle: 0,
           scaleX: 1,
           scaleY: 1,
           alpha: 1,
-          duration: Math.round(340 / speed),
+          duration: Math.round(320 / speed),
           ease: 'Back.easeOut',
         });
       },
@@ -2538,7 +3551,7 @@ export class BoardScene extends Phaser.Scene {
   }
 
   /**
-   * Restores camera zoom/pan, vignette, attacker/ally/victim animations, and piece positions on complete or skip/cancel
+   * Restores camera zoom/pan, vignette, reparented stage actors, animations, and positions on complete or Skip/Cancel.
    */
   private restoreCameraAndArena(): void {
     this.clearFatalityVisuals();
@@ -2549,25 +3562,34 @@ export class BoardScene extends Phaser.Scene {
       cam.zoomTo(this.baseCameraZoom, 220, 'Cubic.easeOut', true);
     }
 
+    const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
+
     if (this.activeFatalityAttackerId) {
       const attackerVisual = this.pieceVisuals.get(this.activeFatalityAttackerId);
       if (attackerVisual) {
         this.stopLivingIdleAnimation(attackerVisual);
+        this.tweens.killTweensOf(attackerVisual.container);
         this.tweens.killTweensOf(attackerVisual.pawnBody);
+        this.reparentToLayer(attackerVisual.container, this.piecesLayer);
+        attackerVisual.pawnSprite.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
         attackerVisual.pawnBody.setPosition(0, 0);
         attackerVisual.pawnBody.setScale(1, 1);
         attackerVisual.pawnBody.angle = 0;
         attackerVisual.pawnBody.alpha = 1;
-        attackerVisual.pawnSprite.setFlipX(false);
         if (this.activeFatalityOriginalStyle) {
           attackerVisual.styleId = this.activeFatalityOriginalStyle;
         }
-        this.setPieceAnimationState(attackerVisual, 'idle', this.getBoxSizeForState(PieceState.BOARD), true);
+        const aGid = normalizeGuardianId(attackerVisual.styleId);
+        this.setPieceAnimationState(
+          attackerVisual,
+          'idle',
+          this.getTargetHeightForState(aGid, PieceState.BOARD),
+          true
+        );
       }
     }
 
     if (this.activeFatalityJubileeIds.length > 0) {
-      const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
       this.activeFatalityJubileeIds.forEach((allyId) => {
         const allyVisual = this.pieceVisuals.get(allyId);
         if (!allyVisual) return;
@@ -2577,8 +3599,9 @@ export class BoardScene extends Phaser.Scene {
         allyVisual.pawnBody.setScale(1, 1);
         allyVisual.pawnBody.angle = 0;
         const piece = allPieces.find((p) => p.id === allyId);
-        const boxSize = this.getBoxSizeForState(piece?.state ?? PieceState.BOARD);
-        this.setPieceAnimationState(allyVisual, this.getRestingAnimationState(allyId), boxSize, true);
+        const allyGid = normalizeGuardianId(allyVisual.styleId);
+        const targetH = this.getTargetHeightForState(allyGid, piece?.state ?? PieceState.BOARD);
+        this.setPieceAnimationState(allyVisual, this.getRestingAnimationState(allyId), targetH, true);
       });
     }
 
@@ -2586,12 +3609,21 @@ export class BoardScene extends Phaser.Scene {
       const victimVisual = this.pieceVisuals.get(this.activeFatalityVictimId);
       if (victimVisual) {
         this.stopLivingIdleAnimation(victimVisual);
+        this.tweens.killTweensOf(victimVisual.container);
+        this.tweens.killTweensOf(victimVisual.pawnBody);
+        this.reparentToLayer(victimVisual.container, this.piecesLayer);
         victimVisual.pawnSprite.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
         victimVisual.pawnBody.setPosition(0, 0);
         victimVisual.pawnBody.setScale(1, 1);
         victimVisual.pawnBody.angle = 0;
         victimVisual.pawnBody.alpha = 1;
-        this.setPieceAnimationState(victimVisual, 'offArena', this.getBoxSizeForState(PieceState.BASE), true);
+        const vGid = normalizeGuardianId(victimVisual.styleId);
+        this.setPieceAnimationState(
+          victimVisual,
+          'offArena',
+          this.getTargetHeightForState(vGid, PieceState.BASE),
+          true
+        );
       }
     }
 
@@ -2609,8 +3641,10 @@ export class BoardScene extends Phaser.Scene {
     count: number,
     colors: number[],
     maxDist: number,
-    speed: number
+    speed: number,
+    layer?: Phaser.GameObjects.Container
   ): void {
+    const targetLayer = layer ?? this.effectsLayer;
     for (let i = 0; i < count; i++) {
       const spark = this.add.circle(
         x,
@@ -2618,7 +3652,7 @@ export class BoardScene extends Phaser.Scene {
         Phaser.Math.Between(3, 6.5),
         Phaser.Utils.Array.GetRandom(colors)
       );
-      this.effectsLayer.add(spark);
+      targetLayer.add(spark);
       const rad = Phaser.Math.DegToRad(Phaser.Math.Between(0, 360));
       const dist = Phaser.Math.Between(36, maxDist);
 
@@ -2633,6 +3667,26 @@ export class BoardScene extends Phaser.Scene {
         onComplete: () => spark.destroy(),
       });
     }
+  }
+
+  private pulseThroneCelebration(winnerColor: PlayerColor): void {
+    const pal = PAWN_PALETTES[winnerColor];
+    const center = this.boardSize / 2;
+    [0, 180, 380].forEach((delay, idx) => {
+      this.time.delayedCall(delay, () => {
+        const ring = this.add.circle(center, center, 22 + idx * 6, 0xfde047, 0.16);
+        ring.setStrokeStyle(4 - idx * 0.6, idx % 2 === 0 ? 0xfef08a : pal.glowHex, 1);
+        this.effectsLayer.add(ring);
+        this.tweens.add({
+          targets: ring,
+          scale: 4.4 + idx * 0.8,
+          alpha: 0,
+          duration: 780,
+          ease: 'Cubic.easeOut',
+          onComplete: () => ring.destroy(),
+        });
+      });
+    });
   }
 
   /**
@@ -2727,29 +3781,156 @@ export class BoardScene extends Phaser.Scene {
     }
   }
 
-  private fatalityDecals: Phaser.GameObjects.GameObject[] = [];
+  /**
+   * Decrements deterministic TTL on active Fatality ground decals (2 full rounds = playerCount * 2 turns)
+   */
+  private tickFatalityDecals(): void {
+    if (this.fatalityDecals.length === 0) return;
+    const remaining: ActiveFatalityDecal[] = [];
+    this.fatalityDecals.forEach((entry) => {
+      entry.turnsRemaining -= 1;
+      if (entry.turnsRemaining <= 0) {
+        this.tweens.killTweensOf(entry.node);
+        this.tweens.add({
+          targets: entry.node,
+          alpha: 0,
+          scale: 0.85,
+          duration: 420,
+          ease: 'Quad.easeOut',
+          onComplete: () => {
+            if (entry.node.scene) entry.node.destroy();
+          },
+        });
+      } else {
+        remaining.push(entry);
+      }
+    });
+    this.fatalityDecals = remaining;
+  }
 
-  private spawnFatalityDecal(x: number, y: number, colorHex: string = '#eab308'): void {
-    if (!this.effectsLayer) return;
-    const decal = this.add.circle(x, y, 22, Phaser.Display.Color.HexStringToColor(colorHex).color, 0.45);
-    decal.setStrokeStyle(2.5, 0xfde68a, 0.85);
-    this.effectsLayer.add(decal);
-    this.effectsLayer.sendToBack(decal);
-    this.fatalityDecals.push(decal);
+  /**
+   * Draws signature elemental ground fracture / puddle / temporal rings beneath pieces on decalsLayer.
+   * Persists for 2 full rounds (playerCount * 2 turns), capped at 6 FIFO decals.
+   */
+  private spawnSignatureFatalityDecal(x: number, y: number, gid: GuardianId): void {
+    if (!this.decalsLayer) return;
+
+    const container = this.add.container(x, y);
+    const g = this.add.graphics();
+
+    if (gid === 'shadow-oni') {
+      // Jagged purple lightning fissures & dark Kanabo crater
+      g.fillStyle(0x1e102e, 0.85);
+      g.fillCircle(0, 0, 26);
+      g.lineStyle(2.5, 0xa855f7, 0.92);
+      const cracks = [
+        [0, 0, -28, -20, -40, -10],
+        [0, 0, 26, -22, 42, -8],
+        [0, 0, -20, 26, -34, 34],
+        [0, 0, 22, 24, 38, 30],
+        [0, 0, 4, -30, -8, -42],
+        [0, 0, -4, 30, 12, 42],
+      ];
+      cracks.forEach(([x0, y0, x1, y1, x2, y2]) => {
+        g.beginPath();
+        g.moveTo(x0, y0);
+        g.lineTo(x1, y1);
+        g.lineTo(x2, y2);
+        g.strokePath();
+      });
+      g.lineStyle(1.4, 0xf3e8ff, 0.9);
+      g.strokeCircle(0, 0, 14);
+    } else if (gid === 'venomous-wyrm') {
+      // Bubbling corrosive emerald-lime acid puddle
+      g.fillStyle(0x1a2e05, 0.8);
+      g.fillEllipse(0, 2, 58, 42);
+      g.fillStyle(0x65a30d, 0.72);
+      g.fillEllipse(0, 0, 50, 34);
+      g.fillStyle(0xa3e635, 0.55);
+      g.fillEllipse(-8, -4, 24, 15);
+      g.fillCircle(14, 6, 8);
+      g.lineStyle(1.8, 0xd9f99d, 0.88);
+      g.strokeCircle(-10, -3, 4.5);
+      g.strokeCircle(12, 5, 3.8);
+      g.strokeCircle(2, -9, 3);
+    } else if (gid === 'solar-phoenix') {
+      // Charred magma ember crater
+      g.fillStyle(0x1f0a06, 0.88);
+      g.fillCircle(0, 0, 32);
+      g.fillStyle(0xdc2626, 0.58);
+      g.fillCircle(0, 0, 22);
+      g.fillStyle(0xf97316, 0.72);
+      g.fillCircle(0, 0, 13);
+      g.lineStyle(2.2, 0xfde047, 0.92);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3 + 0.2;
+        g.lineBetween(Math.cos(a) * 10, Math.sin(a) * 10, Math.cos(a) * 34, Math.sin(a) * 34);
+      }
+    } else if (gid === 'void-leviathan') {
+      // Swirling dark abyssal whirlpool rings
+      g.fillStyle(0x041d29, 0.86);
+      g.fillCircle(0, 0, 32);
+      [26, 18, 10].forEach((r, idx) => {
+        g.lineStyle(2.6 - idx * 0.4, idx === 0 ? 0x0f766e : idx === 1 ? 0x2dd4bf : 0xa5f3fc, 0.88);
+        g.strokeCircle(0, 0, r);
+      });
+    } else if (gid === 'astral-golem') {
+      // Shattered amethyst crystal rupture & shard ring
+      g.fillStyle(0x1a0f2e, 0.86);
+      g.fillCircle(0, 0, 28);
+      g.lineStyle(2, 0xc084fc, 0.9);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        g.fillStyle(i % 2 === 0 ? 0xa855f7 : 0xe9d5ff, 0.76);
+        g.fillTriangle(
+          Math.cos(a - 0.18) * 12,
+          Math.sin(a - 0.18) * 12,
+          Math.cos(a + 0.18) * 12,
+          Math.sin(a + 0.18) * 12,
+          Math.cos(a) * 32,
+          Math.sin(a) * 32
+        );
+      }
+      g.strokeCircle(0, 0, 14);
+    } else {
+      // chrono-scarab: golden clockwork temporal rings & tick marks
+      g.fillStyle(0x091a2e, 0.82);
+      g.fillCircle(0, 0, 30);
+      g.lineStyle(2.2, 0xeab308, 0.92);
+      g.strokeCircle(0, 0, 28);
+      g.lineStyle(1.6, 0x38bdf8, 0.9);
+      g.strokeCircle(0, 0, 19);
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        g.lineBetween(Math.cos(a) * 20, Math.sin(a) * 20, Math.cos(a) * 28, Math.sin(a) * 28);
+      }
+      g.lineBetween(0, 0, 14, -8);
+      g.lineBetween(0, 0, -6, 12);
+    }
+
+    container.add(g);
+    this.decalsLayer.add(container);
+
+    const playerCount = Math.max(2, this.engine.getState().players.length || 4);
+    this.fatalityDecals.push({
+      node: container,
+      turnsRemaining: playerCount * 2,
+    });
 
     if (this.fatalityDecals.length > 6) {
       const old = this.fatalityDecals.shift();
-      if (old && (old as any).scene) (old as any).destroy();
+      if (old && old.node.scene) {
+        this.tweens.killTweensOf(old.node);
+        old.node.destroy();
+      }
     }
 
     this.tweens.add({
-      targets: decal,
-      scaleX: 1.25,
-      scaleY: 1.25,
-      alpha: 0.25,
+      targets: container,
+      alpha: 0.72,
       yoyo: true,
       repeat: -1,
-      duration: 900,
+      duration: 1100,
       ease: 'Sine.easeInOut',
     });
   }

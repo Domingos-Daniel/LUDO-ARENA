@@ -17,7 +17,9 @@ import {
   FatalityMode,
 } from '../fatality/FatalityDirector';
 import { applyOverdriveGain, OverdriveAction } from '../fatality/OverdriveMeter';
+import { getStepHopDurationMs } from '../board/guardians.config';
 import { StorageService } from '../../services/StorageService';
+import { t } from '../../services/I18nService';
 
 export class GameEngine {
   private events: GameEventBus;
@@ -34,6 +36,11 @@ export class GameEngine {
   private timerInterval: any = null;
   private botTimeout: any = null;
   private captureTimeout: any = null;
+  private endTurnTimeout: any = null;
+  private debugForceKillTimeout: any = null;
+  private turnToken = 0;
+  private waitingForWinnerChoice = false;
+  private concludeTimeout: any = null;
   private pendingPostFatalityAction: (() => void) | null = null;
   private fatalityModeOverride: FatalityMode | null = null;
   private speedMultiplier: number = 1;
@@ -71,7 +78,7 @@ export class GameEngine {
         return chosen;
       };
       players = [
-        createPlayer('p1', 'Jogador 1', PlayerColor.RED, 'HUMAN', config.piecesPerPlayer, humanStyle),
+        createPlayer('p1', t('defaultPlayerName'), PlayerColor.RED, 'HUMAN', config.piecesPerPlayer, humanStyle),
         createPlayer('p2', 'Bot Luna', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM')),
         createPlayer('p3', 'Bot Thor', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB')),
         createPlayer('p4', 'Bot Maya', PlayerColor.BLUE, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('LEVIATHAN')),
@@ -161,6 +168,7 @@ export class GameEngine {
     this.state.activePlayerIndex = 0;
     this.state.winnerPlayerId = null;
     this.state.finishRankings = [];
+    this.waitingForWinnerChoice = false;
 
     this.events.emit(GameEventType.GAME_STARTED, {
       players: this.state.players,
@@ -174,9 +182,24 @@ export class GameEngine {
    * Start a new turn for the current active player
    */
   private startTurn(): void {
-    if (this.state.phase === TurnPhase.GAME_OVER) return;
+    if (this.state.phase === TurnPhase.GAME_OVER || this.waitingForWinnerChoice) return;
+
+    // Guarantee we never hand a turn to a player who already finished all pieces
+    if (this.getActivePlayer()?.isWinner) {
+      let nextIndex = (this.state.activePlayerIndex + 1) % this.state.players.length;
+      let attempts = 0;
+      while (this.state.players[nextIndex].isWinner && attempts < this.state.players.length) {
+        nextIndex = (nextIndex + 1) % this.state.players.length;
+        attempts++;
+      }
+      if (this.state.players[nextIndex].isWinner) {
+        return;
+      }
+      this.state.activePlayerIndex = nextIndex;
+    }
 
     this.clearTurnTimer();
+    const myToken = ++this.turnToken;
     const activePlayer = this.getActivePlayer();
     this.state.phase = TurnPhase.WAITING_FOR_ROLL;
     this.state.lastDiceValue = null;
@@ -199,6 +222,7 @@ export class GameEngine {
     // If active player is a bot, schedule automated roll with natural pacing
     if (activePlayer.type !== 'HUMAN') {
       this.botTimeout = setTimeout(() => {
+        if (myToken !== this.turnToken || this.state.phase !== TurnPhase.WAITING_FOR_ROLL) return;
         this.rollDice();
       }, Math.round(1300 / this.speedMultiplier));
     }
@@ -216,7 +240,12 @@ export class GameEngine {
    * Roll the die for active player
    */
   public rollDice(): number | null {
-    if (this.isInputBlocked() || this.state.phase !== TurnPhase.WAITING_FOR_ROLL) {
+    if (
+      this.isInputBlocked() ||
+      this.waitingForWinnerChoice ||
+      this.getActivePlayer()?.isWinner ||
+      this.state.phase !== TurnPhase.WAITING_FOR_ROLL
+    ) {
       return null;
     }
 
@@ -232,7 +261,7 @@ export class GameEngine {
           value = 6;
           activePlayer.consecutiveBaseMisses = 0;
           this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
-            reason: 'Pátio Vivo · Fúria ativada! Saída garantida!',
+            reason: t('reasonLivingYardFury'),
           });
         }
       } else {
@@ -259,20 +288,22 @@ export class GameEngine {
       consecutiveSixes: this.state.consecutiveSixes,
     });
 
+    const myToken = this.turnToken;
     const rollSettleMs = Math.round(580 / this.speedMultiplier);
 
     // 3 consecutive sixes penalty rule: resolve cleanly right after dice lands
     if (this.config.extraTurnOnSix && this.state.consecutiveSixes >= this.config.maxConsecutiveSixes) {
       this.state.consecutiveSixes = 0;
       this.botTimeout = setTimeout(() => {
-        if (this.state.phase === TurnPhase.GAME_OVER) return;
+        if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
         this.events.emit(GameEventType.NO_VALID_MOVES, {
           player: activePlayer,
           diceValue: value,
-          reason: 'Três 6 seguidos! Turno perdido.',
+          reason: t('reasonThreeSixesLost'),
         });
         this.botTimeout = setTimeout(() => {
-          this.endTurn(false, 'Penalidade: três 6 seguidos!');
+          if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+          this.endTurn(false, t('reasonThreeSixesPenalty'));
         }, Math.round(950 / this.speedMultiplier));
       }, rollSettleMs);
       return value;
@@ -283,7 +314,7 @@ export class GameEngine {
     this.state.validPieceIds = validPieces.map((p) => p.id);
 
     this.botTimeout = setTimeout(() => {
-      if (this.state.phase === TurnPhase.GAME_OVER) return;
+      if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
 
       this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
         player: activePlayer,
@@ -299,6 +330,7 @@ export class GameEngine {
         });
 
         this.botTimeout = setTimeout(() => {
+          if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false);
         }, Math.round(850 / this.speedMultiplier));
         return;
@@ -306,19 +338,24 @@ export class GameEngine {
 
       this.state.phase = TurnPhase.SELECTING_PIECE;
 
-      // Quality of Life: If HUMAN player has ONLY 1 valid move, move automatically after a crisp readable beat
+      // Auto-move immediately whenever a human player has only 1 valid movable piece
       if (activePlayer.type === 'HUMAN' && validPieces.length === 1) {
         const solePiece = validPieces[0];
         this.botTimeout = setTimeout(() => {
-          if (this.state.phase === TurnPhase.SELECTING_PIECE && this.getActivePlayer().id === activePlayer.id) {
+          if (
+            myToken === this.turnToken &&
+            this.state.phase === TurnPhase.SELECTING_PIECE &&
+            this.getActivePlayer().id === activePlayer.id
+          ) {
             this.movePiece(solePiece.id);
           }
-        }, Math.round(360 / this.speedMultiplier));
+        }, Math.round(280 / this.speedMultiplier));
       }
 
       // If bot, choose and execute move after dice result has settled
       if (activePlayer.type !== 'HUMAN') {
         this.botTimeout = setTimeout(() => {
+          if (myToken !== this.turnToken || this.state.phase !== TurnPhase.SELECTING_PIECE) return;
           const chosen = this.botBrain.selectBestMove(activePlayer, validPieces, value, this.state.players);
           if (chosen) {
             this.movePiece(chosen.id);
@@ -387,18 +424,19 @@ export class GameEngine {
     let hasCaptureImpact = false;
     const isBaseExit = previousState === 'BASE';
     const hopLandMs = isBaseExit
-      ? Math.round(310 / this.speedMultiplier)
-      : Math.round((steps.length * 135) / this.speedMultiplier);
+      ? getStepHopDurationMs(true, this.speedMultiplier)
+      : Math.max(1, steps.length) * getStepHopDurationMs(false, this.speedMultiplier);
 
+    const myToken = this.turnToken;
     const finalizeMoveTurn = () => {
-      if (this.state.phase === TurnPhase.GAME_OVER) return;
+      if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
       if (bonusTurn) {
         this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
           player: activePlayer,
-          reason: diceValue === 6 ? 'Rolou 6' : 'Captura / Peça finalizada',
+          reason: diceValue === 6 ? t('reasonRolledSix') : t('reasonCaptureOrFinish'),
         });
         this.botTimeout = setTimeout(() => {
-          if (this.state.phase !== TurnPhase.GAME_OVER) {
+          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
             this.startTurn();
           }
         }, Math.round(380 / this.speedMultiplier));
@@ -455,18 +493,15 @@ export class GameEngine {
       // Bonus turn for finishing a piece!
       bonusTurn = true;
 
-      // Check player win condition
+      // Check player win condition (all pieces inside the Center Throne!)
       if (this.winManager.checkPlayerWin(activePlayer)) {
-        this.winManager.registerWinner(activePlayer, this.state.finishRankings);
-        this.events.emit(GameEventType.PLAYER_FINISHED, {
-          player: activePlayer,
-          rank: activePlayer.rank,
-        });
-
-        if (this.winManager.isGameComplete(this.state.players, this.state.finishRankings)) {
-          this.concludeGame(activePlayer);
-          return true;
-        }
+        const animFinishDelay = hopLandMs + Math.round(180 / this.speedMultiplier);
+        this.clearTurnTimer();
+        this.botTimeout = setTimeout(() => {
+          if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+          this.handlePlayerCompletedMatch(activePlayer);
+        }, animFinishDelay);
+        return true;
       }
     }
 
@@ -477,6 +512,64 @@ export class GameEngine {
     }
 
     return true;
+  }
+
+  private handlePlayerCompletedMatch(winner: Player): void {
+    if (this.state.phase === TurnPhase.GAME_OVER) return;
+
+    this.clearTurnTimer();
+    const rank = this.winManager.registerWinner(winner, this.state.finishRankings);
+    const isComplete = this.winManager.isGameComplete(this.state.players, this.state.finishRankings);
+    const unfinishedCount = this.state.players.filter((p) => !p.isWinner).length;
+    const canContinue = !isComplete && unfinishedCount >= 2;
+
+    this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
+    this.events.emit(GameEventType.PLAYER_FINISHED, {
+      player: winner,
+      rank,
+      unfinishedCount,
+      canContinue,
+      totalTurns: this.state.currentTurn,
+    });
+
+    if (canContinue) {
+      // Pause turns until player chooses "Continuar sem <vencedor>" or "Ver Resultados"
+      this.waitingForWinnerChoice = true;
+      this.state.phase = TurnPhase.TURN_END;
+    } else {
+      const champion =
+        this.state.players.find((p) => p.id === this.state.finishRankings[0]) || winner;
+      this.waitingForWinnerChoice = false;
+      this.state.phase = TurnPhase.TURN_END;
+      this.concludeTimeout = setTimeout(() => {
+        this.concludeTimeout = null;
+        this.concludeGame(champion);
+      }, 1700);
+    }
+  }
+
+  /**
+   * Resume a 3-4 player match after someone won, keeping all finished winners out of turn rotation.
+   */
+  public continueAfterWinner(): boolean {
+    if (!this.waitingForWinnerChoice || this.state.phase === TurnPhase.GAME_OVER) {
+      return false;
+    }
+    this.waitingForWinnerChoice = false;
+    this.endTurn(false, t('reasonContinueNoWinner'));
+    return true;
+  }
+
+  /**
+   * End the match immediately and display final podium / results.
+   */
+  public finishMatchNow(): void {
+    if (this.state.phase === TurnPhase.GAME_OVER) return;
+    this.waitingForWinnerChoice = false;
+    const champion =
+      this.state.players.find((p) => p.id === this.state.finishRankings[0]) ||
+      this.getActivePlayer();
+    this.concludeGame(champion);
   }
 
   private snapshotTargetVictims(
@@ -656,6 +749,7 @@ export class GameEngine {
     if (this.state.phase === TurnPhase.GAME_OVER) return;
 
     this.clearTurnTimer();
+    const myToken = ++this.turnToken;
     this.state.phase = TurnPhase.TURN_END;
 
     this.events.emit(GameEventType.TURN_ENDED, {
@@ -675,9 +769,10 @@ export class GameEngine {
     this.state.activePlayerIndex = nextIndex;
     this.state.currentTurn++;
 
-    // Natural inter-turn breath so the player can absorb the board state and who is playing
-    setTimeout(() => {
-      if (this.state.phase !== TurnPhase.GAME_OVER) {
+    // Tracked inter-turn pause so fast actions or debug triggers never leave orphan turn timers
+    this.endTurnTimeout = setTimeout(() => {
+      this.endTurnTimeout = null;
+      if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
         this.startTurn();
       }
     }, Math.round(700 / this.speedMultiplier));
@@ -693,16 +788,23 @@ export class GameEngine {
     return steps.length > 0 ? steps[steps.length - 1] : null;
   }
 
-  private concludeGame(winner: Player): void {
+  private concludeGame(winner?: Player): void {
     this.clearTurnTimer();
     this.state.phase = TurnPhase.GAME_OVER;
-    this.state.winnerPlayerId = winner.id;
+    const resolvedWinner =
+      winner ||
+      this.state.players.find((p) => p.id === this.state.finishRankings[0]) ||
+      this.state.players[0];
+    if (!resolvedWinner) return;
+    this.state.winnerPlayerId = resolvedWinner.id;
+
+    const rankings = this.state.finishRankings
+      .map((id) => this.state.players.find((p) => p.id === id))
+      .filter((p): p is Player => Boolean(p));
 
     this.events.emit(GameEventType.GAME_FINISHED, {
-      winner,
-      rankings: this.state.finishRankings.map((id) =>
-        this.state.players.find((p) => p.id === id)!
-      ),
+      winner: resolvedWinner,
+      rankings: rankings.length > 0 ? rankings : [resolvedWinner],
       allPlayers: this.state.players,
       totalTurns: this.state.currentTurn,
     });
@@ -740,7 +842,7 @@ export class GameEngine {
       if (validPieces.length > 0) {
         this.movePiece(validPieces[0].id);
       } else {
-        this.endTurn(true, 'Tempo esgotado');
+        this.endTurn(true, t('reasonTimeout'));
       }
     }
   }
@@ -758,6 +860,109 @@ export class GameEngine {
       clearTimeout(this.captureTimeout);
       this.captureTimeout = null;
     }
+    if (this.endTurnTimeout) {
+      clearTimeout(this.endTurnTimeout);
+      this.endTurnTimeout = null;
+    }
+    if (this.debugForceKillTimeout) {
+      clearTimeout(this.debugForceKillTimeout);
+      this.debugForceKillTimeout = null;
+    }
+    if (this.concludeTimeout) {
+      clearTimeout(this.concludeTimeout);
+      this.concludeTimeout = null;
+    }
+  }
+
+  /**
+   * Debug helper: place 1, 2, 3, or 4 pieces onto a single visible track cell
+   * so stack layout, scaling, and the x2/x3/x4 badge can be inspected instantly.
+   */
+  public debugPlaceStackOnCell(count: 1 | 2 | 3 | 4): { cellIndex: number; count: number } {
+    this.clearTurnTimer();
+    this.turnToken++;
+    this.waitingForWinnerChoice = false;
+
+    const anchorPlayer =
+      this.state.players.find((p) => p.type === 'HUMAN' && !p.isWinner) ||
+      this.getActivePlayer();
+    const cellIndex = (COLOR_PATHS[anchorPlayer.color].startIndex + 3) % 52;
+
+    // Reset any prior demo pieces sitting on that square
+    this.state.players.forEach((pl) => {
+      pl.pieces.forEach((pc) => {
+        if (pc.state === PieceState.BOARD && pc.boardPosition === cellIndex) {
+          pc.state = PieceState.BASE;
+          pc.boardPosition = -1;
+          pc.homeProgress = -1;
+          pc.progress = 0;
+        }
+      });
+    });
+
+    // Mix distinct players/colors so overlapping spacing is crystal clear
+    const candidates: PieceModel[] = [];
+    for (let pieceIdx = 0; pieceIdx < 4; pieceIdx++) {
+      for (const pl of this.state.players) {
+        const pc = pl.pieces[pieceIdx];
+        if (pc && pc.state !== PieceState.FINISHED && !candidates.includes(pc)) {
+          candidates.push(pc);
+        }
+      }
+    }
+
+    const chosen = candidates.slice(0, Math.min(count, candidates.length));
+    chosen.forEach((pc) => {
+      pc.state = PieceState.BOARD;
+      pc.boardPosition = cellIndex;
+      pc.homeProgress = -1;
+      pc.progress = Math.max(3, pc.progress);
+      pc.shielded = false;
+    });
+
+    if (this.state.phase !== TurnPhase.GAME_OVER) {
+      this.state.phase = TurnPhase.WAITING_FOR_ROLL;
+    }
+
+    this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players, cellIndex, count: chosen.length });
+    return { cellIndex, count: chosen.length };
+  }
+
+  /**
+   * Debug helper: send all pieces of the first unfinished human (or active) player
+   * straight into the Center Throne and execute the real win/celebration flow.
+   */
+  public debugForceWin(): Player | null {
+    if (this.state.phase === TurnPhase.GAME_OVER) return null;
+
+    const target =
+      this.state.players.find((p) => p.type === 'HUMAN' && !p.isWinner) ||
+      this.state.players.find((p) => !p.isWinner);
+    if (!target) return null;
+
+    this.clearTurnTimer();
+    this.turnToken++;
+    this.waitingForWinnerChoice = false;
+
+    target.pieces.forEach((pc) => {
+      pc.state = PieceState.FINISHED;
+      pc.boardPosition = -1;
+      pc.homeProgress = 5;
+      pc.progress = 56;
+    });
+    target.stats.piecesFinished = target.pieces.length;
+
+    const targetIdx = this.state.players.findIndex((p) => p.id === target.id);
+    if (targetIdx >= 0) {
+      this.state.activePlayerIndex = targetIdx;
+    }
+
+    this.events.emit(GameEventType.PIECE_FINISHED, {
+      player: target,
+      piece: target.pieces[target.pieces.length - 1],
+    });
+    this.handlePlayerCompletedMatch(target);
+    return target;
   }
 
   public debugForceKill(overrideStyle?: PieceStyleId): {
@@ -833,24 +1038,24 @@ export class GameEngine {
     attackerPiece.progress = Math.max(2, attackerPiece.progress);
 
     const styleToUse = normalizePieceStyleId(overrideStyle || attackerPlayer.pieceStyle);
-    const wasBotOrMidTurn =
-      this.getActivePlayer().type !== 'HUMAN' || this.state.phase !== TurnPhase.WAITING_FOR_ROLL;
+    const attackerIndex = this.state.players.findIndex((p) => p.id === attackerPlayer.id);
 
-    if (wasBotOrMidTurn) {
-      this.clearTurnTimer();
+    // Cancel any running timers cleanly & invalidate stale turn callbacks
+    this.clearTurnTimer();
+    const myToken = ++this.turnToken;
+    if (attackerIndex >= 0) {
+      this.state.activePlayerIndex = attackerIndex;
     }
-
-    // Sync visuals face-to-face before triggering the 2-step strike
-    this.events.emit(GameEventType.TURN_ENDED, {
-      player: this.getActivePlayer(),
-      wasTimeout: false,
-    });
+    this.state.phase = TurnPhase.ANIMATING_MOVE;
 
     const speed = this.speedMultiplier;
-    const hopLandMs = Math.round((2 * 135) / speed);
+    const hopLandMs = 2 * getStepHopDurationMs(false, speed);
 
-    setTimeout(() => {
-      if (this.state.phase === TurnPhase.GAME_OVER) return;
+    // Emit position sync via VALID_MOVES_UPDATED? Better: let BoardScene sync cleanly via TURN_STARTED only after completion;
+    // here we move attacker directly along its 2 steps without emitting a bogus TURN_ENDED mid-flight.
+    this.debugForceKillTimeout = setTimeout(() => {
+      this.debugForceKillTimeout = null;
+      if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
 
       const steps = this.boardModel.getStepsForPieceMove(attackerPiece, 2);
       attackerPiece.boardPosition = targetBoardPos;
@@ -868,7 +1073,7 @@ export class GameEngine {
       });
 
       this.captureTimeout = setTimeout(() => {
-        if (this.state.phase === TurnPhase.GAME_OVER) return;
+        if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
         const captureResult = this.captureManager.executeCapture(
           targetBoardPos,
           attackerPlayer,
@@ -887,16 +1092,16 @@ export class GameEngine {
             isLeader: true,
             forced: true,
             onDone: () => {
-              if (this.getState().phase !== TurnPhase.GAME_OVER) {
+              if (myToken === this.turnToken && this.getState().phase !== TurnPhase.GAME_OVER) {
                 this.startTurn();
               }
             },
           });
-        } else if (this.getState().phase !== TurnPhase.GAME_OVER) {
+        } else if (myToken === this.turnToken && this.getState().phase !== TurnPhase.GAME_OVER) {
           this.startTurn();
         }
       }, hopLandMs);
-    }, 220);
+    }, 180);
 
     return {
       attackerName: attackerPlayer.name,
@@ -916,14 +1121,27 @@ export class GameEngine {
 
   public rerollGuardianDice(): boolean {
     const activePlayer = this.getActivePlayer();
-    if (activePlayer.type !== 'HUMAN' || activePlayer.guardianDiceCharges <= 0 || this.state.phase !== TurnPhase.SELECTING_PIECE) {
+    if (
+      activePlayer.type !== 'HUMAN' ||
+      activePlayer.guardianDiceCharges <= 0 ||
+      this.state.phase !== TurnPhase.SELECTING_PIECE
+    ) {
       return false;
     }
+
+    // Cancel any pending auto-move timer so rerolling never collides with a scheduled move
+    if (this.botTimeout) {
+      clearTimeout(this.botTimeout);
+      this.botTimeout = null;
+    }
+    const myToken = this.turnToken;
+
     activePlayer.guardianDiceCharges--;
     const newValue = this.diceManager.roll();
     this.state.lastDiceValue = newValue;
     const validPieces = this.moveValidator.getValidMoves(activePlayer, newValue, this.state.players);
     this.state.validPieceIds = validPieces.map((p) => p.id);
+
     this.events.emit(GameEventType.DICE_ROLLED, {
       player: activePlayer,
       value: newValue,
@@ -935,31 +1153,95 @@ export class GameEngine {
       validPieces,
       validPieceIds: this.state.validPieceIds,
     });
+
+    if (validPieces.length === 0) {
+      this.events.emit(GameEventType.NO_VALID_MOVES, {
+        player: activePlayer,
+        diceValue: newValue,
+      });
+      this.botTimeout = setTimeout(() => {
+        if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+          this.endTurn(false);
+        }
+      }, Math.round(700 / this.speedMultiplier));
+    } else if (validPieces.length === 1) {
+      const solePiece = validPieces[0];
+      this.botTimeout = setTimeout(() => {
+        if (
+          myToken === this.turnToken &&
+          this.state.phase === TurnPhase.SELECTING_PIECE &&
+          this.getActivePlayer().id === activePlayer.id
+        ) {
+          this.movePiece(solePiece.id);
+        }
+      }, Math.round(320 / this.speedMultiplier));
+    }
     return true;
   }
 
   public nudgeGuardianDice(delta: 1 | -1): boolean {
     const activePlayer = this.getActivePlayer();
-    if (activePlayer.type !== 'HUMAN' || activePlayer.guardianDiceCharges <= 0 || this.state.phase !== TurnPhase.SELECTING_PIECE || this.state.lastDiceValue === null) {
+    if (
+      activePlayer.type !== 'HUMAN' ||
+      activePlayer.guardianDiceCharges <= 0 ||
+      this.state.phase !== TurnPhase.SELECTING_PIECE ||
+      this.state.lastDiceValue === null
+    ) {
       return false;
     }
     const newVal = Math.max(1, Math.min(6, this.state.lastDiceValue + delta));
     if (newVal === this.state.lastDiceValue) return false;
 
+    if (this.botTimeout) {
+      clearTimeout(this.botTimeout);
+      this.botTimeout = null;
+    }
+    const myToken = this.turnToken;
+
     activePlayer.guardianDiceCharges--;
     this.state.lastDiceValue = newVal;
     const validPieces = this.moveValidator.getValidMoves(activePlayer, newVal, this.state.players);
     this.state.validPieceIds = validPieces.map((p) => p.id);
+
+    this.events.emit(GameEventType.DICE_ROLLED, {
+      player: activePlayer,
+      value: newVal,
+      consecutiveSixes: this.state.consecutiveSixes,
+    });
     this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
       player: activePlayer,
       diceValue: newVal,
       validPieces,
       validPieceIds: this.state.validPieceIds,
     });
+
+    if (validPieces.length === 0) {
+      this.events.emit(GameEventType.NO_VALID_MOVES, {
+        player: activePlayer,
+        diceValue: newVal,
+      });
+      this.botTimeout = setTimeout(() => {
+        if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+          this.endTurn(false);
+        }
+      }, Math.round(700 / this.speedMultiplier));
+    } else if (validPieces.length === 1) {
+      const solePiece = validPieces[0];
+      this.botTimeout = setTimeout(() => {
+        if (
+          myToken === this.turnToken &&
+          this.state.phase === TurnPhase.SELECTING_PIECE &&
+          this.getActivePlayer().id === activePlayer.id
+        ) {
+          this.movePiece(solePiece.id);
+        }
+      }, Math.round(320 / this.speedMultiplier));
+    }
     return true;
   }
 
   public destroy(): void {
+    this.turnToken++;
     this.clearTurnTimer();
     this.pendingPostFatalityAction = null;
     this.fatalityDirector.destroy();

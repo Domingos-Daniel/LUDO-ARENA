@@ -3,7 +3,6 @@ import {
   PIECE_STYLES,
   PieceStyleId,
   DEFAULT_BOT_STYLES,
-  getPieceStyleMeta,
   getCreatureHeroPath,
   normalizePieceStyleId,
 } from '../../game/board/PieceCatalog';
@@ -13,6 +12,7 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
+import { getLocalizedGuardian, getLocalizedModeName, t } from '../../services/I18nService';
 
 interface PlayerSlotConfig {
   color: PlayerColor;
@@ -27,7 +27,11 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   container.id = 'screen-player-setup';
 
   const storage = StorageService.getInstance();
-  const savedName = storage.getPlayerName();
+  const rawSavedName = storage.getPlayerName();
+  const savedName =
+    rawSavedName === 'Jogador 1' || rawSavedName === 'Player 1'
+      ? t('you')
+      : rawSavedName;
   const savedStyle = normalizePieceStyleId(storage.getPieceStyle());
 
   let playerCount: 2 | 3 | 4 = 4;
@@ -46,7 +50,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   const slotConfigs: Record<PlayerColor, PlayerSlotConfig> = {
     [PlayerColor.RED]: {
       color: PlayerColor.RED,
-      name: savedName || 'Você',
+      name: savedName || t('you'),
       type: 'HUMAN',
       pieceStyle: savedStyle,
     },
@@ -84,52 +88,45 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   };
 
   const colorLabels: Record<PlayerColor, string> = {
-    [PlayerColor.RED]: 'Rubi · Canto Superior Esquerdo',
-    [PlayerColor.GREEN]: 'Esmeralda · Canto Superior Direito',
-    [PlayerColor.YELLOW]: 'Âmbar · Canto Inferior Direito',
-    [PlayerColor.BLUE]: 'Safira · Canto Inferior Esquerdo',
-  };
-
-  const modeLabels: Record<GameModeType, string> = {
-    Classic: 'Clássico',
-    Quick: 'Rápido',
-    Blitz: 'Blitz',
-    Power: 'Poderes',
+    [PlayerColor.RED]: t('colorRed'),
+    [PlayerColor.GREEN]: t('colorGreen'),
+    [PlayerColor.YELLOW]: t('colorYellow'),
+    [PlayerColor.BLUE]: t('colorBlue'),
   };
 
   container.innerHTML = `
     <header class="screen-top-nav">
-      <button class="btn-icon" id="btn-setup-back" aria-label="Voltar">
+      <button class="btn-icon" id="btn-setup-back" aria-label="${t('back')}">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
       </button>
       <div class="screen-title-group">
-        <h2 class="screen-title">Configurar Mesa</h2>
-        <span class="screen-subtitle">Modo ${modeLabels[mode] || mode} · Escolha sua criatura e golpe especial</span>
+        <h2 class="screen-title">${t('setupTitle')}</h2>
+        <span class="screen-subtitle">${t('setupSubtitle', { mode: getLocalizedModeName(mode) })}</span>
       </div>
       <div style="width: 44px;"></div>
     </header>
 
     <main class="setup-scroll-container">
       <section class="setup-section">
-        <label class="setup-section-title">Participantes na Mesa</label>
+        <label class="setup-section-title">${t('setupParticipants')}</label>
         <div class="player-count-tabs" id="player-count-tabs">
-          <button class="count-tab-btn" data-count="2">2 Jogadores</button>
-          <button class="count-tab-btn" data-count="3">3 Jogadores</button>
-          <button class="count-tab-btn active" data-count="4">4 Jogadores</button>
+          <button class="count-tab-btn" data-count="2">${t('setupPlayersCount', { count: 2 })}</button>
+          <button class="count-tab-btn" data-count="3">${t('setupPlayersCount', { count: 3 })}</button>
+          <button class="count-tab-btn active" data-count="4">${t('setupPlayersCount', { count: 4 })}</button>
         </div>
       </section>
 
       <section class="setup-section">
-        <label class="setup-section-title">Assentos, Criaturas Míticas e Golpes Especiais</label>
+        <label class="setup-section-title">${t('setupSeatsTitle')}</label>
         <div class="slots-container" id="slots-list"></div>
       </section>
     </main>
 
     <footer class="mode-select-footer">
       <button class="btn-primary" id="btn-start-game">
-        <span>Iniciar Partida</span>
+        <span>${t('setupStartMatch')}</span>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
           <polygon points="5 3 19 12 5 21 5 3"/>
         </svg>
@@ -150,55 +147,57 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
 
     activeColors.forEach((color, idx) => {
       const slot = slotConfigs[color];
-      const styleMeta = getPieceStyleMeta(slot.pieceStyle);
+      const guardianLoc = getLocalizedGuardian(slot.pieceStyle);
       const slotCard = document.createElement('div');
       slotCard.className = 'slot-card slot-card-expanded';
 
       slotCard.innerHTML = `
         <div class="slot-main-row">
-          <div class="slot-creature-hero-box" style="--team-color: ${colorHex[slot.color]};" title="${styleMeta.name}">
-            <img class="slot-creature-hero-img" src="${getCreatureHeroPath(slot.pieceStyle)}" alt="${styleMeta.name}" />
+          <div class="slot-creature-hero-box" style="--team-color: ${colorHex[slot.color]};" title="${guardianLoc.name}">
+            <img class="slot-creature-hero-img" src="${getCreatureHeroPath(slot.pieceStyle)}" alt="${guardianLoc.name}" />
           </div>
           <div class="slot-details">
             <div class="slot-header-row">
               <span class="slot-color-pip-mini" style="background: ${colorHex[slot.color]};"></span>
               <span class="slot-color-name">${colorLabels[slot.color]}</span>
             </div>
-            <input type="text" class="slot-name-input" value="${slot.name}" maxlength="16" aria-label="Nome do jogador" />
+            <input type="text" class="slot-name-input" value="${slot.name}" maxlength="16" aria-label="${t('setupPlayerNameLabel')}" />
             <span class="slot-kill-badge">
-              <strong>${styleMeta.name}</strong> · Kill: <strong>${styleMeta.killTitle}</strong> — ${styleMeta.killDesc}
+              <strong>${guardianLoc.name}</strong> · ${t('setupKillPrefix')}: <strong>${guardianLoc.fatalityName}</strong> — ${guardianLoc.fatalityDesc}
             </span>
           </div>
           <div class="slot-controls-col">
-            <select class="slot-select slot-type-select" aria-label="Tipo de jogador">
-              <option value="HUMAN" ${slot.type === 'HUMAN' ? 'selected' : ''}>Humano</option>
-              <option value="BOT_EASY" ${slot.type === 'BOT_EASY' ? 'selected' : ''}>Bot Fácil</option>
-              <option value="BOT_NORMAL" ${slot.type === 'BOT_NORMAL' ? 'selected' : ''}>Bot Normal</option>
-              <option value="BOT_HARD" ${slot.type === 'BOT_HARD' ? 'selected' : ''}>Bot Difícil</option>
+            <select class="slot-select slot-type-select" aria-label="${t('setupPlayerTypeLabel')}">
+              <option value="HUMAN" ${slot.type === 'HUMAN' ? 'selected' : ''}>${t('setupHuman')}</option>
+              <option value="BOT_EASY" ${slot.type === 'BOT_EASY' ? 'selected' : ''}>${t('setupBotEasy')}</option>
+              <option value="BOT_NORMAL" ${slot.type === 'BOT_NORMAL' ? 'selected' : ''}>${t('setupBotNormal')}</option>
+              <option value="BOT_HARD" ${slot.type === 'BOT_HARD' ? 'selected' : ''}>${t('setupBotHard')}</option>
             </select>
           </div>
         </div>
 
-        <div class="creature-picker-strip" role="radiogroup" aria-label="Selecionar criatura">
-          ${PIECE_STYLES.map(
-            (st) => `
+        <div class="creature-picker-strip" role="radiogroup" aria-label="${t('setupSelectGuardian')}">
+          ${PIECE_STYLES.map((st) => {
+            const loc = getLocalizedGuardian(st.id);
+            return `
               <button
                 type="button"
                 class="creature-pick-btn ${slot.pieceStyle === st.id ? 'active' : ''}"
                 data-style-id="${st.id}"
-                title="${st.name} · ${st.killTitle}"
+                title="${loc.name} · ${loc.fatalityName}"
               >
-                <img class="creature-pick-thumb" src="${getCreatureHeroPath(st.id)}" alt="${st.name}" loading="lazy" />
-                <span class="creature-pick-name">${st.name}</span>
+                <img class="creature-pick-thumb" src="${getCreatureHeroPath(st.id)}" alt="${loc.name}" loading="lazy" />
+                <span class="creature-pick-name">${loc.name}</span>
               </button>
-            `
-          ).join('')}
+            `;
+          }).join('')}
         </div>
       `;
 
       const nameInput = slotCard.querySelector('.slot-name-input') as HTMLInputElement;
       nameInput.addEventListener('change', (e) => {
-        slot.name = (e.target as HTMLInputElement).value.trim() || `Jogador ${idx + 1}`;
+        const fallback = idx === 0 ? t('defaultPlayerName') : `${t('bot')} ${idx + 1}`;
+        slot.name = (e.target as HTMLInputElement).value.trim() || fallback;
         if (idx === 0 && slot.type === 'HUMAN') {
           storage.savePlayerName(slot.name);
         }
@@ -236,7 +235,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
       audio.playSfx('button');
       haptic.light();
 
-      countTabs.forEach((t) => t.classList.remove('active'));
+      countTabs.forEach((tEl) => tEl.classList.remove('active'));
       tab.classList.add('active');
 
       playerCount = Number(tab.getAttribute('data-count')) as 2 | 3 | 4;

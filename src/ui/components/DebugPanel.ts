@@ -1,8 +1,9 @@
 import { GameEngine } from '../../game/core/GameEngine';
-import { PIECE_STYLES, PieceStyleId, getCreatureHeroPath, getPieceStyleMeta } from '../../game/board/PieceCatalog';
+import { PIECE_STYLES, PieceStyleId, getCreatureHeroPath } from '../../game/board/PieceCatalog';
 import { RandomService } from '../../services/RandomService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
+import { getLocalizedGuardian, t } from '../../services/I18nService';
 
 export function createDebugPanel(engine: GameEngine): HTMLElement {
   const panel = document.createElement('div');
@@ -11,12 +12,12 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
 
   panel.innerHTML = `
     <div class="debug-panel-header">
-      <span class="debug-title">Debug Ludo · Exotic Realms</span>
-      <button class="debug-close-btn" id="btn-close-debug" aria-label="Fechar Painel">✕</button>
+      <span class="debug-title">${t('debugTitle')}</span>
+      <button class="debug-close-btn" id="btn-close-debug" aria-label="${t('close')}">✕</button>
     </div>
     <div class="debug-body">
       <div class="debug-section">
-        <span class="debug-label">Forçar Próximo Dado</span>
+        <span class="debug-label">${t('debugForceRoll')}</span>
         <div class="debug-dice-buttons">
           <button class="debug-btn" data-roll="1">1</button>
           <button class="debug-btn" data-roll="2">2</button>
@@ -28,30 +29,41 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
       </div>
 
       <div class="debug-section">
-        <span class="debug-label">Testar Kill Forçada (Todas as 6 Criaturas)</span>
+        <span class="debug-label">${t('debugTestStack')}</span>
+        <div class="debug-stack-buttons">
+          <button type="button" class="debug-btn debug-stack-btn" data-stack="1">1</button>
+          <button type="button" class="debug-btn debug-stack-btn" data-stack="2">2</button>
+          <button type="button" class="debug-btn debug-stack-btn" data-stack="3">3</button>
+          <button type="button" class="debug-btn debug-stack-btn bold" data-stack="4">4</button>
+        </div>
+      </div>
+
+      <div class="debug-section">
+        <span class="debug-label">${t('debugTestKill')}</span>
         <div class="debug-kill-grid">
-          ${PIECE_STYLES.map(
-            (st) => `
+          ${PIECE_STYLES.map((st) => {
+            const loc = getLocalizedGuardian(st.id);
+            return `
               <button type="button" class="debug-kill-btn" data-kill-style="${st.id}">
-                <img src="${getCreatureHeroPath(st.id)}" alt="${st.name}" />
+                <img src="${getCreatureHeroPath(st.id)}" alt="${loc.name}" />
                 <div class="debug-kill-meta">
-                  <span class="debug-kill-name">${st.name}</span>
-                  <span class="debug-kill-move">${st.killTitle}</span>
+                  <span class="debug-kill-name">${loc.name}</span>
+                  <span class="debug-kill-move">${loc.fatalityName}</span>
                 </div>
               </button>
-            `
-          ).join('')}
+            `;
+          }).join('')}
         </div>
       </div>
 
       <div class="debug-row">
-        <button class="debug-btn-action primary" id="btn-force-kill-active">Kill Forçada (Atual)</button>
-        <button class="debug-btn-action" id="btn-force-sixes">3x Seis</button>
-        <button class="debug-btn-action" id="btn-force-win">Testar Vitória</button>
+        <button class="debug-btn-action primary" id="btn-force-kill-active">${t('debugKillActive')}</button>
+        <button class="debug-btn-action" id="btn-force-sixes">${t('debugThreeSixes')}</button>
+        <button class="debug-btn-action" id="btn-force-win">${t('debugTestWin')}</button>
       </div>
 
       <div class="debug-status" id="debug-status-text">
-        Toque numa criatura acima para ver a animação de Kill na arena.
+        ${t('debugHint')}
       </div>
     </div>
   `;
@@ -61,13 +73,24 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
   const randomService = RandomService.getInstance();
   const statusEl = panel.querySelector('#debug-status-text') as HTMLElement;
 
-  panel.querySelectorAll('.debug-btn').forEach((btn) => {
+  panel.querySelectorAll('.debug-btn[data-roll]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const val = Number(btn.getAttribute('data-roll'));
       randomService.forceNextRoll(val);
       audio.playSfx('button');
       haptic.light();
-      statusEl.textContent = `Próximo dado forçado para: ${val}`;
+      statusEl.textContent = t('debugForcedRollStatus', { val });
+    });
+  });
+
+  panel.querySelectorAll('.debug-stack-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const count = Number(btn.getAttribute('data-stack')) as 1 | 2 | 3 | 4;
+      const res = engine.debugPlaceStackOnCell(count);
+      audio.playSfx('button');
+      haptic.medium();
+      statusEl.textContent = t('debugStackStatus', { count: res.count, cell: res.cellIndex });
+      panel.classList.remove('open');
     });
   });
 
@@ -75,16 +98,15 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
     haptic.medium();
     const res = engine.debugForceKill(style);
     if (!res) {
-      statusEl.textContent = 'Não foi possível forçar Kill agora.';
+      statusEl.textContent = t('debugKillFail');
       return;
     }
-    const meta = getPieceStyleMeta(res.style);
+    const loc = getLocalizedGuardian(res.style);
     const mode = engine.getFatalityMode();
     statusEl.textContent =
       mode === 'OFF'
-        ? `Kill forçada (${meta.name}) — Fatalities estão Desativadas em Ajustes.`
-        : `Fatality forçada [${mode}]: ${meta.name} (${meta.killTitle})!`;
-    // Minimize drawer immediately so the arena Special Kill explosion plays unobstructed
+        ? t('debugKillOff', { name: loc.name })
+        : t('debugKillOk', { mode, name: loc.name, move: loc.fatalityName });
     panel.classList.remove('open');
   };
 
@@ -100,15 +122,13 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
   });
 
   panel.querySelector('#btn-force-win')?.addEventListener('click', () => {
-    audio.playSfx('victory');
     haptic.success();
-    const human = engine.getState().players.find((p) => p.type === 'HUMAN') || engine.getActivePlayer();
-    human.pieces.forEach((p) => {
-      p.state = 'FINISHED' as any;
-      p.homeProgress = 5;
-    });
-    engine.rollDice();
-    statusEl.textContent = `Vitória atribuída para ${human.name}!`;
+    const winner = engine.debugForceWin();
+    if (!winner) {
+      statusEl.textContent = t('debugGameAlreadyOver');
+      return;
+    }
+    statusEl.textContent = t('debugWinTriggered', { name: winner.name });
     panel.classList.remove('open');
   });
 
@@ -116,7 +136,7 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
     randomService.forceNextRoll(6, 6, 6);
     audio.playSfx('button');
     haptic.medium();
-    statusEl.textContent = 'Próximos 3 dados forçados para [6, 6, 6]!';
+    statusEl.textContent = t('debugThreeSixesStatus');
   });
 
   panel.querySelector('#btn-close-debug')?.addEventListener('click', () => {

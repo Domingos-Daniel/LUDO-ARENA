@@ -23,13 +23,11 @@ export class WinManager {
   }
 
   /**
-   * Check if game should terminate (e.g. 1st winner reached in Quick/Classic or only 1 player remains)
+   * Check if game should terminate (only 1 or fewer players still unfinished)
    */
-  public isGameComplete(_players: Player[], finishRankings: string[]): boolean {
-    if (finishRankings.length >= 1) {
-      // In casual mobile ludo, game concludes when 1st place wins, or when all but one finish
-      return true;
-    }
-    return false;
+  public isGameComplete(players: Player[], finishRankings: string[]): boolean {
+    if (players.length <= 1) return finishRankings.length >= 1;
+    const unfinishedCount = players.filter((p) => !p.isWinner).length;
+    return unfinishedCount <= 1;
   }
 }

@@ -123,32 +123,33 @@ export class BoardModel {
   }
 
   private calculateStackOffset(index: number, total: number): { x: number; y: number; scale: number } {
-    const shift = 10;
     if (total === 2) {
-      return index === 0 ? { x: -shift, y: 0, scale: 0.85 } : { x: shift, y: 0, scale: 0.85 };
+      return index === 0 ? { x: -11, y: 2, scale: 0.56 } : { x: 11, y: 2, scale: 0.56 };
     }
     if (total === 3) {
-      if (index === 0) return { x: -shift, y: -shift, scale: 0.78 };
-      if (index === 1) return { x: shift, y: -shift, scale: 0.78 };
-      return { x: 0, y: shift, scale: 0.78 };
+      if (index === 0) return { x: 0, y: -9, scale: 0.46 };
+      if (index === 1) return { x: -11, y: 9, scale: 0.46 };
+      return { x: 11, y: 9, scale: 0.46 };
     }
-    // 4 pieces
-    const x = index % 2 === 0 ? -shift : shift;
-    const y = index < 2 ? -shift : shift;
-    return { x, y, scale: 0.75 };
+    // 4+ pieces neatly clustered inside the tile footprint
+    const x = index % 2 === 0 ? -10 : 10;
+    const y = index < 2 ? -8 : 8;
+    return { x, y, scale: 0.42 };
   }
 
   private calculateCenterOffset(color: PlayerColor, index: number): { x: number; y: number } {
-    const d = 16;
+    const d = 24;
+    const stepAcross = 18;
+    const stepDepth = 10;
     switch (color) {
       case PlayerColor.RED:
-        return { x: -d + (index % 2) * 8, y: -8 + Math.floor(index / 2) * 16 };
+        return { x: -d - (index % 2) * stepDepth, y: -9 + Math.floor(index / 2) * stepAcross };
       case PlayerColor.GREEN:
-        return { x: -8 + Math.floor(index / 2) * 16, y: -d + (index % 2) * 8 };
+        return { x: -9 + Math.floor(index / 2) * stepAcross, y: -d - (index % 2) * stepDepth };
       case PlayerColor.YELLOW:
-        return { x: d - (index % 2) * 8, y: -8 + Math.floor(index / 2) * 16 };
+        return { x: d + (index % 2) * stepDepth, y: -9 + Math.floor(index / 2) * stepAcross };
       case PlayerColor.BLUE:
-        return { x: -8 + Math.floor(index / 2) * 16, y: d - (index % 2) * 8 };
+        return { x: -9 + Math.floor(index / 2) * stepAcross, y: d + (index % 2) * stepDepth };
     }
   }
 
@@ -192,4 +193,40 @@ export class BoardModel {
 
     return steps;
   }
+}
+
+/**
+ * Pure forward-facing horizontal delta along the piece's track path.
+ * Returns positive when next step is to the right, negative when left,
+ * 0 when strictly vertical, or null when finished at the Center Throne.
+ */
+export function getForwardDirectionDx(piece: PieceModel): number | null {
+  const pathInfo = COLOR_PATHS[piece.color];
+
+  if (piece.state === PieceState.BASE) {
+    const baseCoord = pathInfo.baseCoords[piece.index] || pathInfo.baseCoords[0];
+    const startCoord = MAIN_PATH_GRID_COORDS[pathInfo.startIndex];
+    return startCoord.gridX - baseCoord.gridX;
+  }
+
+  if (piece.state === PieceState.BOARD) {
+    const currCoord = MAIN_PATH_GRID_COORDS[piece.boardPosition];
+    if (!currCoord) return null;
+    if (piece.boardPosition === pathInfo.homeEntryTrackIndex) {
+      const nextCoord = pathInfo.homePathGridCoords[0];
+      return nextCoord.gridX - currCoord.gridX;
+    }
+    const nextCoord = MAIN_PATH_GRID_COORDS[(piece.boardPosition + 1) % 52];
+    return nextCoord.gridX - currCoord.gridX;
+  }
+
+  if (piece.state === PieceState.HOME_PATH) {
+    const step = Math.min(Math.max(0, piece.homeProgress), 4);
+    const currCoord = pathInfo.homePathGridCoords[step];
+    const nextCoord =
+      step >= 4 ? pathInfo.centerCoord : pathInfo.homePathGridCoords[step + 1];
+    return nextCoord.gridX - currCoord.gridX;
+  }
+
+  return null;
 }

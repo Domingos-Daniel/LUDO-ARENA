@@ -6,6 +6,7 @@ export type SoundEffect =
   | 'diceResult'
   | 'pieceMove'
   | 'pieceLand'
+  | 'safeTile'
   | 'capture'
   | 'killScarab'
   | 'killLeviathan'
@@ -108,6 +109,54 @@ const MENU_LEAD_64: number[] = [
   554.37, 0, 440.0, 554.37, 659.25, 0, 880.0, 0, 783.99, 0, 659.25, 0, 554.37, 0, 440.0, 0,
 ];
 
+const VICTORY_FANFARE_EFFECTS = new Set<SoundEffect>([
+  'victory',
+  'sfx_scarab_win',
+  'sfx_leviathan_win',
+  'sfx_phoenix_win',
+  'sfx_oni_win',
+  'sfx_golem_win',
+  'sfx_wyrm_win',
+]);
+
+export function getSfxDedupBucket(effect: SoundEffect): string {
+  if (VICTORY_FANFARE_EFFECTS.has(effect)) return 'victory_fanfare';
+  return effect;
+}
+
+export function getDefaultSfxCooldownMs(effect: SoundEffect): number {
+  if (VICTORY_FANFARE_EFFECTS.has(effect)) return 750;
+  switch (effect) {
+    case 'pieceLand':
+      return 85;
+    case 'pieceMove':
+      return 60;
+    case 'safeTile':
+      return 220;
+    case 'boost':
+      return 220;
+    case 'button':
+      return 45;
+    default:
+      return 40;
+  }
+}
+
+export function shouldAllowSfx(
+  lastPlayedMap: Map<string, number>,
+  effect: SoundEffect,
+  nowMs: number = Date.now(),
+  cooldownMs: number = getDefaultSfxCooldownMs(effect)
+): boolean {
+  const bucket = getSfxDedupBucket(effect);
+  const prev = lastPlayedMap.get(bucket);
+  if (typeof prev === 'number' && nowMs - prev < cooldownMs) {
+    return false;
+  }
+  lastPlayedMap.set(bucket, nowMs);
+  return true;
+}
+
 export class AudioService {
   private static instance: AudioService;
   private ctx: AudioContext | null = null;
@@ -118,6 +167,7 @@ export class AudioService {
   private musicFilter: BiquadFilterNode | null = null;
   private sfxBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private lastSfxAtMs: Map<string, number> = new Map();
 
   // Web Audio Lookahead Scheduler State (prevents UI/Phaser frame jitter & audio stalls)
   private currentTheme: MusicTheme = 'MENU';
@@ -646,6 +696,11 @@ export class AudioService {
     const settings = StorageService.getInstance().getSettings();
     if (settings.sfxVolume <= 0) return;
 
+    // Prevent rapid double-triggers or overlapping piece-entry/victory cues
+    if (!shouldAllowSfx(this.lastSfxAtMs, effect, Date.now())) {
+      return;
+    }
+
     if (!this.ctx) {
       this.init();
     }
@@ -690,20 +745,72 @@ export class AudioService {
           this.scheduleTone(now + 0.05, 0.22, 880, 880, 0.22 * v, 'triangle');
           break;
         }
+        // 1) Crisp 0.2s wooden & stone tabletop tap (dry transient + subtle room tone)
         case 'pieceMove':
-        case 'sfx_scarab_dash':
-        case 'sfx_leviathan_wave':
-        case 'sfx_phoenix_flap':
-        case 'sfx_oni_stomp':
-        case 'sfx_golem_thud':
-        case 'sfx_wyrm_slither': {
-          const pitch = effect === 'sfx_oni_stomp' || effect === 'sfx_golem_thud' ? 190 : 360;
-          const endPitch = effect === 'sfx_oni_stomp' || effect === 'sfx_golem_thud' ? 75 : 560;
-          this.scheduleTone(now, 0.07, pitch, endPitch, 0.18 * v, 'triangle');
+        case 'pieceLand': {
+          const isLand = effect === 'pieceLand';
+          // Dry wooden transient knock
+          this.scheduleNoiseSweep(now, 0.022, isLand ? 1850 : 2400, isLand ? 780 : 1100, (isLand ? 0.34 : 0.24) * v, 'bandpass', 2.6);
+          // Hardwood & carved stone body resonance
+          this.scheduleTone(now, 0.065, isLand ? 290 : 390, isLand ? 115 : 165, (isLand ? 0.28 : 0.2) * v, 'triangle', 1200, 'lowpass', 1.2);
+          this.scheduleTone(now, 0.04, isLand ? 920 : 1240, isLand ? 480 : 620, 0.09 * v, 'sine');
+          // Subtle short tabletop room tone decay (~0.18s)
+          this.scheduleNoiseSweep(now + 0.015, 0.16, 620, 260, 0.045 * v, 'bandpass', 0.9);
           break;
         }
-        case 'pieceLand': {
-          this.scheduleTone(now, 0.06, 240, 110, 0.16 * v, 'sine');
+        // Engaging crystalline sanctuary bell-chord when landing on a Safe star tile
+        case 'safeTile': {
+          // Warm protective low shimmer + ascending D-major/F# crystalline chimes
+          this.scheduleTone(now, 0.22, 293.66, 293.66, 0.14 * v, 'triangle', 1400);
+          [
+            { offset: 0.0, freq: 587.33, dur: 0.28, gain: 0.2 },   // D5
+            { offset: 0.055, freq: 880.0, dur: 0.3, gain: 0.21 },  // A5
+            { offset: 0.11, freq: 1174.66, dur: 0.36, gain: 0.22 }, // D6
+            { offset: 0.165, freq: 1479.98, dur: 0.44, gain: 0.18 }, // F#6 sparkle
+          ].forEach((n) => {
+            this.scheduleTone(now + n.offset, n.dur, n.freq, n.freq * 1.004, n.gain * v, 'sine');
+            this.scheduleTone(now + n.offset, n.dur * 0.6, n.freq * 2, n.freq * 2, n.gain * 0.28 * v, 'triangle');
+          });
+          this.scheduleNoiseSweep(now + 0.04, 0.32, 3400, 6800, 0.065 * v, 'highpass', 1.5);
+          break;
+        }
+        // 2) Short 0.8s fantasy guardian elemental cues (punchy mid-range, clean ending)
+        case 'sfx_scarab_dash': {
+          // Metallic shield chime + crisp clockwork tick
+          this.scheduleTone(now, 0.42, 880, 1320, 0.18 * v, 'triangle', 3200, 'bandpass', 2.4);
+          this.scheduleTone(now + 0.06, 0.52, 1320, 1318.5, 0.14 * v, 'sine');
+          this.scheduleTone(now, 0.12, 540, 280, 0.16 * v, 'square', 1800, 'lowpass', 1.4);
+          this.scheduleNoiseSweep(now, 0.28, 2200, 900, 0.12 * v, 'bandpass', 2.2);
+          break;
+        }
+        case 'sfx_phoenix_flap': {
+          // Arcane ember whoosh + bright solar ping
+          this.scheduleNoiseSweep(now, 0.55, 380, 2400, 0.24 * v, 'bandpass', 1.5);
+          this.scheduleNoiseSweep(now + 0.2, 0.45, 1900, 620, 0.16 * v, 'bandpass', 1.8);
+          this.scheduleTone(now + 0.08, 0.48, 659.25, 987.77, 0.14 * v, 'triangle', 2600);
+          break;
+        }
+        case 'sfx_leviathan_wave': {
+          // Frost-crystal ping + deep hydro glide
+          this.scheduleNoiseSweep(now, 0.62, 260, 1450, 0.2 * v, 'bandpass', 1.9);
+          this.scheduleTone(now, 0.42, 1480, 1468, 0.12 * v, 'sine');
+          this.scheduleTone(now + 0.12, 0.5, 987.77, 739.99, 0.13 * v, 'triangle', 2400);
+          break;
+        }
+        case 'sfx_oni_stomp':
+        case 'sfx_golem_thud': {
+          // Thunderous mid-range drum hit + stone resonance
+          this.scheduleTone(now, 0.48, 175, 48, 0.36 * v, 'sine');
+          this.scheduleTone(now, 0.2, 310, 86, 0.22 * v, 'triangle', 920);
+          this.scheduleNoiseSweep(now, 0.34, 980, 240, 0.18 * v, 'lowpass', 1.2);
+          this.scheduleTone(now + 0.06, 0.58, 440, 329.63, 0.1 * v, 'triangle', 1600);
+          break;
+        }
+        case 'sfx_wyrm_slither': {
+          // Subtle serpentine grass/stone rasp + soft emerald venom ping
+          this.scheduleNoiseSweep(now, 0.52, 2400, 4200, 0.11 * v, 'bandpass', 2.4);
+          this.scheduleNoiseSweep(now + 0.14, 0.48, 1400, 620, 0.09 * v, 'bandpass', 1.6);
+          this.scheduleTone(now + 0.08, 0.36, 523.25, 440, 0.08 * v, 'sine');
           break;
         }
         case 'capture': {
@@ -712,135 +819,119 @@ export class AudioService {
           break;
         }
 
-        // ==================== GUARDIAN SIGNATURE FATALITIES ====================
+        // ==================== 3) 1.4s TWO-BEAT GUARDIAN FATALITIES ====================
+        // Brief tension slice -> deep sub-bass impact + shattering stone & metallic slash + crisp tail
 
-        // 1) SHADOW ONI — Kanabo Slam: Guttural monster war-roar + heavy club whoosh + earth-shattering slam + spiked metal crunch
         case 'killOni':
         case 'sfx_oni_slam':
         case 'sfx_fatality_kanabo': {
-          this.duckMusicTemporarily(1.25);
-          // Stage 1: Dual-formant monstrous guttural war-roar as Oni leaps
-          this.scheduleTone(now, 0.44, 138, 86, 0.34 * v, 'sawtooth', 520, 'bandpass', 3.8);
-          this.scheduleTone(now, 0.42, 142, 92, 0.24 * v, 'sawtooth', 1140, 'bandpass', 4.2);
-          this.scheduleTone(now, 0.46, 72, 46, 0.32 * v, 'triangle', 220, 'lowpass', 1.2);
-          this.scheduleNoiseSweep(now, 0.4, 580, 310, 0.22 * v, 'bandpass', 2.4);
-
-          // Stage 2: Heavy spiked Kanabo downward air whoosh
-          this.scheduleNoiseSweep(now + 0.22, 0.17, 320, 1750, 0.28 * v, 'bandpass', 1.6);
-
-          // Stage 3: Earth-shattering Kanabo SLAM + metallic spike ring + debris rumble
-          const slamT = now + 0.37;
-          this.triggerBoomNoise(slamT, v * 1.15, 340, 0.56);
-          this.scheduleTone(slamT, 0.42, 135, 30, 0.52 * v, 'sine');
-          this.scheduleTone(slamT, 0.14, 340, 62, 0.34 * v, 'square', 680);
-          // Spiked iron crunch harmonics
-          this.scheduleTone(slamT + 0.01, 0.22, 620, 410, 0.14 * v, 'triangle');
-          this.scheduleTone(slamT + 0.02, 0.2, 980, 640, 0.11 * v, 'sawtooth', 2400);
-          this.scheduleNoiseSweep(slamT + 0.06, 0.36, 1800, 320, 0.22 * v, 'lowpass', 1.1);
+          this.duckMusicTemporarily(1.45);
+          // Beat 1: Brief tension slice + monstrous roar
+          this.scheduleNoiseSweep(now, 0.28, 3200, 780, 0.26 * v, 'bandpass', 2.8);
+          this.scheduleTone(now, 0.34, 145, 88, 0.3 * v, 'sawtooth', 540, 'bandpass', 3.4);
+          this.scheduleTone(now, 0.34, 72, 46, 0.28 * v, 'triangle', 220, 'lowpass', 1.2);
+          // Beat 2: Deep sub-bass impact + shattering stone & metallic slash + crisp tail
+          const slamT = now + 0.34;
+          this.triggerBoomNoise(slamT, v * 1.15, 520, 0.85);
+          this.scheduleTone(slamT, 0.85, 130, 28, 0.56 * v, 'sine');
+          this.scheduleNoiseSweep(slamT, 0.22, 4200, 960, 0.3 * v, 'highpass', 1.8); // metallic slash
+          [0.02, 0.08, 0.16, 0.25].forEach((off, idx) => {
+            this.scheduleNoiseSweep(slamT + off, 0.18, 1900 - idx * 240, 420, 0.16 * v, 'bandpass', 2.2);
+          });
+          this.scheduleTone(slamT + 0.02, 0.72, 620, 380, 0.12 * v, 'triangle');
           break;
         }
 
-        // 2) SOLAR PHOENIX — Supernova Incineration: Piercing phoenix screech + roaring fire vortex + solar blast
         case 'killPhoenix':
         case 'sfx_phoenix_supernova':
         case 'sfx_fatality_supernova': {
-          this.duckMusicTemporarily(1.25);
-          // Stage 1: Piercing mythic phoenix cry with harmonic fifth
-          this.scheduleTone(now, 0.36, 1480, 2240, 0.22 * v, 'sawtooth', 3200, 'bandpass', 2.4);
-          this.scheduleTone(now + 0.03, 0.38, 2220, 1180, 0.16 * v, 'triangle', 3800);
-          // Stage 2: Swirling fire tornado roar
-          this.scheduleNoiseSweep(now + 0.16, 0.34, 420, 2800, 0.3 * v, 'bandpass', 2.0);
-          this.scheduleTone(now + 0.18, 0.3, 190, 520, 0.24 * v, 'sawtooth', 1200);
-          // Stage 3: Supernova explosion + golden radiant chime
-          const blastT = now + 0.44;
-          this.triggerBoomNoise(blastT, v * 1.1, 1400, 0.56);
-          this.scheduleTone(blastT, 0.44, 165, 36, 0.46 * v, 'sine');
-          this.scheduleTone(blastT + 0.02, 0.38, 880, 880, 0.13 * v, 'sine');
-          this.scheduleTone(blastT + 0.04, 0.42, 1318.5, 1318.5, 0.1 * v, 'triangle');
+          this.duckMusicTemporarily(1.45);
+          // Beat 1: Tension slice + mythic phoenix cry
+          this.scheduleNoiseSweep(now, 0.3, 620, 3400, 0.24 * v, 'bandpass', 2.0);
+          this.scheduleTone(now, 0.34, 1480, 2240, 0.2 * v, 'sawtooth', 3200, 'bandpass', 2.4);
+          // Beat 2: Deep sub-bass supernova + shattering embers & bright metallic ring
+          const blastT = now + 0.35;
+          this.triggerBoomNoise(blastT, v * 1.12, 1300, 0.88);
+          this.scheduleTone(blastT, 0.88, 155, 32, 0.52 * v, 'sine');
+          this.scheduleNoiseSweep(blastT, 0.28, 4600, 1200, 0.24 * v, 'highpass', 1.6);
+          this.scheduleTone(blastT + 0.03, 0.85, 880, 880, 0.12 * v, 'sine');
+          this.scheduleTone(blastT + 0.06, 0.9, 1318.5, 1318.5, 0.09 * v, 'triangle');
           break;
         }
 
-        // 3) CHRONO-SCARAB — Temporal Disintegration: Accelerating clockwork ratchet + FM chrono-beam + time-glass shatter
         case 'killScarab':
         case 'sfx_scarab_beam':
         case 'sfx_fatality_temporal': {
-          this.duckMusicTemporarily(1.2);
-          // Stage 1: Rapidly accelerating clockwork gears winding up
-          [0, 0.065, 0.12, 0.165, 0.205, 0.24].forEach((offset, idx) => {
-            const f = 1050 + idx * 240;
-            this.scheduleTone(now + offset, 0.04, f, f * 0.72, 0.17 * v, 'square', 3600);
+          this.duckMusicTemporarily(1.4);
+          // Beat 1: Clockwork tension ratchet slice
+          [0, 0.055, 0.11, 0.16, 0.21, 0.26].forEach((offset, idx) => {
+            const f = 1080 + idx * 240;
+            this.scheduleTone(now + offset, 0.04, f, f * 0.72, 0.16 * v, 'square', 3600);
           });
-          // Stage 2: High-energy Temporal Beam firing
-          const beamT = now + 0.27;
-          this.scheduleTone(beamT, 0.34, 1680, 420, 0.26 * v, 'sawtooth', 4200, 'bandpass', 2.2);
-          this.scheduleTone(beamT, 0.34, 840, 210, 0.22 * v, 'triangle');
-          this.scheduleNoiseSweep(beamT, 0.3, 3600, 950, 0.2 * v, 'bandpass', 2.0);
-          // Stage 3: Time crystal shatter + deep chrono gong
-          const hitT = now + 0.52;
-          this.triggerBoomNoise(hitT, v, 2400, 0.42);
-          this.scheduleTone(hitT, 0.45, 140, 44, 0.38 * v, 'sine');
-          [2100, 2790, 3520].forEach((f, idx) => {
-            this.scheduleTone(hitT + idx * 0.03, 0.18, f, f * 0.85, 0.1 * v, 'triangle');
+          this.scheduleNoiseSweep(now + 0.12, 0.22, 1800, 4800, 0.2 * v, 'bandpass', 2.4);
+          // Beat 2: Sub-bass temporal impact + metallic slash + shattering time-glass tail
+          const hitT = now + 0.34;
+          this.triggerBoomNoise(hitT, v * 1.05, 1900, 0.82);
+          this.scheduleTone(hitT, 0.78, 145, 36, 0.48 * v, 'sine');
+          this.scheduleTone(hitT, 0.36, 1680, 420, 0.24 * v, 'sawtooth', 4200, 'bandpass', 2.2);
+          [2100, 2790, 3520, 1760].forEach((f, idx) => {
+            this.scheduleTone(hitT + 0.04 + idx * 0.055, 0.32, f, f * 0.86, 0.1 * v, 'triangle');
           });
           break;
         }
 
-        // 4) VOID LEVIATHAN — Abyssal Whirlpool: Deep sea-monster bellow + swirling water surge + bubbles + tidal crash
         case 'killLeviathan':
         case 'sfx_leviathan_whirlpool':
         case 'sfx_fatality_abyss': {
-          this.duckMusicTemporarily(1.25);
-          // Stage 1: Massive abyssal Leviathan bellow
-          this.scheduleTone(now, 0.44, 112, 54, 0.36 * v, 'sawtooth', 320, 'lowpass', 2.8);
-          this.scheduleTone(now, 0.46, 76, 40, 0.34 * v, 'triangle');
-          // Stage 2: Swirling whirlpool + submerged bubbles
-          this.scheduleNoiseSweep(now + 0.18, 0.38, 240, 1550, 0.32 * v, 'bandpass', 2.4);
-          [0.24, 0.3, 0.36, 0.41].forEach((tOff, idx) => {
-            this.scheduleTone(now + tOff, 0.06, 360 + idx * 95, 760 + idx * 110, 0.14 * v, 'sine');
+          this.duckMusicTemporarily(1.45);
+          // Beat 1: Abyssal slice + deep monster bellow
+          this.scheduleNoiseSweep(now, 0.32, 320, 1950, 0.24 * v, 'bandpass', 2.4);
+          this.scheduleTone(now, 0.36, 112, 52, 0.34 * v, 'sawtooth', 320, 'lowpass', 2.8);
+          // Beat 2: Sub-bass tidal crash + stone shatter + crisp tail
+          const crashT = now + 0.36;
+          this.triggerBoomNoise(crashT, v * 1.12, 920, 0.9);
+          this.scheduleTone(crashT, 0.84, 140, 30, 0.52 * v, 'sine');
+          [0.05, 0.13, 0.21, 0.29].forEach((tOff, idx) => {
+            this.scheduleTone(crashT + tOff, 0.09, 360 + idx * 105, 780 + idx * 110, 0.12 * v, 'sine');
           });
-          // Stage 3: Tidal vortex crash
-          const crashT = now + 0.5;
-          this.triggerBoomNoise(crashT, v * 1.1, 880, 0.54);
-          this.scheduleTone(crashT, 0.44, 140, 34, 0.44 * v, 'sine');
+          this.scheduleNoiseSweep(crashT + 0.04, 0.65, 2200, 480, 0.2 * v, 'bandpass', 1.4);
           break;
         }
 
-        // 5) ASTRAL GOLEM — Gravity Implosion: Singularity suction sweep + vacuum snap + crushing amethyst implosion
         case 'killGolem':
         case 'sfx_golem_implosion':
         case 'sfx_fatality_gravity': {
-          this.duckMusicTemporarily(1.25);
-          // Stage 1: Gravity vortex sucking inward (rising pitch + rumble)
-          this.scheduleTone(now, 0.34, 68, 520, 0.28 * v, 'sawtooth', 920);
-          this.scheduleTone(now, 0.34, 136, 780, 0.18 * v, 'sine');
-          this.scheduleNoiseSweep(now, 0.33, 180, 1900, 0.22 * v, 'bandpass', 2.6);
-          // Stage 2: Brief 45ms vacuum beat, then HUGE Singularity Implosion + crystal shatter
-          const boomT = now + 0.39;
-          this.triggerBoomNoise(boomT, v * 1.15, 620, 0.52);
-          this.scheduleTone(boomT, 0.46, 175, 29, 0.5 * v, 'sine');
-          this.scheduleTone(boomT, 0.18, 280, 58, 0.26 * v, 'square', 520);
-          [1318.5, 1760, 2349.3].forEach((hz, idx) => {
-            this.scheduleTone(boomT + 0.03 + idx * 0.035, 0.26, hz, hz * 0.96, 0.11 * v, 'triangle');
+          this.duckMusicTemporarily(1.45);
+          // Beat 1: Tension gravity suction slice
+          this.scheduleTone(now, 0.32, 70, 560, 0.26 * v, 'sawtooth', 980);
+          this.scheduleNoiseSweep(now, 0.3, 200, 2600, 0.24 * v, 'bandpass', 2.6);
+          // Beat 2: Sub-bass singularity implosion + shattering crystal/stone + metallic ring
+          const boomT = now + 0.35;
+          this.triggerBoomNoise(boomT, v * 1.16, 680, 0.88);
+          this.scheduleTone(boomT, 0.86, 170, 27, 0.56 * v, 'sine');
+          this.scheduleNoiseSweep(boomT, 0.22, 4000, 880, 0.26 * v, 'highpass', 1.8);
+          [1318.5, 1760, 2349.3, 2960].forEach((hz, idx) => {
+            this.scheduleTone(boomT + 0.04 + idx * 0.045, 0.42, hz, hz * 0.94, 0.1 * v, 'triangle');
           });
           break;
         }
 
-        // 6) VENOMOUS WYRM — Toxic Constriction & Acid: Serpent hiss + acid spray + bubbling corrosive melt
         case 'killWyrm':
         case 'sfx_wyrm_acid':
         case 'sfx_fatality_acid': {
-          this.duckMusicTemporarily(1.2);
-          // Stage 1: Sharp serpent hiss + fang strike
-          this.scheduleNoiseSweep(now, 0.28, 4200, 6400, 0.28 * v, 'highpass', 1.8);
-          this.scheduleTone(now + 0.04, 0.18, 540, 210, 0.2 * v, 'sawtooth', 1200);
-          // Stage 2: Acid breath spray + corrosive sizzle
-          this.scheduleNoiseSweep(now + 0.2, 0.36, 2600, 1100, 0.32 * v, 'bandpass', 1.4);
-          // Stage 3: Bubbling toxic melt blips + heavy tail smash
-          [0.34, 0.39, 0.44, 0.49, 0.54].forEach((tOff, idx) => {
-            const startF = 440 + (idx % 3) * 160;
-            this.scheduleTone(now + tOff, 0.055, startF, startF * 1.65, 0.14 * v, 'sine');
+          this.duckMusicTemporarily(1.4);
+          // Beat 1: Sharp serpent hiss + fang slice
+          this.scheduleNoiseSweep(now, 0.28, 4200, 6600, 0.28 * v, 'highpass', 1.8);
+          this.scheduleTone(now + 0.04, 0.22, 580, 200, 0.22 * v, 'sawtooth', 1400);
+          // Beat 2: Deep sub-bass strike + metallic slash + bubbling corrosive stone sizzle
+          const acidT = now + 0.34;
+          this.triggerBoomNoise(acidT, v * 1.05, 1100, 0.8);
+          this.scheduleTone(acidT, 0.78, 150, 34, 0.46 * v, 'sine');
+          this.scheduleNoiseSweep(acidT, 0.72, 2900, 860, 0.26 * v, 'bandpass', 1.4);
+          [0.06, 0.14, 0.22, 0.32, 0.42].forEach((tOff, idx) => {
+            const startF = 440 + (idx % 3) * 165;
+            this.scheduleTone(acidT + tOff, 0.08, startF, startF * 1.6, 0.12 * v, 'sine');
           });
-          this.scheduleTone(now + 0.42, 0.34, 150, 44, 0.34 * v, 'sine');
           break;
         }
 
@@ -858,6 +949,12 @@ export class AudioService {
           this.scheduleTone(now + 0.14, 0.22, 783.99, 1046.5, 0.18 * v, 'sine');
           break;
         }
+        case 'boost': {
+          // Crisp, light ascending sparkle for Extra Turn without overpowering piece-entry or victory cues
+          this.scheduleTone(now, 0.14, 659.25, 880, 0.14 * v, 'triangle', 2600);
+          this.scheduleTone(now + 0.065, 0.2, 987.77, 1318.5, 0.14 * v, 'sine');
+          break;
+        }
         case 'confettiPop': {
           this.triggerBoomNoise(now, v, 1200, 0.22);
           [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
@@ -865,6 +962,7 @@ export class AudioService {
           });
           break;
         }
+        // 4) Triumphant 2.5s ascending brass & bell victory stinger with shimmering tail
         case 'victory':
         case 'sfx_scarab_win':
         case 'sfx_leviathan_win':
@@ -872,9 +970,25 @@ export class AudioService {
         case 'sfx_oni_win':
         case 'sfx_golem_win':
         case 'sfx_wyrm_win': {
-          [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-            this.scheduleTone(now + idx * 0.11, 0.34, f, f, 0.24 * v, 'triangle');
+          this.duckMusicTemporarily(2.6);
+          const fanfare = [
+            { t: 0.0, f: 523.25, d: 0.36 }, // C5
+            { t: 0.18, f: 659.25, d: 0.36 }, // E5
+            { t: 0.36, f: 783.99, d: 0.38 }, // G5
+            { t: 0.58, f: 1046.5, d: 1.85 }, // C6 triumphant hold
+          ];
+          fanfare.forEach(({ t, f, d }) => {
+            this.scheduleTone(now + t, d, f, f, 0.19 * v, 'sawtooth', 2600, 'lowpass', 1.4);
+            this.scheduleTone(now + t, d * 1.05, f * 0.5, f * 0.5, 0.14 * v, 'triangle', 1400);
           });
+          // Radiant victory brass chord bed + crystalline bells
+          const chordT = now + 0.58;
+          [523.25, 659.25, 783.99, 1046.5].forEach((f) => {
+            this.scheduleTone(chordT, 1.85, f, f, 0.09 * v, 'triangle', 2200);
+            this.scheduleTone(chordT + 0.04, 1.65, f * 2, f * 2, 0.045 * v, 'sine');
+          });
+          // Shimmering high-hat / chime cascade tail
+          this.scheduleNoiseSweep(chordT, 1.35, 5800, 8200, 0.075 * v, 'highpass', 1.4);
           break;
         }
         default: {

@@ -1,9 +1,10 @@
 import { Player } from '../../game/players/Player';
 import { GameConfig } from '../../game/core/GameConfig';
-import { getCreatureHeroPath, getPieceStyleMeta } from '../../game/board/PieceCatalog';
+import { getCreatureHeroPath } from '../../game/board/PieceCatalog';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
+import { formatOrdinalRank, getLocalizedGuardian, t } from '../../services/I18nService';
 
 export interface ResultsScreenData {
   winner: Player;
@@ -19,26 +20,37 @@ const CROWN_SVG = `
   </svg>
 `;
 
-export function createResultsScreen(data: ResultsScreenData): HTMLElement {
+export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElement {
   const container = document.createElement('div');
   container.className = 'screen-view results-screen active';
   container.id = 'screen-results';
-
-  const isHumanWinner = data.winner.type === 'HUMAN';
 
   const audio = AudioService.getInstance();
   const haptic = HapticService.getInstance();
   const nav = NavigationService.getInstance();
 
-  const sortedPlayers = [...data.allPlayers].sort((a, b) => {
+  const allPlayers = Array.isArray(data?.allPlayers)
+    ? data.allPlayers.filter((p): p is Player => Boolean(p))
+    : [];
+  const rankings = Array.isArray(data?.rankings)
+    ? data.rankings.filter((p): p is Player => Boolean(p))
+    : [];
+
+  const sortedPlayers = [...(allPlayers.length > 0 ? allPlayers : rankings)].sort((a, b) => {
     if (a.rank && b.rank) return a.rank - b.rank;
     if (a.rank) return -1;
     if (b.rank) return 1;
-    const progA = a.pieces.reduce((sum, p) => sum + p.progress, 0);
-    const progB = b.pieces.reduce((sum, p) => sum + p.progress, 0);
+    const progA = (a.pieces || []).reduce((sum, p) => sum + (p?.progress || 0), 0);
+    const progB = (b.pieces || []).reduce((sum, p) => sum + (p?.progress || 0), 0);
     if (progB !== progA) return progB - progA;
-    return b.stats.piecesCaptured - a.stats.piecesCaptured;
+    return (b.stats?.piecesCaptured || 0) - (a.stats?.piecesCaptured || 0);
   });
+
+  const winner: Player | undefined = data?.winner || rankings[0] || sortedPlayers[0];
+  const isHumanWinner = winner ? winner.type === 'HUMAN' : false;
+  const totalTurns = data?.totalTurns ?? 0;
+  const winnerCaptures = winner?.stats?.piecesCaptured ?? 0;
+  const winnerSixes = winner?.stats?.sixesRolled ?? 0;
 
   container.innerHTML = `
     <canvas class="results-confetti-canvas" id="results-confetti-canvas" aria-hidden="true"></canvas>
@@ -47,31 +59,38 @@ export function createResultsScreen(data: ResultsScreenData): HTMLElement {
         <div class="trophy-badge">
           ${CROWN_SVG}
         </div>
-        <h1 class="results-headline">${isHumanWinner ? 'Vitória na Mesa' : 'Fim de Partida'}</h1>
-        <p class="results-sub">${data.winner.name} conquistou o centro do tabuleiro.</p>
+        <h1 class="results-headline">${isHumanWinner ? t('resultsVictoryTitle') : t('resultsGameOverTitle')}</h1>
+        <p class="results-sub">${
+          winner?.name ? t('resultsWinnerSub', { name: winner.name }) : t('resultsFallbackSub')
+        }</p>
       </header>
 
       <main class="results-body">
         <div class="ranking-card">
-          <h3 class="ranking-title">Classificação Final</h3>
+          <h3 class="ranking-title">${t('resultsStandings')}</h3>
           <div class="ranking-list" id="ranking-list">
             ${sortedPlayers
               .map((player, idx) => {
-                const isWin = player.id === data.winner.id;
-                const totalPieces = player.pieces.length || 4;
-                const guardianMeta = getPieceStyleMeta(player.pieceStyle);
+                const isWin = winner ? player.id === winner.id : idx === 0;
+                const totalPieces = player.pieces?.length || 4;
+                const guardianMeta = getLocalizedGuardian(player.pieceStyle);
                 return `
                   <div class="ranking-item ${isWin ? 'winner' : ''}">
-                    <div class="ranking-pos tabular-nums">${idx + 1}º</div>
+                    <div class="ranking-pos tabular-nums">${formatOrdinalRank(idx + 1)}</div>
                     <div class="ranking-avatar" style="border-color: var(--${player.color.toLowerCase()}-player);">
                       <img src="${getCreatureHeroPath(player.pieceStyle)}" alt="${guardianMeta.name}" />
                     </div>
                     <div class="ranking-name-group">
                       <span class="ranking-player-name">${player.name}</span>
-                      <span class="ranking-player-type">${player.type === 'HUMAN' ? 'Jogador Local' : 'CPU Bot'} · ${player.stats.piecesCaptured} capturas</span>
+                      <span class="ranking-player-type">${
+                        player.type === 'HUMAN' ? t('resultsHumanLabel') : t('resultsBotLabel')
+                      } · ${t('resultsCapturesInline', { count: player.stats?.piecesCaptured ?? 0 })}</span>
                     </div>
                     <div class="ranking-stats-mini tabular-nums">
-                      <span>${player.stats.piecesFinished}/${totalPieces} peças</span>
+                      <span>${t('resultsPiecesInline', {
+                        done: player.stats?.piecesFinished ?? 0,
+                        total: totalPieces,
+                      })}</span>
                     </div>
                   </div>
                 `;
@@ -82,26 +101,26 @@ export function createResultsScreen(data: ResultsScreenData): HTMLElement {
 
         <div class="match-stats-grid">
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums">${data.totalTurns}</span>
-            <span class="stat-lbl">Turnos</span>
+            <span class="stat-num tabular-nums">${totalTurns}</span>
+            <span class="stat-lbl">${t('resultsTurns')}</span>
           </div>
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums">${data.winner.stats.piecesCaptured}</span>
-            <span class="stat-lbl">Capturas</span>
+            <span class="stat-num tabular-nums">${winnerCaptures}</span>
+            <span class="stat-lbl">${t('resultsCaptures')}</span>
           </div>
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums">${data.winner.stats.sixesRolled}</span>
-            <span class="stat-lbl">Dados 6</span>
+            <span class="stat-num tabular-nums">${winnerSixes}</span>
+            <span class="stat-lbl">${t('resultsSixes')}</span>
           </div>
         </div>
       </main>
 
       <footer class="results-footer">
         <button class="btn-primary" id="btn-results-rematch">
-          <span>Jogar Novamente</span>
+          <span>${t('resultsPlayAgain')}</span>
         </button>
         <button class="btn-secondary" id="btn-results-menu" style="width: 100%;">
-          <span>Menu Principal</span>
+          <span>${t('resultsMainMenu')}</span>
         </button>
       </footer>
     </div>
@@ -185,7 +204,7 @@ export function createResultsScreen(data: ResultsScreenData): HTMLElement {
     stopConfetti();
     audio.playSfx('button');
     haptic.medium();
-    nav.navigate('PLAYER_SETUP', { mode: data.config?.mode || 'Classic' });
+    nav.navigate('PLAYER_SETUP', { mode: data?.config?.mode || 'Classic' });
   });
 
   container.querySelector('#btn-results-menu')?.addEventListener('click', () => {
