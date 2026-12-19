@@ -602,12 +602,17 @@ export class BoardScene extends Phaser.Scene {
    */
   private getTargetHeightForState(gid: GuardianId, state: PieceState): number {
     const metrics = GUARDIAN_SPRITE_METRICS[gid];
-    // Phone boards render at a fraction of the 720px scene size. Give each Guardian
-    // a little more silhouette area while keeping neighboring track pieces readable.
-    const mobileScale = window.matchMedia('(max-width: 699px)').matches ? 1.5 : 1;
-    if (state === PieceState.BASE) return metrics.yardHeightPx * mobileScale;
-    if (state === PieceState.FINISHED) return metrics.centerHeightPx * mobileScale;
-    return metrics.targetHeightPx * mobileScale;
+    if (!window.matchMedia('(max-width: 699px)').matches) {
+      if (state === PieceState.BASE) return metrics.yardHeightPx;
+      if (state === PieceState.FINISHED) return metrics.centerHeightPx;
+      return metrics.targetHeightPx;
+    }
+
+    // On a phone, main-path tiles render at about 21–26 CSS px. Keep a Guardian's
+    // idle silhouette close to that footprint; yard and finish areas have more room.
+    if (state === PieceState.BASE) return Math.round(metrics.yardHeightPx * 0.96);
+    if (state === PieceState.FINISHED) return Math.round(metrics.centerHeightPx * 0.92);
+    return Math.round(metrics.targetHeightPx * 0.82);
   }
 
   /**
@@ -1574,10 +1579,10 @@ export class BoardScene extends Phaser.Scene {
           // Phone screens compress the art and the exotic home grounds have busy colors.
           // A low-profile obsidian medallion gives every character a crisp silhouette
           // without adding a post-processing pass to the mobile renderer.
-          const medallion = this.add.circle(0, -25, 28, 0x07111f, 0.84);
-          medallion.setStrokeStyle(2.6, pal.glowHex, 0.9);
-          const innerRim = this.add.circle(0, -25, 24, 0x000000, 0);
-          innerRim.setStrokeStyle(1.2, 0xfde68a, 0.56);
+          const medallion = this.add.circle(0, -18, 20, 0x07111f, 0.76);
+          medallion.setStrokeStyle(2, pal.glowHex, 0.86);
+          const innerRim = this.add.circle(0, -18, 17, 0x000000, 0);
+          innerRim.setStrokeStyle(0.9, 0xfde68a, 0.48);
           pawnBody.add([medallion, innerRim, pawnSprite]);
         } else {
           pawnBody.add(pawnSprite);

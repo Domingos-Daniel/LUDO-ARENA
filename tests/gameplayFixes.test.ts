@@ -60,7 +60,7 @@ test('BoardModel keeps 2, 3, and 4 Guardian stacks readable inside a 48x48 tile 
       const dy = Math.abs(pos.y - centerPx.y);
       assert.ok(dx <= 16, `count=${count}: dx=${dx} exceeds 16px`);
       assert.ok(dy <= 12, `count=${count}: dy=${dy} exceeds 12px`);
-      assert.ok(pos.scale >= 0.52 && pos.scale <= 0.64, `count=${count}: scale=${pos.scale} out of 0.52..0.64`);
+      assert.ok(pos.scale >= 0.48 && pos.scale <= 0.6, `count=${count}: scale=${pos.scale} out of 0.48..0.6`);
     }
     // Every stacked piece must have a unique slot coordinate
     const uniqueCoords = new Set(positions.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`));
