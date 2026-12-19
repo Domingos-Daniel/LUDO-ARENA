@@ -602,7 +602,9 @@ export class BoardScene extends Phaser.Scene {
    */
   private getTargetHeightForState(gid: GuardianId, state: PieceState): number {
     const metrics = GUARDIAN_SPRITE_METRICS[gid];
-    const mobileScale = window.matchMedia('(max-width: 699px)').matches ? 1.38 : 1;
+    // Phone boards render at a fraction of the 720px scene size. Give each Guardian
+    // a little more silhouette area while keeping neighboring track pieces readable.
+    const mobileScale = window.matchMedia('(max-width: 699px)').matches ? 1.5 : 1;
     if (state === PieceState.BASE) return metrics.yardHeightPx * mobileScale;
     if (state === PieceState.FINISHED) return metrics.centerHeightPx * mobileScale;
     return metrics.targetHeightPx * mobileScale;
@@ -1568,7 +1570,18 @@ export class BoardScene extends Phaser.Scene {
         const initialFrame = this.getCoherentStaticFrame(gid, initialState);
         const targetHeight = this.getTargetHeightForState(gid, piece.state);
         const pawnSprite = this.add.sprite(0, 6, baseAtlasKey, initialFrame);
-        pawnBody.add(pawnSprite);
+        if (window.matchMedia('(max-width: 699px)').matches) {
+          // Phone screens compress the art and the exotic home grounds have busy colors.
+          // A low-profile obsidian medallion gives every character a crisp silhouette
+          // without adding a post-processing pass to the mobile renderer.
+          const medallion = this.add.circle(0, -25, 28, 0x07111f, 0.84);
+          medallion.setStrokeStyle(2.6, pal.glowHex, 0.9);
+          const innerRim = this.add.circle(0, -25, 24, 0x000000, 0);
+          innerRim.setStrokeStyle(1.2, 0xfde68a, 0.56);
+          pawnBody.add([medallion, innerRim, pawnSprite]);
+        } else {
+          pawnBody.add(pawnSprite);
+        }
 
         // Multi-piece stack badge (sapphire-obsidian & antique gold)
         const badge = this.add.container(22, -46);
@@ -2271,168 +2284,41 @@ export class BoardScene extends Phaser.Scene {
     // Keep full moveTile strip active continuously throughout the path
     this.setPieceAnimationState(visual, 'moveTile', moveHeight, true, {
       loopOverride: -1,
-      durationOverrideMs: Math.max(185, getStepHopDurationMs(false, speed)),
+      // Keep each Guardian's authored movement cadence (4–5 frame wing,
+      // glide, slither or stomp cycle) instead of squeezing the whole strip
+      // into a single 215 ms cell hop. The strip then reads as locomotion
+      // across several cells rather than a rapid pose flicker on every step.
+      durationOverrideMs: Math.max(240, Math.round(manifest.animations.moveTile.durationMs / speed)),
     });
-
-    if (isBaseExit) {
-      this.spawnEntryBurst(visual.container.x, visual.container.y, pal.glowHex, false);
-      audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
-      haptic.medium();
-    }
 
     const isSlither = loco.mode === 'slither';
     const isGlide = loco.mode === 'glide';
     const isHover = loco.mode === 'hover';
+    const isLevitate = loco.mode === 'levitate';
+    const moveDuration = Math.max(1, steps.length) * getStepHopDurationMs(isBaseExit, speed);
+    const moveCycleDuration = Math.max(240, Math.round(manifest.animations.moveTile.durationMs / speed));
+    const startX = visual.container.x;
+    const startY = visual.container.y;
+    const startTime = performance.now();
+    let crossedStepCount = 0;
+    let facingSegment = -1;
+    let lastTrailAt = -Infinity;
 
-    for (let i = 0; i < steps.length; i++) {
-      if (token !== visual.activeMoveToken || !visual.container.scene) {
-        visual.isMoving = false;
-        return;
-      }
-      // If a Fatality grabbed this piece mid-settlement, stop cleanly
-      if (pieceId === this.activeFatalityAttackerId || pieceId === this.activeFatalityVictimId) {
-        visual.isMoving = false;
-        return;
-      }
+    if (isBaseExit) {
+      this.spawnEntryBurst(startX, startY, pal.glowHex, false);
+      haptic.medium();
+    }
+    // One movement cue for the whole run; per-cell SFX made fast rolls sound like repeated jumps.
+    audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
 
-      const startX = visual.container.x;
-      const startY = visual.container.y;
-      const target = steps[i];
-      const isLastStep = i === steps.length - 1;
-      const hopDuration = getStepHopDurationMs(isBaseExit, speed);
-      const hopApex = isBaseExit ? loco.baseExitApex : loco.hopApex;
-      const hopScaleBoost = isBaseExit ? 0.16 : isSlither ? 0 : 0.09;
-      const moveDx = target.x - startX;
-      const moveDy = target.y - startY;
-      const isMostlyHorizontal = Math.abs(moveDx) >= Math.abs(moveDy);
-      let trailTick = 0;
-
-      // Always face the next tile before moving (never walks backwards!)
-      this.updateFacing(visual, startX, target.x);
-
-      await new Promise<void>((resolve) => {
-        this.tweens.addCounter({
-          from: 0,
-          to: 1,
-          duration: hopDuration,
-          ease: 'Linear',
-          onUpdate: (tween) => {
-            if (token !== visual.activeMoveToken || !visual.container.scene) return;
-            const t = tween.getValue() ?? 0;
-            const travelEase = isSlither || isGlide
-              ? t
-              : Phaser.Math.Easing.Sine.InOut(t);
-            const curX = Phaser.Math.Linear(startX, target.x, travelEase);
-            const curY = Phaser.Math.Linear(startY, target.y, travelEase);
-            visual.container.setPosition(curX, curY);
-
-            if (isSlither && !isBaseExit) {
-              // Authentic grounded serpentine slither: ZERO hop, sinusoidal wave & horizontal stretch!
-              const wave = Math.sin(t * Math.PI * 3);
-              const env = Math.sin(t * Math.PI);
-              visual.pawnBody.y = 0;
-              if (isMostlyHorizontal) {
-                visual.pawnBody.x = 0;
-                visual.pawnBody.y = wave * (loco.wiggleAmp * 0.42) * env;
-              } else {
-                visual.pawnBody.x = wave * loco.wiggleAmp * env;
-              }
-              visual.pawnBody.angle = wave * 7.5 * env;
-              const stretch = Math.abs(Math.cos(t * Math.PI * 3)) * 0.08 * env;
-              visual.pawnBody.setScale(1 + stretch, 1 - stretch * 0.7);
-              visual.shadow.setScale(1.08 + stretch, 1.0);
-              visual.shadow.setAlpha(0.56);
-
-              if (Math.floor(t * 5) > trailTick) {
-                trailTick++;
-                const trail = this.add.circle(curX, curY + 7, Phaser.Math.Between(3, 5), loco.trailColor, 0.45);
-                this.effectsLayer.add(trail);
-                this.tweens.add({
-                  targets: trail,
-                  alpha: 0,
-                  scale: 0.2,
-                  duration: Math.round(280 / speed),
-                  onComplete: () => trail.destroy(),
-                });
-              }
-            } else if (isGlide && !isBaseExit) {
-              // Low hydro-wave glide for Void Leviathan
-              const wave = Math.sin(t * Math.PI * 2);
-              const env = Math.sin(t * Math.PI);
-              visual.pawnBody.x = isMostlyHorizontal ? 0 : wave * loco.wiggleAmp * env;
-              visual.pawnBody.y = hopApex * env;
-              visual.pawnBody.angle = wave * 4 * env;
-              visual.pawnBody.setScale(1 + 0.05 * env, 1 - 0.03 * env);
-              visual.shadow.setScale(1.06, 0.96);
-              visual.shadow.setAlpha(0.5);
-
-              if (Math.floor(t * 4) > trailTick) {
-                trailTick++;
-                const ripple = this.add.circle(curX, curY + 6, 8, loco.trailColor, 0.2);
-                ripple.setStrokeStyle(1.6, 0xbae6fd, 0.7);
-                this.effectsLayer.add(ripple);
-                this.tweens.add({
-                  targets: ripple,
-                  scale: 2.2,
-                  alpha: 0,
-                  duration: Math.round(320 / speed),
-                  onComplete: () => ripple.destroy(),
-                });
-              }
-            } else {
-              // Split parabolic arc for swoop / hover / stomp
-              const arc =
-                t < 0.5
-                  ? Phaser.Math.Easing.Quadratic.Out(t * 2)
-                  : 1 - Phaser.Math.Easing.Quadratic.In((t - 0.5) * 2);
-
-              visual.pawnBody.x = 0;
-              visual.pawnBody.y = hopApex * arc;
-              visual.pawnBody.angle = isHover ? Math.sin(t * Math.PI) * (moveDx >= 0 ? 5 : -5) : 0;
-              visual.pawnBody.setScale(
-                1 - 0.04 * arc + hopScaleBoost * arc,
-                1 + 0.08 * arc + hopScaleBoost * arc
-              );
-              visual.shadow.setScale(1 - 0.42 * arc, 1 - 0.42 * arc);
-              visual.shadow.setAlpha(0.54 - 0.28 * arc);
-            }
-          },
-          onComplete: () => {
-            if (visual.container.scene) {
-              visual.container.setPosition(target.x, target.y);
-              visual.restX = target.x;
-              visual.restY = target.y;
-              visual.pawnBody.x = 0;
-              visual.pawnBody.y = 0;
-              visual.pawnBody.angle = 0;
-              visual.pawnBody.setScale(1, 1);
-              visual.shadow.setScale(1.06, 1.06);
-              visual.shadow.setAlpha(0.56);
-            }
-            resolve();
-          },
-        });
-      });
-
-      if (token !== visual.activeMoveToken || !visual.container.scene) {
-        visual.isMoving = false;
-        return;
-      }
-
-      if (!isSlither) {
+    const onCellCrossed = (index: number) => {
+      const target = steps[index];
+      const isLastStep = index === steps.length - 1;
+      if (loco.mode === 'stomp' || (isLastStep && !isSlither && !isLevitate)) {
         this.spawnStepDust(target.x, target.y, pal.glowHex, isBaseExit || isFinish);
       }
-      if (isBaseExit) {
-        this.spawnEntryBurst(target.x, target.y, pal.glowHex, false);
-      }
-
-      if (!isLastStep) {
-        audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
-        haptic.light();
-        if (!isSlither && !isGlide) {
-          await this.playLandingSquash(visual, loco.mode === 'stomp', speed);
-        }
-      } else {
+      if (isBaseExit) this.spawnEntryBurst(target.x, target.y, pal.glowHex, false);
+      if (isLastStep) {
         if (!isFinish) {
           if (landedOnSafeTile && !isBaseExit) {
             audio.playSfx('safeTile');
@@ -2441,12 +2327,160 @@ export class BoardScene extends Phaser.Scene {
             audio.playSfx('pieceLand');
           }
         }
-        haptic.light();
-        if (!isSlither && !isGlide) {
-          await this.playLandingSquash(visual, isBaseExit || isFinish || loco.mode === 'stomp', speed);
-        }
       }
+      haptic.light();
+    };
+
+    await new Promise<void>((resolve) => {
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration: moveDuration,
+        // Ease the entire move once, not every square. This preserves momentum through the route.
+        ease: 'Sine.easeInOut',
+        onUpdate: (tween) => {
+          if (token !== visual.activeMoveToken || !visual.container.scene) return;
+          if (pieceId === this.activeFatalityAttackerId || pieceId === this.activeFatalityVictimId) return;
+
+          const progress = Phaser.Math.Clamp(tween.getValue() ?? 0, 0, 1);
+          const routePosition = progress * steps.length;
+          const segment = Math.min(steps.length - 1, Math.floor(routePosition));
+          const segmentProgress = progress >= 1 ? 1 : routePosition - segment;
+          const segmentStart = segment === 0 ? { x: startX, y: startY } : steps[segment - 1];
+          const target = steps[segment];
+
+          if (segment !== facingSegment) {
+            this.updateFacing(visual, segmentStart.x, target.x);
+            facingSegment = segment;
+          }
+
+          const curX = Phaser.Math.Linear(segmentStart.x, target.x, segmentProgress);
+          const curY = Phaser.Math.Linear(segmentStart.y, target.y, segmentProgress);
+          visual.container.setPosition(curX, curY);
+
+          const elapsed = Math.max(0, performance.now() - startTime);
+          const phase = (elapsed / moveCycleDuration) * Math.PI * 2;
+          const wave = Math.sin(phase);
+          const arc = Math.sin(Math.PI * progress);
+          if (isSlither) {
+            // Grounded undulation continues across the full route; there is no hop at cell centers.
+            const stretch = Math.abs(Math.cos(phase)) * 0.035;
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = 0;
+            visual.pawnBody.angle = wave * 4.2;
+            visual.pawnBody.setScale(1 + stretch, 1 - stretch * 0.55);
+            visual.shadow.setScale(1.06 + stretch * 0.5, 1.0);
+            visual.shadow.setAlpha(0.56);
+
+            if (elapsed - lastTrailAt >= 150) {
+              lastTrailAt = elapsed;
+              const trail = this.add.circle(curX, curY + 7, Phaser.Math.Between(3, 5), loco.trailColor, 0.38);
+              this.effectsLayer.add(trail);
+              this.tweens.add({
+                targets: trail,
+                alpha: 0,
+                scale: 0.2,
+                duration: Math.round(280 / speed),
+                onComplete: () => trail.destroy(),
+              });
+            }
+          } else if (isGlide) {
+            // The Leviathan rises and settles once over the move, gliding continuously between cells.
+            const lift = isBaseExit ? loco.baseExitApex : loco.hopApex;
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = lift * arc + wave * 1.4;
+            visual.pawnBody.angle = wave * 2.4;
+            visual.pawnBody.setScale(1 + Math.abs(wave) * 0.018, 1 - Math.abs(wave) * 0.012);
+            visual.shadow.setScale(1.06, 0.96);
+            visual.shadow.setAlpha(0.5);
+
+            if (elapsed - lastTrailAt >= 180) {
+              lastTrailAt = elapsed;
+              const ripple = this.add.circle(curX, curY + 6, 8, loco.trailColor, 0.2);
+              ripple.setStrokeStyle(1.6, 0xbae6fd, 0.7);
+              this.effectsLayer.add(ripple);
+              this.tweens.add({
+                targets: ripple,
+                scale: 2.2,
+                alpha: 0,
+                duration: Math.round(320 / speed),
+                onComplete: () => ripple.destroy(),
+              });
+            }
+          } else if (isLevitate) {
+            // The Golem holds a stable floating height and gentle core pulse for the whole route.
+            const entryLift = isBaseExit ? (loco.baseExitApex - loco.hopApex) * arc : 0;
+            const bob = Math.sin(phase * 0.7) * loco.wiggleAmp;
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = loco.hopApex + entryLift + bob;
+            visual.pawnBody.angle = Math.sin(phase * 0.65) * 1.1;
+            visual.pawnBody.setScale(1 + wave * 0.016, 1 - wave * 0.016);
+            visual.shadow.setScale(0.9, 0.84);
+            visual.shadow.setAlpha(0.36);
+          } else if (isHover) {
+            // Scarab wings hold altitude; a small base-exit arc is followed by steady hover.
+            const entryLift = isBaseExit ? (loco.baseExitApex - loco.hopApex) * arc : 0;
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = loco.hopApex + entryLift + wave * loco.wiggleAmp;
+            visual.pawnBody.angle = wave * 3.2;
+            visual.pawnBody.setScale(1 + Math.abs(wave) * 0.018, 1 - Math.abs(wave) * 0.014);
+            visual.shadow.setScale(0.96, 0.88);
+            visual.shadow.setAlpha(0.42);
+          } else if (loco.mode === 'swoop') {
+            // Phoenix performs one continuous flight arc and one final approach instead of hopping each tile.
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = isBaseExit
+              ? loco.baseExitApex * arc
+              : loco.hopApex * (0.45 + 0.55 * arc);
+            visual.pawnBody.angle = progress > 0.76 ? (progress - 0.76) * 24 : 0;
+            visual.pawnBody.setScale(1 + Math.abs(wave) * 0.025, 1 - Math.abs(wave) * 0.018);
+            visual.shadow.setScale(1 - 0.24 * arc, 1 - 0.24 * arc);
+            visual.shadow.setAlpha(0.5 - 0.18 * arc);
+          } else {
+            // Oni runs with a compact, rhythmic footfall. Heavy impact is reserved for the destination.
+            const footfall = Math.max(0, Math.sin(phase * 1.6));
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = -2.4 * footfall;
+            visual.pawnBody.angle = wave * 1.2;
+            visual.pawnBody.setScale(1 + footfall * 0.018, 1 - footfall * 0.035);
+            visual.shadow.setScale(1.05, 1.0);
+            visual.shadow.setAlpha(0.56);
+          }
+
+          const completedSteps = Math.min(steps.length, Math.floor(progress * steps.length + 1e-7));
+          while (crossedStepCount < completedSteps) {
+            onCellCrossed(crossedStepCount++);
+          }
+        },
+        onComplete: () => {
+          if (visual.container.scene) {
+            visual.container.setPosition(steps[steps.length - 1].x, steps[steps.length - 1].y);
+            visual.restX = steps[steps.length - 1].x;
+            visual.restY = steps[steps.length - 1].y;
+            while (crossedStepCount < steps.length) onCellCrossed(crossedStepCount++);
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = isLevitate ? loco.hopApex : 0;
+            visual.pawnBody.angle = 0;
+            visual.pawnBody.setScale(1, 1);
+            visual.shadow.setScale(1.06, 1.06);
+            visual.shadow.setAlpha(0.56);
+          }
+          resolve();
+        },
+      });
+    });
+
+    if (token !== visual.activeMoveToken || !visual.container.scene) {
+      visual.isMoving = false;
+      return;
     }
+    if (pieceId === this.activeFatalityAttackerId || pieceId === this.activeFatalityVictimId) {
+      visual.isMoving = false;
+      return;
+    }
+
+    // Only the grounded Oni gets a weighty squash, once at the destination.
+    if (loco.mode === 'stomp') await this.playLandingSquash(visual, isBaseExit || isFinish, speed);
 
     visual.isMoving = false;
     if (token !== visual.activeMoveToken || !visual.container.scene) return;

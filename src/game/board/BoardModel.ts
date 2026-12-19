@@ -124,17 +124,18 @@ export class BoardModel {
 
   private calculateStackOffset(index: number, total: number): { x: number; y: number; scale: number } {
     if (total === 2) {
-      return index === 0 ? { x: -11, y: 2, scale: 0.56 } : { x: 11, y: 2, scale: 0.56 };
+      return index === 0 ? { x: -15, y: 2, scale: 0.64 } : { x: 15, y: 2, scale: 0.64 };
     }
     if (total === 3) {
-      if (index === 0) return { x: 0, y: -9, scale: 0.46 };
-      if (index === 1) return { x: -11, y: 9, scale: 0.46 };
-      return { x: 11, y: 9, scale: 0.46 };
+      if (index === 0) return { x: 0, y: -10, scale: 0.56 };
+      if (index === 1) return { x: -14, y: 10, scale: 0.56 };
+      return { x: 14, y: 10, scale: 0.56 };
     }
-    // 4+ pieces neatly clustered inside the tile footprint
-    const x = index % 2 === 0 ? -10 : 10;
-    const y = index < 2 ? -8 : 8;
-    return { x, y, scale: 0.42 };
+    // Keep a compact, readable four-piece diamond instead of shrinking each Guardian
+    // until its identity is lost on a phone screen.
+    const x = index % 2 === 0 ? -12 : 12;
+    const y = index < 2 ? -10 : 10;
+    return { x, y, scale: 0.52 };
   }
 
   private calculateCenterOffset(color: PlayerColor, index: number): { x: number; y: number } {

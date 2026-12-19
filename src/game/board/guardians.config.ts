@@ -625,7 +625,7 @@ export function getFatalityStageScale(reduced: boolean): number {
   return reduced ? 1.24 : 1.46;
 }
 
-export type LocomotionMode = 'slither' | 'glide' | 'hover' | 'swoop' | 'stomp';
+export type LocomotionMode = 'slither' | 'glide' | 'hover' | 'swoop' | 'stomp' | 'levitate';
 
 export interface LocomotionProfile {
   mode: LocomotionMode;
@@ -649,8 +649,8 @@ export const GUARDIAN_LOCOMOTION: Record<GuardianId, LocomotionProfile> = {
   'void-leviathan': { mode: 'glide', hopApex: -5, baseExitApex: -22, wiggleAmp: 4.0, trailColor: 0x38bdf8 },
   'chrono-scarab': { mode: 'hover', hopApex: -12, baseExitApex: -34, wiggleAmp: 2.2, trailColor: 0xfacc15 },
   'solar-phoenix': { mode: 'swoop', hopApex: -30, baseExitApex: -52, wiggleAmp: 0, trailColor: 0xf97316 },
-  'shadow-oni': { mode: 'stomp', hopApex: -26, baseExitApex: -48, wiggleAmp: 0, trailColor: 0xa855f7 },
-  'astral-golem': { mode: 'stomp', hopApex: -22, baseExitApex: -44, wiggleAmp: 0, trailColor: 0xc084fc },
+  'shadow-oni': { mode: 'stomp', hopApex: -4, baseExitApex: -10, wiggleAmp: 0, trailColor: 0xa855f7 },
+  'astral-golem': { mode: 'levitate', hopApex: -16, baseExitApex: -32, wiggleAmp: 1.8, trailColor: 0xc084fc },
 };
 
 export interface CleanFatalityStageFrames {

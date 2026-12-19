@@ -23,6 +23,7 @@ export class Dice3D {
   private currentValue = 1;
   private onRollClick?: () => void;
   private rafId: number | null = null;
+  private visibilityResumeHandler: (() => void) | null = null;
 
   // Cumulative 3D Euler angles so every roll tumbles forward naturally from its resting pose
   private rotX = 0;
@@ -137,6 +138,16 @@ export class Dice3D {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.visibilityResumeHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityResumeHandler);
+      this.visibilityResumeHandler = null;
+    }
+    this.wrapperEl?.classList.remove('rolling');
+    this.sceneEl.style.transform = '';
+    this.sceneEl.style.transition = '';
+    this.shadowEl.style.transform = '';
+    this.shadowEl.style.opacity = '';
+    this.isRolling = false;
 
     const finalValue = Math.max(1, Math.min(6, Math.round(targetValue)));
     this.isRolling = true;
@@ -165,20 +176,22 @@ export class Dice3D {
     const startY = this.rotY;
     const startZ = this.rotZ;
 
-    // Energetic, varied multi-revolution 3D tumble (always forward, never stiff/linear)
+    // A readable full tumble on both axes. Extra revolutions created a blurry
+    // stacked-dice look at phone scale, so vary direction rather than count.
     const dirX = Math.random() > 0.25 ? 1 : -1;
     const dirY = Math.random() > 0.5 ? 1 : -1;
     const dirZ = Math.random() > 0.5 ? 1 : -1;
 
-    const revX = 360 * (2 + Math.floor(Math.random() * 2)); // 2-3 full X turns
-    const revY = 360 * (2 + Math.floor(Math.random() * 2)); // 2-3 full Y turns
-    const revZ = 360 * 1; // 1 full Z twist that levels cleanly to 0
+    const revX = 360;
+    const revY = 360;
+    const revZ = 360;
 
     const endX = Math.round(startX / 360) * 360 + dirX * revX + target.x;
     const endY = Math.round(startY / 360) * 360 + dirY * revY + target.y;
     const endZ = Math.round(startZ / 360) * 360 + dirZ * revZ;
 
-    const totalDuration = Math.round(760 / Math.max(1, speedMultiplier));
+    const safeSpeed = Number.isFinite(speedMultiplier) ? Math.max(0.75, Math.min(1.5, speedMultiplier)) : 1;
+    const totalDuration = Math.round(980 / safeSpeed);
     const impactRatio = 0.72;
     const isNarrow = typeof window !== 'undefined' && window.innerWidth < 900;
     const peakHeight = isNarrow ? 18 : 28;
@@ -186,6 +199,13 @@ export class Dice3D {
     let impactTriggered = false;
 
     const startTime = performance.now();
+    const finishAfterBackgroundPause = () => {
+      if (document.visibilityState !== 'visible' || this.rafId === null) return;
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+      tick(performance.now());
+    };
+    this.visibilityResumeHandler = finishAfterBackgroundPause;
     this.sceneEl.style.transition = 'none';
     this.cubeEl.style.transition = 'none';
 
@@ -254,6 +274,10 @@ export class Dice3D {
         this.rafId = requestAnimationFrame(tick);
       } else {
         this.rafId = null;
+        document.removeEventListener('visibilitychange', finishAfterBackgroundPause);
+        if (this.visibilityResumeHandler === finishAfterBackgroundPause) {
+          this.visibilityResumeHandler = null;
+        }
         this.wrapperEl?.classList.remove('rolling');
         this.applyRotation(endX, endY, endZ);
         this.sceneEl.style.transform = '';
@@ -266,6 +290,7 @@ export class Dice3D {
       }
     };
 
+    document.addEventListener('visibilitychange', finishAfterBackgroundPause);
     this.rafId = requestAnimationFrame(tick);
   }
 

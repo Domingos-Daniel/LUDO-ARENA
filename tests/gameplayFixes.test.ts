@@ -44,7 +44,7 @@ function makePiece(
   };
 }
 
-test('BoardModel stacks 2, 3, and 4 pieces cleanly inside a 48x48 tile footprint', () => {
+test('BoardModel keeps 2, 3, and 4 Guardian stacks readable inside a 48x48 tile footprint', () => {
   const model = new BoardModel(720); // cellSize = 48
   const tilePos = 4;
   const centerCoord = MAIN_PATH_GRID_COORDS[tilePos];
@@ -58,9 +58,9 @@ test('BoardModel stacks 2, 3, and 4 pieces cleanly inside a 48x48 tile footprint
     for (const pos of positions) {
       const dx = Math.abs(pos.x - centerPx.x);
       const dy = Math.abs(pos.y - centerPx.y);
-      assert.ok(dx <= 12, `count=${count}: dx=${dx} exceeds 12px`);
+      assert.ok(dx <= 16, `count=${count}: dx=${dx} exceeds 16px`);
       assert.ok(dy <= 12, `count=${count}: dy=${dy} exceeds 12px`);
-      assert.ok(pos.scale >= 0.42 && pos.scale <= 0.56, `count=${count}: scale=${pos.scale} out of 0.42..0.56`);
+      assert.ok(pos.scale >= 0.52 && pos.scale <= 0.64, `count=${count}: scale=${pos.scale} out of 0.52..0.64`);
     }
     // Every stacked piece must have a unique slot coordinate
     const uniqueCoords = new Set(positions.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`));
@@ -97,6 +97,19 @@ test('venomous-wyrm uses grounded slither locomotion with zero hop apex', () => 
   assert.equal(wyrm.mode, 'slither');
   assert.equal(wyrm.hopApex, 0);
   assert.ok(wyrm.wiggleAmp > 0);
+});
+
+test('all guardians have distinct locomotion and the Astral Golem levitates', () => {
+  const modes = GUARDIAN_IDS.map((gid) => GUARDIAN_LOCOMOTION[gid].mode);
+  assert.equal(new Set(modes).size, GUARDIAN_IDS.length, 'Each guardian should communicate a distinct movement archetype');
+  assert.equal(GUARDIAN_LOCOMOTION['shadow-oni'].mode, 'stomp');
+  assert.ok(Math.abs(GUARDIAN_LOCOMOTION['shadow-oni'].hopApex) <= 5, 'Oni should run with a compact footfall, not leap');
+  assert.equal(GUARDIAN_LOCOMOTION['astral-golem'].mode, 'levitate');
+  assert.ok(GUARDIAN_LOCOMOTION['astral-golem'].hopApex < 0);
+  assert.equal(GUARDIAN_LOCOMOTION['venomous-wyrm'].mode, 'slither');
+  assert.equal(GUARDIAN_LOCOMOTION['void-leviathan'].mode, 'glide');
+  assert.equal(GUARDIAN_LOCOMOTION['solar-phoenix'].mode, 'swoop');
+  assert.equal(GUARDIAN_LOCOMOTION['chrono-scarab'].mode, 'hover');
 });
 
 test('GUARDIAN_FATALITY_STAGES defines coherent baseAtlas windup/strike/climax frames for all 6 guardians', () => {
