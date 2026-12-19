@@ -50,7 +50,13 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
           <span class="debug-label">${t('debugPowerTerrain')}</span>
           <div class="debug-row">
             <button type="button" class="debug-btn-action" id="btn-debug-own-rune">${t('debugPowerOwnRune')}</button>
+            <button type="button" class="debug-btn-action" id="btn-debug-own-rune-2">${t('debugPowerOwnRune2')}</button>
+            <button type="button" class="debug-btn-action" id="btn-debug-own-rune-3">${t('debugPowerOwnRune3')}</button>
+          </div>
+          <div class="debug-row">
             <button type="button" class="debug-btn-action" id="btn-debug-rival-rune">${t('debugPowerRivalRune')}</button>
+            <button type="button" class="debug-btn-action" id="btn-debug-rival-rune-2">${t('debugPowerRivalRune2')}</button>
+            <button type="button" class="debug-btn-action" id="btn-debug-rival-rune-3">${t('debugPowerRivalRune3')}</button>
           </div>
         </div>
       ` : ''}
@@ -124,8 +130,8 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
     });
   });
 
-  const testTerrainLanding = (targetRival: boolean) => {
-    const cellIndex = engine.debugPrepareGuardianTerrainLanding(targetRival);
+  const testTerrainLanding = (targetRival: boolean, runeIndex = 0) => {
+    const cellIndex = engine.debugPrepareGuardianTerrainLanding(targetRival, runeIndex);
     if (cellIndex === null) {
       statusEl.textContent = t('debugPowerRuneFail');
       return;
@@ -136,7 +142,11 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
     panel.classList.remove('open');
   };
   panel.querySelector('#btn-debug-own-rune')?.addEventListener('click', () => testTerrainLanding(false));
+  panel.querySelector('#btn-debug-own-rune-2')?.addEventListener('click', () => testTerrainLanding(false, 1));
+  panel.querySelector('#btn-debug-own-rune-3')?.addEventListener('click', () => testTerrainLanding(false, 2));
   panel.querySelector('#btn-debug-rival-rune')?.addEventListener('click', () => testTerrainLanding(true));
+  panel.querySelector('#btn-debug-rival-rune-2')?.addEventListener('click', () => testTerrainLanding(true, 1));
+  panel.querySelector('#btn-debug-rival-rune-3')?.addEventListener('click', () => testTerrainLanding(true, 2));
 
   const triggerDebugKill = (style?: PieceStyleId) => {
     haptic.medium();

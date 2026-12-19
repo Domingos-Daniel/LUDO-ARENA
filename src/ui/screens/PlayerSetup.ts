@@ -12,7 +12,6 @@ import {
   buildTournamentMatchConfig,
   createTournamentState,
 } from '../../game/modes/TournamentManager';
-import { getGuardianTerrainProfile } from '../../game/modes/PowerTerrain';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
@@ -100,6 +99,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   };
 
   const isTournamentMode = mode === 'Tournament';
+  const showFatalityDetails = mode !== 'Power' && mode !== 'Tournament';
 
   container.innerHTML = `
     <header class="screen-top-nav">
@@ -237,15 +237,9 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
             </div>
             <input type="text" class="slot-name-input" value="${slot.name}" maxlength="16" aria-label="${t('setupPlayerNameLabel')}" />
             <span class="slot-selected-guardian">${guardianLoc.name}</span>
-            <span class="slot-kill-badge">
+            ${showFatalityDetails ? `<span class="slot-kill-badge">
               <strong>${guardianLoc.name}</strong> · ${t('setupKillPrefix')}: <strong>${guardianLoc.fatalityName}</strong> — ${guardianLoc.fatalityDesc}
-            </span>
-            ${mode === 'Power' ? `
-              <span class="slot-power-terrain-note">
-                ${t(`powerTerrainBlessing${getGuardianTerrainProfile(slot.pieceStyle).blessing}` as Parameters<typeof t>[0])}
-                · ${t('powerTerrainTrapSummary', { steps: getGuardianTerrainProfile(slot.pieceStyle).trapSteps })}
-              </span>
-            ` : ''}
+            </span>` : ''}
           </div>
           <div class="slot-controls-col">
             <select class="slot-select slot-type-select" aria-label="${t('setupPlayerTypeLabel')}" ${

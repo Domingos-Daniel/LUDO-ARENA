@@ -26,7 +26,7 @@ import {
   createBotPowerHand,
   createInitialPowerSlots,
 } from '../modes/PowerCatalog';
-import { getGuardianTerrainCell, getGuardianTerrainProfile } from '../modes/PowerTerrain';
+import { getGuardianTerrainCells, getGuardianTerrainProfile, getPortalDestinationCell } from '../modes/PowerTerrain';
 
 export class GameEngine {
   private events: GameEventBus;
@@ -701,33 +701,43 @@ export class GameEngine {
     targetPosition: number
   ): void {
     if (!this.isGuardianTerrainEnabled() || targetState !== PieceState.BOARD || targetPosition < 0) return;
-    const owner = this.state.players.find((candidate) => getGuardianTerrainCell(candidate.color) === targetPosition);
+    const owner = this.state.players.find((candidate) => getGuardianTerrainCells(candidate.color).includes(targetPosition));
     if (!owner) return;
 
-    const profile = getGuardianTerrainProfile(owner.pieceStyle);
+    const runeIndex = getGuardianTerrainCells(owner.color).indexOf(targetPosition);
+    const profile = getGuardianTerrainProfile(owner.pieceStyle, runeIndex);
     const isOwner = owner.id === player.id;
     const fromPosition = targetPosition;
     let stepDelta = 0;
-    let effect: 'BOOST' | 'SHIELD' | 'WALL' | 'TRAP';
+    let effect = profile.effect;
 
-    if (!isOwner) {
+    if (effect === 'TRAP') {
       const nextProgress = Math.max(0, piece.progress - profile.trapSteps);
       stepDelta = nextProgress - piece.progress;
       piece.progress = nextProgress;
       piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
-      effect = 'TRAP';
-    } else if (profile.blessing === 'BOOST') {
+    } else if (effect === 'BOOST') {
       const nextProgress = Math.min(50, piece.progress + 2);
       stepDelta = nextProgress - piece.progress;
       piece.progress = nextProgress;
       piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
-      effect = 'BOOST';
-    } else if (profile.blessing === 'SHIELD') {
+    } else if (effect === 'SHIELD') {
       piece.shielded = true;
-      effect = 'SHIELD';
-    } else {
+    } else if (effect === 'WALL') {
       piece.isWall = true;
-      effect = 'WALL';
+    } else if (effect === 'POISON') {
+      piece.frozen = true;
+      piece.frozenUntilTurn = this.state.currentTurn + this.state.players.length;
+    } else if (effect === 'PORTAL') {
+      const portalCells = this.state.players.flatMap((candidate) =>
+        getGuardianTerrainCells(candidate.color).filter((cell) => {
+          const index = getGuardianTerrainCells(candidate.color).indexOf(cell);
+          return getGuardianTerrainProfile(candidate.pieceStyle, index).effect === 'PORTAL';
+        })
+      );
+      const destination = getPortalDestinationCell(targetPosition, portalCells) ?? (targetPosition + 26) % 52;
+      piece.boardPosition = destination;
+      piece.progress = (destination - COLOR_PATHS[piece.color].startIndex + 52) % 52;
     }
 
     this.events.emit(GameEventType.POWER_TERRAIN_TRIGGERED, {
@@ -978,6 +988,13 @@ export class GameEngine {
   private endTurn(wasTimeout: boolean = false, reason?: string): void {
     if (this.state.phase === TurnPhase.GAME_OVER) return;
 
+    const endingPlayer = this.getActivePlayer();
+    endingPlayer.pieces.forEach((piece) => {
+      if (piece.frozen && piece.frozenUntilTurn === this.state.currentTurn) {
+        piece.frozen = false;
+        piece.frozenUntilTurn = undefined;
+      }
+    });
     this.clearTurnTimer();
     const myToken = ++this.turnToken;
     this.state.phase = TurnPhase.TURN_END;
@@ -1159,7 +1176,7 @@ export class GameEngine {
   }
 
   /** Development-only fixture: stage a human pawn one step before a friendly or rival Power rune. */
-  public debugPrepareGuardianTerrainLanding(targetRival: boolean): number | null {
+  public debugPrepareGuardianTerrainLanding(targetRival: boolean, runeIndex = 0): number | null {
     if (!this.isGuardianTerrainEnabled() || this.state.phase === TurnPhase.GAME_OVER) return null;
     const actor = this.state.players.find((player) => player.type === 'HUMAN' && !player.isWinner);
     if (!actor) return null;
@@ -1184,7 +1201,8 @@ export class GameEngine {
       candidate.frozen = false;
       candidate.isWall = false;
     }));
-    const cellIndex = getGuardianTerrainCell(owner.color);
+    const runes = getGuardianTerrainCells(owner.color);
+    const cellIndex = runes[Math.max(0, Math.min(runes.length - 1, Math.floor(runeIndex)))];
     const sourcePosition = (cellIndex + 51) % 52;
     piece.state = PieceState.BOARD;
     piece.boardPosition = sourcePosition;

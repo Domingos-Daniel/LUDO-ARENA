@@ -3,35 +3,59 @@ import { COLOR_PATHS, SAFE_CELL_INDICES } from '../board/BoardPath';
 import { PieceStyleId } from '../board/PieceCatalog';
 import { normalizeGuardianId } from '../board/guardians.config';
 
-export type GuardianTerrainBlessing = 'BOOST' | 'SHIELD' | 'WALL';
+export type GuardianTerrainEffect = 'BOOST' | 'SHIELD' | 'WALL' | 'TRAP' | 'POISON' | 'PORTAL';
 
 export interface GuardianTerrainProfile {
   icon: string;
   accent: number;
-  blessing: GuardianTerrainBlessing;
+  effect: GuardianTerrainEffect;
   trapSteps: number;
 }
 
-const TERRAIN_PROFILES: Record<string, GuardianTerrainProfile> = {
-  'chrono-scarab': { icon: '⏩', accent: 0xd6a84b, blessing: 'BOOST', trapSteps: 2 },
-  'void-leviathan': { icon: '🛡', accent: 0x38bdf8, blessing: 'SHIELD', trapSteps: 3 },
-  'solar-phoenix': { icon: '🚀', accent: 0xfb923c, blessing: 'BOOST', trapSteps: 2 },
-  'shadow-oni': { icon: '🧱', accent: 0xa78bfa, blessing: 'WALL', trapSteps: 1 },
-  'astral-golem': { icon: '🛡', accent: 0xc4b5fd, blessing: 'SHIELD', trapSteps: 2 },
-  'venomous-wyrm': { icon: '☠', accent: 0x4ade80, blessing: 'WALL', trapSteps: 2 },
+const TERRAIN_PROFILES: Record<string, Omit<GuardianTerrainProfile, 'effect'> & { effects: GuardianTerrainEffect[] }> = {
+  'chrono-scarab': { icon: '⏩', accent: 0xd6a84b, effects: ['BOOST', 'POISON', 'SHIELD'], trapSteps: 2 },
+  'void-leviathan': { icon: '🛡', accent: 0x38bdf8, effects: ['SHIELD', 'PORTAL', 'TRAP'], trapSteps: 2 },
+  'solar-phoenix': { icon: '🚀', accent: 0xfb923c, effects: ['BOOST', 'SHIELD', 'PORTAL'], trapSteps: 2 },
+  'shadow-oni': { icon: '🧱', accent: 0xa78bfa, effects: ['WALL', 'TRAP', 'POISON'], trapSteps: 2 },
+  'astral-golem': { icon: '🛡', accent: 0xc4b5fd, effects: ['SHIELD', 'WALL', 'TRAP'], trapSteps: 2 },
+  'venomous-wyrm': { icon: '☠', accent: 0x4ade80, effects: ['POISON', 'BOOST', 'PORTAL'], trapSteps: 2 },
 };
 
-/** One Power landmark per territory, four steps after its safe start square. */
-export function getGuardianTerrainCell(color: PlayerColor): number {
-  return (COLOR_PATHS[color].startIndex + 4) % 52;
+/** Three Power runes per territory, away from start and star safe cells. */
+const GUARDIAN_TERRAIN_OFFSETS = [4, 6, 10] as const;
+
+export function getGuardianTerrainCells(color: PlayerColor): number[] {
+  const startIndex = COLOR_PATHS[color].startIndex;
+  return GUARDIAN_TERRAIN_OFFSETS.map((offset) => (startIndex + offset) % 52);
 }
 
-export function getGuardianTerrainProfile(style: PieceStyleId | string): GuardianTerrainProfile {
-  return TERRAIN_PROFILES[normalizeGuardianId(style)]
-    || TERRAIN_PROFILES['solar-phoenix'];
+/** The first rune remains the primary one used by compact debug fixtures. */
+export function getGuardianTerrainCell(color: PlayerColor): number {
+  return getGuardianTerrainCells(color)[0];
+}
+
+export function getGuardianTerrainProfile(style: PieceStyleId | string, runeIndex = 0): GuardianTerrainProfile {
+  const profile = TERRAIN_PROFILES[normalizeGuardianId(style)] || TERRAIN_PROFILES['solar-phoenix'];
+  const index = ((Math.floor(runeIndex) % profile.effects.length) + profile.effects.length) % profile.effects.length;
+  return {
+    icon: profile.icon,
+    accent: profile.accent,
+    trapSteps: profile.trapSteps,
+    effect: profile.effects[index],
+  };
+}
+
+/** Portal destinations follow stable board order, so every match has consistent travel. */
+export function getPortalDestinationCell(sourceCell: number, portalCells: number[]): number | null {
+  const ordered = [...new Set(portalCells)].sort((a, b) => a - b);
+  if (ordered.length < 2) return null;
+  const sourceIndex = ordered.indexOf(sourceCell);
+  return sourceIndex < 0 ? null : ordered[(sourceIndex + 1) % ordered.length];
 }
 
 export function isValidGuardianTerrainLayout(): boolean {
-  const cells = Object.values(PlayerColor).map(getGuardianTerrainCell);
-  return new Set(cells).size === 4 && cells.every((cell) => !SAFE_CELL_INDICES.includes(cell));
+  const cells = Object.values(PlayerColor).flatMap(getGuardianTerrainCells);
+  return cells.length === 12
+    && new Set(cells).size === 12
+    && cells.every((cell) => !SAFE_CELL_INDICES.includes(cell));
 }

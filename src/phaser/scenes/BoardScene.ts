@@ -35,7 +35,7 @@ import {
 import { getForwardDirectionDx } from '../../game/board/BoardModel';
 import { ActiveFatalitySequence } from '../../game/fatality/FatalityDirector';
 import { POWER_CATALOG, PowerId } from '../../game/modes/PowerCatalog';
-import { getGuardianTerrainCell, getGuardianTerrainProfile } from '../../game/modes/PowerTerrain';
+import { getGuardianTerrainCells, getGuardianTerrainProfile } from '../../game/modes/PowerTerrain';
 import { AudioService, SoundEffect } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
@@ -1181,29 +1181,32 @@ export class BoardScene extends Phaser.Scene {
       }
 
       if (this.engine.isGuardianTerrainEnabled()) {
-        const owner = this.engine.getState().players.find((player) => getGuardianTerrainCell(player.color) === index);
+        const owner = this.engine.getState().players.find((player) => getGuardianTerrainCells(player.color).includes(index));
         if (owner) {
-          const profile = getGuardianTerrainProfile(owner.pieceStyle);
+          const runeIndex = getGuardianTerrainCells(owner.color).indexOf(index);
+          const profile = getGuardianTerrainProfile(owner.pieceStyle, runeIndex);
           const mobile = window.matchMedia('(max-width: 699px)').matches;
           const mx = (coord.gridX + 0.5) * this.cellSize;
           const my = (coord.gridY + 0.5) * this.cellSize;
           const marker = this.add.container(mx, my).setDepth(8);
           const plate = this.add.graphics();
-          plate.fillStyle(profile.accent, mobile ? 0.36 : 0.2);
-          plate.fillRoundedRect(-this.cellSize / 2 + 2, -this.cellSize / 2 + 2, this.cellSize - 4, this.cellSize - 4, 8);
-          plate.lineStyle(mobile ? 2.6 : 1.6, profile.accent, 0.98);
-          plate.strokeRoundedRect(-this.cellSize / 2 + 2, -this.cellSize / 2 + 2, this.cellSize - 4, this.cellSize - 4, 8);
-          const glow = this.add.circle(0, 0, mobile ? 19 : 23, profile.accent, mobile ? 0.5 : 0.42);
-          const badge = this.add.circle(0, 0, mobile ? 16 : 15, 0x111827, 1).setStrokeStyle(mobile ? 2.8 : 2.4, profile.accent, 1);
-          const core = this.add.circle(0, 0, 4, profile.accent, 0.95).setStrokeStyle(1, 0xfff7d6, 1);
+          const plateSize = this.cellSize * (mobile ? 0.68 : 0.82);
+          const plateRadius = mobile ? 6 : 8;
+          plate.fillStyle(profile.accent, mobile ? 0.3 : 0.18);
+          plate.fillRoundedRect(-plateSize / 2, -plateSize / 2, plateSize, plateSize, plateRadius);
+          plate.lineStyle(mobile ? 1.8 : 1.6, profile.accent, 0.96);
+          plate.strokeRoundedRect(-plateSize / 2, -plateSize / 2, plateSize, plateSize, plateRadius);
+          const glow = this.add.circle(0, 0, mobile ? 14 : 18, profile.accent, mobile ? 0.34 : 0.32);
+          const badge = this.add.circle(0, 0, mobile ? 10.5 : 13, 0x111827, 1).setStrokeStyle(mobile ? 1.8 : 2.1, profile.accent, 1);
+          const core = this.add.circle(0, 0, mobile ? 2.8 : 3.4, profile.accent, 0.95).setStrokeStyle(0.9, 0xfff7d6, 1);
           const glyph = this.add.graphics();
-          glyph.lineStyle(mobile ? 3 : 2.4, 0xfff7d6, 1);
+          glyph.lineStyle(mobile ? 2.4 : 2.2, 0xfff7d6, 1);
           glyph.fillStyle(profile.accent, 0.92);
-          if (profile.blessing === 'BOOST') {
+          if (profile.effect === 'BOOST') {
             glyph.fillTriangle(-2, -10, 8, -1, -2, 8);
             glyph.fillTriangle(-9, -10, 1, -1, -9, 8);
             glyph.lineBetween(-8, 10, 8, 10);
-          } else if (profile.blessing === 'SHIELD') {
+          } else if (profile.effect === 'SHIELD') {
             glyph.fillPoints([
               new Phaser.Math.Vector2(0, -11),
               new Phaser.Math.Vector2(9, -7),
@@ -1220,40 +1223,63 @@ export class BoardScene extends Phaser.Scene {
               new Phaser.Math.Vector2(-7, 3),
               new Phaser.Math.Vector2(-9, -7),
             ], true);
-          } else {
+          } else if (profile.effect === 'WALL') {
             glyph.fillRoundedRect(-8, -8, 16, 16, 2);
             glyph.strokeRoundedRect(-8, -8, 16, 16, 2);
             glyph.lineBetween(-5, -3, 5, -3);
             glyph.lineBetween(-5, 2, 5, 2);
+          } else if (profile.effect === 'PORTAL') {
+            glyph.strokeEllipse(0, 0, 13, 17);
+            glyph.strokeEllipse(0, 0, 7, 11);
+            glyph.lineBetween(2, -9, 7, -9);
+            glyph.lineBetween(7, -9, 7, -4);
+          } else if (profile.effect === 'POISON') {
+            glyph.fillCircle(-4, 2, 4);
+            glyph.fillCircle(4, 2, 4);
+            glyph.fillTriangle(-8, 1, 0, -9, 8, 1);
+            glyph.lineBetween(-5, 8, 5, 8);
+          } else {
+            glyph.lineBetween(-8, -8, 8, 8);
+            glyph.lineBetween(8, -8, -8, 8);
           }
 
-          const blessingLabel = profile.blessing === 'BOOST' ? '+2' : '+1';
-          const blessingBadge = this.add.graphics();
-          blessingBadge.fillStyle(0x052e1b, 1);
-          blessingBadge.fillRoundedRect(-23, -23, 20, 12, 4);
-          blessingBadge.lineStyle(1, 0xfde68a, 1);
-          blessingBadge.strokeRoundedRect(-23, -23, 20, 12, 4);
-          const blessingText = this.add.text(-13, -17, blessingLabel, {
-            fontFamily: 'Arial, sans-serif', fontSize: '9px', fontStyle: 'bold', color: '#fef3c7',
-          }).setOrigin(0.5);
-
-          const trapBadge = this.add.graphics();
-          trapBadge.fillStyle(0x450a0a, 1);
-          trapBadge.fillRoundedRect(3, 11, 20, 12, 4);
-          trapBadge.lineStyle(1, 0xfca5a5, 1);
-          trapBadge.strokeRoundedRect(3, 11, 20, 12, 4);
-          const trapText = this.add.text(13, 17, `−${profile.trapSteps}`, {
-            fontFamily: 'Arial, sans-serif', fontSize: '9px', fontStyle: 'bold', color: '#fff1f2',
-          }).setOrigin(0.5);
+          const blessingLabel = profile.effect === 'BOOST' ? '+2' : profile.effect === 'TRAP' ? `−${profile.trapSteps}` : profile.effect === 'POISON' ? '!' : profile.effect === 'PORTAL' ? '↗' : '✦';
+          const hitArea = this.add.zone(0, 0, Math.max(this.cellSize * 1.15, mobile ? 28 : this.cellSize), this.cellSize * 1.15)
+            .setInteractive({ useHandCursor: true });
+          hitArea.on('pointerdown', () => {
+            this.engine.getEvents().emit(GameEventType.POWER_TERRAIN_INSPECTED, {
+              guardian: getLocalizedGuardian(owner.pieceStyle).name,
+              effect: profile.effect,
+              cellIndex: index,
+            });
+          });
 
           if (mobile) {
-            glyph.setScale(1.22);
-            marker.add([plate, glow, badge, glyph, core]);
+            glyph.setScale(0.82);
+            marker.add([plate, glow, badge, glyph, core, hitArea]);
           } else {
-            marker.add([plate, glow, badge, glyph, core, blessingBadge, blessingText, trapBadge, trapText]);
+            const effectBadge = this.add.graphics();
+            const isHazard = profile.effect === 'TRAP' || profile.effect === 'POISON';
+            effectBadge.fillStyle(isHazard ? 0x450a0a : profile.effect === 'PORTAL' ? 0x312e81 : 0x052e1b, 1);
+            effectBadge.fillRoundedRect(-23, -23, 20, 12, 4);
+            effectBadge.lineStyle(1, isHazard ? 0xfca5a5 : profile.effect === 'PORTAL' ? 0xc4b5fd : 0x86efac, 1);
+            effectBadge.strokeRoundedRect(-23, -23, 20, 12, 4);
+            const effectText = this.add.text(-13, -17, blessingLabel, {
+              fontFamily: 'Arial, sans-serif', fontSize: '9px', fontStyle: 'bold', color: '#fff7dc',
+            }).setOrigin(0.5);
+            marker.add([plate, glow, badge, glyph, core, effectBadge, effectText, hitArea]);
           }
           this.boardLayer.add(marker);
-          this.tweens.add({ targets: glow, alpha: { from: 0.14, to: 0.5 }, scale: { from: 0.84, to: 1.12 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+          this.tweens.add({
+            targets: glow,
+            alpha: { from: 0.12, to: mobile ? 0.36 : 0.42 },
+            scale: { from: 0.88, to: 1.08 },
+            delay: (index % 13) * 52,
+            duration: 1420 + (index % 3) * 110,
+            yoyo: true,
+            repeat: -1,
+            ease: 'Sine.easeInOut',
+          });
         }
       }
     });
@@ -1826,22 +1852,45 @@ export class BoardScene extends Phaser.Scene {
       if (!coord) return;
       const x = (coord.gridX + 0.5) * this.cellSize;
       const y = (coord.gridY + 0.5) * this.cellSize;
-      const profile = getGuardianTerrainProfile(data.owner.pieceStyle);
+      const profile = getGuardianTerrainProfile(data.owner.pieceStyle, getGuardianTerrainCells(data.owner.color).indexOf(data.cellIndex));
       const guardianName = getLocalizedGuardian(data.owner.pieceStyle).name;
-      const callout = data.effect === 'TRAP'
-        ? t('powerTerrainTrapCallout', { guardian: guardianName, steps: Math.abs(data.stepDelta) })
-        : data.effect === 'BOOST'
-          ? t('powerTerrainBoostCallout')
-          : data.effect === 'SHIELD'
-            ? t('powerTerrainShieldCallout')
-            : t('powerTerrainWallCallout');
+      const callout = t(`powerTerrainCallout${data.effect}` as Parameters<typeof t>[0], {
+        guardian: guardianName,
+        steps: Math.abs(data.stepDelta) || profile.trapSteps,
+      });
 
-      AudioService.getInstance().playSfx(data.effect === 'TRAP' ? 'powerShieldBlock' : 'powerUse');
+      AudioService.getInstance().playSfx(data.effect === 'TRAP' || data.effect === 'POISON' ? 'powerShieldBlock' : 'powerUse');
       HapticService.getInstance().medium();
       this.spawnPowerRingPulse(x, y, profile.accent);
       this.spawnPowerCallout(x, y, callout, `#${profile.accent.toString(16).padStart(6, '0')}`);
 
-      if (data.stepDelta !== 0) {
+      if (data.effect === 'PORTAL' && data.fromPosition !== data.toPosition) {
+        const visual = this.pieceVisuals.get(data.piece.id);
+        const destination = MAIN_PATH_GRID_COORDS[data.toPosition];
+        if (visual && destination) {
+          const destinationX = (destination.gridX + 0.5) * this.cellSize;
+          const destinationY = (destination.gridY + 0.5) * this.cellSize;
+          this.tweens.add({
+            targets: visual.container,
+            alpha: { from: 1, to: 0.12 },
+            scale: { from: 1, to: 0.58 },
+            duration: 220,
+            yoyo: true,
+            onYoyo: () => {
+              visual.container.setPosition(destinationX, destinationY);
+              this.spawnPowerRingPulse(destinationX, destinationY, 0xa78bfa);
+            },
+            onComplete: () => visual.container.setAlpha(1).setScale(1),
+          });
+        }
+        this.spawnPowerRingPulse(x, y, 0xa78bfa);
+      } else if (data.effect === 'POISON') {
+        const visual = this.pieceVisuals.get(data.piece.id);
+        if (visual) {
+          this.tweens.add({ targets: visual.container, angle: { from: -9, to: 9 }, duration: 90, yoyo: true, repeat: 3, onComplete: () => visual.container.setAngle(0) });
+        }
+        this.spawnPowerRingPulse(x, y, 0x84cc16);
+      } else if (data.stepDelta !== 0) {
         const dir = Math.sign(data.stepDelta);
         const steps = Array.from({ length: Math.abs(data.stepDelta) }, (_, i) => {
           const trackIndex = (data.fromPosition + dir * (i + 1) + 52) % 52;
@@ -3109,7 +3158,7 @@ export class BoardScene extends Phaser.Scene {
         y: -10,
         angle: 0,
         alpha: 1,
-        duration: Math.round(180 / speed),
+        duration: Math.round(360 / speed),
         ease: 'Back.easeOut',
       });
       return;

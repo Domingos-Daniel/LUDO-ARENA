@@ -23,5 +23,6 @@ export interface PieceModel {
   progress: number; // Total step count from starting cell (0..56)
   shielded: boolean;
   frozen: boolean;
+  frozenUntilTurn?: number;
   isWall?: boolean;
 }

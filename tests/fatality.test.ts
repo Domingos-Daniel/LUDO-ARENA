@@ -286,6 +286,7 @@ test('Respeita modos de acessibilidade (REDUCED, CRITICAL_ONLY, OFF) e fallback 
   });
   assert.ok(fullSeq);
   const fullDuration = fullSeq.totalDurationMs;
+  assert.ok(fullDuration >= 4000, 'a full Fatality should leave room for setup, attack, impact and aftermath');
   director.cancel();
 
   const reducedSeq = director.start({
@@ -295,6 +296,7 @@ test('Respeita modos de acessibilidade (REDUCED, CRITICAL_ONLY, OFF) e fallback 
   });
   assert.ok(reducedSeq);
   assert.equal(reducedSeq.reduced, true);
+  assert.ok(reducedSeq.totalDurationMs >= 900, 'REDUCED should remain brief but still readable in the arena');
   assert.ok(reducedSeq.totalDurationMs < fullDuration, 'Modo reduzido deve encurtar drasticamente a sequência');
   director.cancel();
 

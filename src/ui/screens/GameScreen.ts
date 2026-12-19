@@ -148,7 +148,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
             <span class="hud-turn-badge" id="turn-badge-${player.color}"></span>
           </div>
           <div class="hud-overdrive-row" id="overdrive-row-${player.color}" title="${t('gameOverdriveTitle')}">
-            <span class="hud-overdrive-label">FATALITY</span>
+            <span class="hud-overdrive-label">${t('gameOverdriveLabel')}</span>
             <div class="hud-overdrive-track">
               <div class="hud-overdrive-fill" id="overdrive-bar-${player.color}" style="width: ${player.overdrive}%"></div>
             </div>
@@ -169,6 +169,15 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         <span class="arena-loading-label">${t('gameArenaLoading')}</span>
         <span class="arena-loading-track"><span class="arena-loading-bar-fill"></span></span>
       </div>
+      ${isPowerTerrainEnabled ? `
+        <aside class="power-cell-help" id="power-cell-help" role="dialog" aria-live="polite" aria-labelledby="power-cell-help-title" hidden>
+          <div class="power-cell-help-copy">
+            <strong id="power-cell-help-title"></strong>
+            <span id="power-cell-help-text"></span>
+          </div>
+          <button type="button" id="power-cell-help-close" aria-label="${t('close')}">×</button>
+        </aside>
+      ` : ''}
     </main>
 
     ${renderCornerCard(pBlue, 'corner-slot-bl', false, bottomSolo)}
@@ -584,6 +593,20 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
   events.on(GameEventType.TURN_STARTED, () => {
     updateHudTurn();
+  });
+
+  const powerCellHelp = container.querySelector('#power-cell-help') as HTMLElement | null;
+  const powerCellHelpTitle = container.querySelector('#power-cell-help-title') as HTMLElement | null;
+  const powerCellHelpText = container.querySelector('#power-cell-help-text') as HTMLElement | null;
+  const closePowerCellHelp = () => { if (powerCellHelp) powerCellHelp.hidden = true; };
+  container.querySelector('#power-cell-help-close')?.addEventListener('click', closePowerCellHelp);
+  events.on(GameEventType.POWER_TERRAIN_INSPECTED, (data: { guardian: string; effect: string }) => {
+    if (!powerCellHelp || !powerCellHelpTitle || !powerCellHelpText) return;
+    const effectName = t(`powerTerrainName${data.effect}` as Parameters<typeof t>[0]);
+    const description = t(`powerTerrainHelp${data.effect}` as Parameters<typeof t>[0]);
+    powerCellHelpTitle.textContent = `${data.guardian} · ${effectName}`;
+    powerCellHelpText.textContent = description;
+    powerCellHelp.hidden = false;
   });
 
   events.on(GameEventType.TIMER_TICK, (data: { secondsLeft: number }) => {
