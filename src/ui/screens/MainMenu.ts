@@ -119,12 +119,12 @@ export function createMainMenu(): HTMLElement {
   };
 
   const musicMuted = audio.isMusicMuted();
-  const menuModes: Array<{ id: GameModeType; title: string; mark: string }> = [
-    { id: 'Classic', title: t('modeClassicTitle'), mark: '✦' },
-    { id: 'Quick', title: t('modeQuickTitle'), mark: '➤' },
-    { id: 'Blitz', title: t('modeBlitzTitle'), mark: '◷' },
-    { id: 'Power', title: t('modePowerTitle'), mark: '✧' },
-    { id: 'Tournament', title: t('modeTournamentTitle'), mark: '♛' },
+  const menuModes: Array<{ id: GameModeType; title: string; mark: string; accent: string }> = [
+    { id: 'Classic', title: t('modeClassicTitle'), mark: '✦', accent: '#f5c451' },
+    { id: 'Quick', title: t('modeQuickTitle'), mark: '➤', accent: '#49d6ba' },
+    { id: 'Blitz', title: t('modeBlitzTitle'), mark: '◷', accent: '#ff827a' },
+    { id: 'Power', title: t('modePowerTitle'), mark: '✧', accent: '#c18cff' },
+    { id: 'Tournament', title: t('modeTournamentTitle'), mark: '♛', accent: '#72baff' },
   ];
 
   container.innerHTML = `
@@ -185,6 +185,7 @@ export function createMainMenu(): HTMLElement {
             <div class="realms-mode-options" role="group" aria-label="${t('modesTitle')}">
               ${menuModes.map((mode) => `
                 <button type="button" class="realms-mode-option ${mode.id === selectedMode ? 'selected' : ''}"
+                  style="--mode-accent: ${mode.accent};"
                   data-mode-id="${mode.id}" aria-pressed="${mode.id === selectedMode}">
                   <span class="realms-mode-mark" aria-hidden="true">${mode.mark}</span>
                   <span>${mode.title}</span>
@@ -259,7 +260,7 @@ export function createMainMenu(): HTMLElement {
 
     <div class="modal-backdrop" id="fatality-preview-modal">
       <div class="modal-card fatality-preview-card" id="fatality-preview-card">
-        <span class="fatality-banner-tag">PREVIEW FATALITY</span>
+        <span class="fatality-banner-tag">${t('fatalityRevealTitle')}</span>
         <h3 class="modal-title" id="preview-guardian-title"></h3>
         <p class="fatality-preview-move" id="preview-fatality-name"></p>
         <div class="fatality-preview-stage" id="fatality-preview-stage"></div>

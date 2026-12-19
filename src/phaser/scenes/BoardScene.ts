@@ -602,7 +602,7 @@ export class BoardScene extends Phaser.Scene {
    */
   private getTargetHeightForState(gid: GuardianId, state: PieceState): number {
     const metrics = GUARDIAN_SPRITE_METRICS[gid];
-    const mobileScale = window.matchMedia('(max-width: 699px)').matches ? 1.16 : 1;
+    const mobileScale = window.matchMedia('(max-width: 699px)').matches ? 1.38 : 1;
     if (state === PieceState.BASE) return metrics.yardHeightPx * mobileScale;
     if (state === PieceState.FINISHED) return metrics.centerHeightPx * mobileScale;
     return metrics.targetHeightPx * mobileScale;
@@ -1177,14 +1177,20 @@ export class BoardScene extends Phaser.Scene {
         const owner = this.engine.getState().players.find((player) => getGuardianTerrainCell(player.color) === index);
         if (owner) {
           const profile = getGuardianTerrainProfile(owner.pieceStyle);
+          const mobile = window.matchMedia('(max-width: 699px)').matches;
           const mx = (coord.gridX + 0.5) * this.cellSize;
           const my = (coord.gridY + 0.5) * this.cellSize;
           const marker = this.add.container(mx, my).setDepth(8);
-          const glow = this.add.circle(0, 0, 23, profile.accent, 0.42);
-          const badge = this.add.circle(0, 0, 15, 0x111827, 1).setStrokeStyle(2.4, profile.accent, 1);
+          const plate = this.add.graphics();
+          plate.fillStyle(profile.accent, mobile ? 0.36 : 0.2);
+          plate.fillRoundedRect(-this.cellSize / 2 + 2, -this.cellSize / 2 + 2, this.cellSize - 4, this.cellSize - 4, 8);
+          plate.lineStyle(mobile ? 2.6 : 1.6, profile.accent, 0.98);
+          plate.strokeRoundedRect(-this.cellSize / 2 + 2, -this.cellSize / 2 + 2, this.cellSize - 4, this.cellSize - 4, 8);
+          const glow = this.add.circle(0, 0, mobile ? 19 : 23, profile.accent, mobile ? 0.5 : 0.42);
+          const badge = this.add.circle(0, 0, mobile ? 16 : 15, 0x111827, 1).setStrokeStyle(mobile ? 2.8 : 2.4, profile.accent, 1);
           const core = this.add.circle(0, 0, 4, profile.accent, 0.95).setStrokeStyle(1, 0xfff7d6, 1);
           const glyph = this.add.graphics();
-          glyph.lineStyle(2.4, 0xfff7d6, 1);
+          glyph.lineStyle(mobile ? 3 : 2.4, 0xfff7d6, 1);
           glyph.fillStyle(profile.accent, 0.92);
           if (profile.blessing === 'BOOST') {
             glyph.fillTriangle(-2, -10, 8, -1, -2, 8);
@@ -1233,7 +1239,12 @@ export class BoardScene extends Phaser.Scene {
             fontFamily: 'Arial, sans-serif', fontSize: '9px', fontStyle: 'bold', color: '#fff1f2',
           }).setOrigin(0.5);
 
-          marker.add([glow, badge, glyph, core, blessingBadge, blessingText, trapBadge, trapText]);
+          if (mobile) {
+            glyph.setScale(1.22);
+            marker.add([plate, glow, badge, glyph, core]);
+          } else {
+            marker.add([plate, glow, badge, glyph, core, blessingBadge, blessingText, trapBadge, trapText]);
+          }
           this.boardLayer.add(marker);
           this.tweens.add({ targets: glow, alpha: { from: 0.14, to: 0.5 }, scale: { from: 0.84, to: 1.12 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
         }
@@ -2821,7 +2832,8 @@ export class BoardScene extends Phaser.Scene {
     this.fatalityVignetteLayer.add(vignette);
     this.fatalityVignette = vignette;
 
-    const targetAlpha = sequence.reduced ? 0.36 : guardian.cameraPreset.vignetteAlpha;
+    const mobile = window.matchMedia('(max-width: 699px)').matches;
+    const targetAlpha = sequence.reduced ? 0.3 : mobile ? Math.min(0.43, guardian.cameraPreset.vignetteAlpha) : guardian.cameraPreset.vignetteAlpha;
     this.tweens.add({
       targets: vignette,
       alpha: targetAlpha,
@@ -2831,8 +2843,9 @@ export class BoardScene extends Phaser.Scene {
 
     // Elevate Victim onto spotlight stage at dramatic scale, framed cleanly opposite Attacker
     const offsetDir = attackerVisual && attackerVisual.container.x <= ix ? -1 : 1;
-    const stageVictimX = ix - offsetDir * 28;
-    const stageAttackerX = ix + offsetDir * 30;
+    const stageSpread = mobile ? 46 : 34;
+    const stageVictimX = ix - offsetDir * stageSpread;
+    const stageAttackerX = ix + offsetDir * stageSpread;
 
     victimVisual.activeMoveToken++;
     this.stopLivingIdleAnimation(victimVisual);
@@ -2870,7 +2883,7 @@ export class BoardScene extends Phaser.Scene {
       this.faceTarget(attackerVisual, stageVictimX);
       this.faceTarget(victimVisual, stageAttackerX);
 
-      const normH = GUARDIAN_SPRITE_METRICS[guardian.id].targetHeightPx;
+      const normH = this.getTargetHeightForState(guardian.id, PieceState.BOARD);
       const beats = GUARDIAN_FATALITY_BEATS[guardian.id];
       attackerVisual.pawnSprite.anims?.stop();
       if (beats && beats[0]) {
@@ -3499,11 +3512,13 @@ export class BoardScene extends Phaser.Scene {
     reduced: boolean
   ): void {
     const targetLayer = this.fatalityStageLayer;
-    const flash = this.trackFatalityNode(this.add.circle(x, y - 10, 14, 0xffffff, 0.56));
+    const mobile = window.matchMedia('(max-width: 699px)').matches;
+    const detailScale = mobile ? 0.58 : 1;
+    const flash = this.trackFatalityNode(this.add.circle(x, y - 10, 12, 0xffffff, mobile ? 0.34 : 0.46));
     targetLayer.add(flash);
     this.tweens.add({
       targets: flash,
-      radius: reduced ? 36 : 52,
+      radius: reduced ? 30 : mobile ? 40 : 52,
       alpha: 0,
       duration: Math.round(200 / speed),
       ease: 'Quad.easeOut',
@@ -3530,7 +3545,7 @@ export class BoardScene extends Phaser.Scene {
         ease: 'Quad.easeOut',
       });
 
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < Math.ceil(16 * detailScale); i++) {
         const gear = this.trackFatalityNode(this.add.circle(x, y - 10, Phaser.Math.Between(5, 8), 0xeab308, 1));
         gear.setStrokeStyle(2, 0x38bdf8, 0.95);
         targetLayer.add(gear);
@@ -3546,7 +3561,7 @@ export class BoardScene extends Phaser.Scene {
           ease: 'Quad.easeOut',
         });
       }
-      this.spawnRadialBurst(x, y, 26, [0x38bdf8, 0xe0f2fe, 0xfacc15, 0xffffff], 150, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(26 * detailScale), [0x38bdf8, 0xe0f2fe, 0xfacc15, 0xffffff], 150, speed, targetLayer);
     } else if (id === 'void-leviathan') {
       [0x0f766e, 0x2dd4bf, 0x67e8f9].forEach((cHex, idx) => {
         const swirl = this.trackFatalityNode(this.add.circle(x, y, 18 + idx * 6, cHex, 0.18));
@@ -3560,7 +3575,7 @@ export class BoardScene extends Phaser.Scene {
           ease: 'Cubic.easeOut',
         });
       });
-      this.spawnRadialBurst(x, y, 30, [0x2dd4bf, 0xa5f3fc, 0x0e7490, 0x0f172a], 155, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(30 * detailScale), [0x2dd4bf, 0xa5f3fc, 0x0e7490, 0x0f172a], 155, speed, targetLayer);
     } else if (id === 'solar-phoenix') {
       [0xf97316, 0xfacc15].forEach((cHex, idx) => {
         const ring = this.trackFatalityNode(this.add.circle(x, y, 18, cHex, 0.24));
@@ -3574,7 +3589,7 @@ export class BoardScene extends Phaser.Scene {
           ease: 'Cubic.easeOut',
         });
       });
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < Math.ceil(20 * detailScale); i++) {
         const ember = this.trackFatalityNode(
           this.add.circle(x + Phaser.Math.Between(-40, 40), y + 8, Phaser.Math.Between(3, 6.5), i % 2 === 0 ? 0xf97316 : 0xfde047)
         );
@@ -3589,9 +3604,9 @@ export class BoardScene extends Phaser.Scene {
           ease: 'Quad.easeOut',
         });
       }
-      this.spawnRadialBurst(x, y, 30, [0xff3b00, 0xf97316, 0xfacc15, 0xffffff], 160, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(30 * detailScale), [0xff3b00, 0xf97316, 0xfacc15, 0xffffff], 160, speed, targetLayer);
     } else if (id === 'shadow-oni') {
-      [-32, 0, 32].forEach((deg) => {
+      (mobile ? [-22, 22] : [-32, 0, 32]).forEach((deg) => {
         const bolt = this.trackFatalityNode(this.add.rectangle(x, y - 42, 8, 148, 0xd8b4fe, 0.96));
         bolt.setAngle(deg);
         bolt.setStrokeStyle(2, 0x7e22ce, 1);
@@ -3614,7 +3629,7 @@ export class BoardScene extends Phaser.Scene {
         duration: Math.round(540 / speed),
         ease: 'Quad.easeOut',
       });
-      this.spawnRadialBurst(x, y, 28, [0xa855f7, 0xe9d5ff, 0x22c55e, 0x64748b], 155, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(28 * detailScale), [0xa855f7, 0xe9d5ff, 0x22c55e, 0x64748b], 155, speed, targetLayer);
     } else if (id === 'astral-golem') {
       const gravPulse = this.trackFatalityNode(this.add.circle(x, y - 6, 82, 0xa855f7, 0.24));
       gravPulse.setStrokeStyle(4, 0xe9d5ff, 0.95);
@@ -3627,7 +3642,7 @@ export class BoardScene extends Phaser.Scene {
         onComplete: () => {
           if (!gravPulse.scene) return;
           gravPulse.destroy();
-          for (let i = 0; i < 18; i++) {
+          for (let i = 0; i < (mobile ? 10 : 18); i++) {
             const shard = this.trackFatalityNode(
               this.add.rectangle(
                 x,
@@ -3668,7 +3683,7 @@ export class BoardScene extends Phaser.Scene {
           ease: 'Quad.easeOut',
         });
       });
-      this.spawnRadialBurst(x, y, 28, [0x84cc16, 0xbef264, 0x22c55e, 0xd9f99d], 150, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(28 * detailScale), [0x84cc16, 0xbef264, 0x22c55e, 0xd9f99d], 150, speed, targetLayer);
     }
   }
 
@@ -3857,13 +3872,16 @@ export class BoardScene extends Phaser.Scene {
     layer?: Phaser.GameObjects.Container
   ): void {
     const targetLayer = layer ?? this.effectsLayer;
-    for (let i = 0; i < count; i++) {
+    const mobile = window.matchMedia('(max-width: 699px)').matches;
+    const particleCount = mobile && targetLayer === this.fatalityStageLayer ? Math.max(6, Math.ceil(count * 0.55)) : count;
+    for (let i = 0; i < particleCount; i++) {
       const spark = this.add.circle(
         x,
         y,
         Phaser.Math.Between(3, 6.5),
         Phaser.Utils.Array.GetRandom(colors)
       );
+      if (targetLayer === this.fatalityStageLayer) spark.setDepth(-1);
       targetLayer.add(spark);
       const rad = Phaser.Math.DegToRad(Phaser.Math.Between(0, 360));
       const dist = Phaser.Math.Between(36, maxDist);

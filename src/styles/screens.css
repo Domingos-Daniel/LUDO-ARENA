@@ -509,9 +509,11 @@
   min-height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-xs);
-  background: linear-gradient(180deg, rgba(30, 52, 92, 0.95) 0%, rgba(14, 27, 50, 0.98) 100%);
-  border: 1px solid color-mix(in srgb, var(--guardian-accent, #eab308) 72%, #fde68a);
-  color: var(--ivory);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--guardian-accent, #eab308) 28%, #171126) 0%, #271946 48%, #111b32 100%);
+  border: 1px solid color-mix(in srgb, var(--guardian-accent, #eab308) 82%, #fff1b8);
+  color: #fff4cf;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -519,8 +521,26 @@
   font-family: var(--font-body);
   font-size: 0.74rem;
   font-weight: 700;
+  letter-spacing: .035em;
   cursor: pointer;
-  transition: transform 120ms ease, filter 120ms ease;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--guardian-accent, #eab308) 24%, transparent), inset 0 1px 0 rgba(255,255,255,.2);
+  transition: transform 120ms ease, filter 120ms ease, box-shadow 160ms ease;
+}
+
+.guardian-preview-btn::before {
+  content: '';
+  position: absolute;
+  inset: 1px auto 1px -48%;
+  width: 38%;
+  transform: skewX(-22deg);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.2), transparent);
+  animation: fatalityButtonGleam 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes fatalityButtonGleam {
+  0%, 60%, 100% { left: -48%; }
+  80% { left: 115%; }
 }
 
 .guardian-preview-btn svg {
@@ -529,6 +549,7 @@
 
 .guardian-preview-btn:hover {
   filter: brightness(1.12);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--guardian-accent, #eab308) 40%, transparent), inset 0 1px 0 rgba(255,255,255,.24);
 }
 
 .guardian-preview-btn:active {
@@ -1352,7 +1373,7 @@
   .realms-menu-stage {
     flex: 1;
     min-height: 0;
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) minmax(214px, auto);
     align-items: stretch;
     gap: 5px;
     padding: 0;
@@ -1367,9 +1388,9 @@
   .guardian-plaque { padding: 3px 10px; }
   .guardian-plaque-title { font-size: .64rem; }
   .guardian-pedestal-stage,
-  .guardian-canvas-slot { width: min(48vw, 190px); height: clamp(82px, 13dvh, 116px); }
-  .guardian-aura { width: 120px; height: 120px; }
-  .guardian-rune-ring { bottom: 0; width: min(46vw, 178px); height: 26px; }
+  .guardian-canvas-slot { width: min(55vw, 220px); height: clamp(130px, 22dvh, 184px); }
+  .guardian-aura { width: 174px; height: 174px; }
+  .guardian-rune-ring { bottom: 0; width: min(52vw, 210px); height: 30px; }
 
   .guardian-roster-card {
     max-width: 560px;
@@ -1384,7 +1405,7 @@
   .guardian-caption-box { gap: 1px; }
   .guardian-active-name { font-size: .82rem; line-height: 1.1; }
   .guardian-active-sub { display: none; }
-  .guardian-preview-btn { min-height: 27px; margin-top: 1px; padding: 0 8px; font-size: .66rem; }
+  .guardian-preview-btn { min-height: 35px; margin-top: 2px; padding: 0 12px; font-size: .7rem; }
 
   .realms-nav-panel {
     order: 2;
@@ -1405,31 +1426,34 @@
   .realms-mode-option {
     grid-column: span 2;
     min-width: 0;
-    min-height: 34px;
-    padding: 4px 3px;
+    min-height: 40px;
+    padding: 5px 4px;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    border: 1px solid rgba(212, 175, 55, .32);
-    border-radius: 8px;
-    background: rgba(7, 16, 32, .88);
-    color: var(--text-secondary);
-    font: 700 .68rem/1.1 var(--font-body);
+    position: relative;
+    border: 1px solid color-mix(in srgb, var(--mode-accent) 38%, rgba(212, 175, 55, .35));
+    border-radius: 10px;
+    background: linear-gradient(145deg, rgba(19, 30, 53, .98), rgba(7, 13, 27, .98));
+    color: #d5d6e2;
+    font: 750 .72rem/1.1 var(--font-body);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.055), 0 3px 9px rgba(0,0,0,.2);
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
   }
+  .realms-mode-option:active { transform: translateY(1px) scale(.985); }
   .realms-mode-option:nth-child(4) { grid-column: 2 / span 2; }
   .realms-mode-option:nth-child(5) { grid-column: 4 / span 2; }
   .realms-mode-option.selected {
-    color: #fff6c7;
-    border-color: var(--accent-bright);
-    background: linear-gradient(145deg, rgba(126, 78, 20, .68), rgba(55, 31, 93, .78));
-    box-shadow: inset 0 0 0 1px rgba(253, 230, 138, .15), 0 0 12px rgba(234, 179, 8, .16);
+    color: #fff8de;
+    border-color: var(--mode-accent);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--mode-accent) 30%, #251c3a), rgba(11, 19, 36, .98));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mode-accent) 46%, transparent), 0 0 16px color-mix(in srgb, var(--mode-accent) 26%, transparent);
   }
-  .realms-mode-mark { color: var(--accent-bright); font-size: .82rem; line-height: 1; }
+  .realms-mode-mark { color: var(--mode-accent); font-size: .95rem; line-height: 1; text-shadow: 0 0 10px color-mix(in srgb, var(--mode-accent) 58%, transparent); }
   .realms-nav-buttons { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
   .realms-nav-buttons .realms-play-cta { width: 100%; min-height: 40px; }
   .realms-play-mode-label { margin-left: auto; color: #fff2b4; font: 700 .62rem/1 var(--font-body); }
@@ -1453,16 +1477,20 @@
   .realms-mobile-brand { display: none; }
   .realms-menu-stage { gap: 3px; }
   .guardian-plaque { padding: 2px 8px; }
+  .realms-menu-shell { gap: 1px; }
+  .realms-menu-stage { gap: 1px; grid-template-rows: minmax(0, 1fr) minmax(202px, auto); }
   .guardian-pedestal-stage,
-  .guardian-canvas-slot { height: clamp(64px, 10dvh, 80px); }
-  .guardian-aura { width: 100px; height: 100px; }
-  .guardian-rune-ring { height: 19px; }
-  .guardian-roster-card { padding: 4px 6px; gap: 3px; }
-  .guardian-mini-tile { height: 34px; }
-  .guardian-arrow-btn { height: 30px; }
-  .guardian-preview-btn { display: none; }
-  .realms-nav-panel { gap: 4px; padding: 5px; }
-  .realms-mode-option { min-height: 29px; font-size: .62rem; }
+  .guardian-canvas-slot { height: clamp(100px, 17dvh, 126px); }
+  .guardian-aura { width: 145px; height: 145px; }
+  .guardian-rune-ring { height: 24px; }
+  .guardian-roster-card { padding: 3px 5px; gap: 2px; }
+  .guardian-plaque { padding: 1px 7px; }
+  .guardian-mini-tile { height: 30px; }
+  .guardian-arrow-btn { height: 28px; }
+  .guardian-preview-btn { min-height: 30px; margin-top: 0; padding: 0 9px; font-size: .63rem; }
+  .realms-nav-panel { gap: 3px; padding: 4px; }
+  .realms-mode-picker { gap: 3px; }
+  .realms-mode-option { min-height: 32px; padding: 3px; font-size: .62rem; }
   .realms-nav-buttons .realms-play-cta { min-height: 36px; }
   .realms-nav-buttons #btn-modes { min-height: 36px; }
 }

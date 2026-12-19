@@ -278,7 +278,8 @@ const DICTIONARIES = {
     menuPrevGuardian: 'Guardião anterior',
     menuNextGuardian: 'Próximo guardião',
     menuChooseGuardian: 'Escolher guardião ativo',
-    menuPreviewFatality: 'Preview Fatality',
+    menuPreviewFatality: 'Despertar golpe supremo',
+    fatalityRevealTitle: 'GOLPE SUPREMO',
     menuReplayFatality: 'Reiniciar Golpe',
     menuPhaseLabel: 'Fase',
     // Mode Select
@@ -564,7 +565,8 @@ const DICTIONARIES = {
     menuPrevGuardian: 'Previous guardian',
     menuNextGuardian: 'Next guardian',
     menuChooseGuardian: 'Choose active guardian',
-    menuPreviewFatality: 'Preview Fatality',
+    menuPreviewFatality: 'Awaken ultimate finisher',
+    fatalityRevealTitle: 'ULTIMATE FINISHER',
     menuReplayFatality: 'Replay Strike',
     menuPhaseLabel: 'Stage',
     // Mode Select
