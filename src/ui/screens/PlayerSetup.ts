@@ -8,6 +8,17 @@ import {
 } from '../../game/board/PieceCatalog';
 import { PlayerType, Player, createPlayer } from '../../game/players/Player';
 import { GameModeType, getDefaultGameConfig } from '../../game/core/GameConfig';
+import {
+  ALL_POWER_IDS,
+  POWER_CATALOG,
+  PowerId,
+  createBotPowerHand,
+  normalizePowerHand,
+} from '../../game/modes/PowerCatalog';
+import {
+  buildTournamentMatchConfig,
+  createTournamentState,
+} from '../../game/modes/TournamentManager';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
@@ -35,6 +46,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   const savedStyle = normalizePieceStyleId(storage.getPieceStyle());
 
   let playerCount: 2 | 3 | 4 = 4;
+  let selectedPowers: PowerId[] = normalizePowerHand(storage.getPowerHand());
 
   const setupPool: PieceStyleId[] = ['WYRM', 'SCARAB', 'LEVIATHAN', 'PHOENIX', 'ONI', 'GOLEM'];
   const usedSetup = new Set<PieceStyleId>([savedStyle]);
@@ -94,6 +106,9 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     [PlayerColor.BLUE]: t('colorBlue'),
   };
 
+  const isPowerMode = mode === 'Power';
+  const isTournamentMode = mode === 'Tournament';
+
   container.innerHTML = `
     <header class="screen-top-nav">
       <button class="btn-icon" id="btn-setup-back" aria-label="${t('back')}">
@@ -118,6 +133,20 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         </div>
       </section>
 
+      ${
+        isPowerMode
+          ? `
+        <section class="setup-section" id="setup-power-section">
+          <div class="setup-power-header">
+            <label class="setup-section-title">${t('setupPowerHandTitle')}</label>
+            <span class="setup-power-sub" id="setup-power-sub">${t('setupPowerHandSub', { count: selectedPowers.length })}</span>
+          </div>
+          <div class="setup-power-grid" id="setup-power-grid"></div>
+        </section>
+      `
+          : ''
+      }
+
       <section class="setup-section">
         <label class="setup-section-title">${t('setupSeatsTitle')}</label>
         <div class="slots-container" id="slots-list"></div>
@@ -126,7 +155,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
 
     <footer class="mode-select-footer">
       <button class="btn-primary" id="btn-start-game">
-        <span>${t('setupStartMatch')}</span>
+        <span>${isTournamentMode ? t('setupStartTourney') : t('setupStartMatch')}</span>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
           <polygon points="5 3 19 12 5 21 5 3"/>
         </svg>
@@ -140,6 +169,68 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
 
   const slotsList = container.querySelector('#slots-list') as HTMLElement;
   const countTabs = container.querySelectorAll('.count-tab-btn');
+  const startBtn = container.querySelector('#btn-start-game') as HTMLButtonElement;
+
+  const renderPowerGrid = () => {
+    const grid = container.querySelector('#setup-power-grid') as HTMLElement | null;
+    const sub = container.querySelector('#setup-power-sub') as HTMLElement | null;
+    if (!grid) return;
+
+    if (sub) {
+      sub.textContent = t('setupPowerHandSub', { count: selectedPowers.length });
+    }
+    if (startBtn) {
+      startBtn.disabled = isPowerMode && selectedPowers.length < 3;
+    }
+
+    grid.innerHTML = ALL_POWER_IDS.map((pid) => {
+      const def = POWER_CATALOG[pid];
+      const active = selectedPowers.includes(pid);
+      const nameKey = `power${pid}Name` as Parameters<typeof t>[0];
+      const descKey = `power${pid}Desc` as Parameters<typeof t>[0];
+      return `
+        <button
+          type="button"
+          class="setup-power-card ${active ? 'active' : ''}"
+          data-power-id="${pid}"
+          style="--power-accent: ${def.accentColor};"
+          aria-pressed="${active ? 'true' : 'false'}"
+        >
+          <div class="setup-power-icon">${def.iconSvg}</div>
+          <div class="setup-power-copy">
+            <span class="setup-power-name">${t(nameKey)}</span>
+            <span class="setup-power-desc">${t(descKey)}</span>
+          </div>
+          <span class="setup-power-check" aria-hidden="true">${active ? '✓' : '+'}</span>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.setup-power-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const pid = card.getAttribute('data-power-id') as PowerId;
+        if (!pid) return;
+        audio.playSfx('button');
+        haptic.light();
+
+        if (selectedPowers.includes(pid)) {
+          selectedPowers = selectedPowers.filter((id) => id !== pid);
+        } else if (selectedPowers.length >= 3) {
+          selectedPowers = [...selectedPowers.slice(1), pid];
+        } else {
+          selectedPowers = [...selectedPowers, pid];
+        }
+        if (selectedPowers.length === 3) {
+          storage.savePowerHand(selectedPowers);
+        }
+        renderPowerGrid();
+      });
+    });
+  };
+
+  if (isPowerMode) {
+    renderPowerGrid();
+  }
 
   const renderSlots = () => {
     slotsList.innerHTML = '';
@@ -150,6 +241,21 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
       const guardianLoc = getLocalizedGuardian(slot.pieceStyle);
       const slotCard = document.createElement('div');
       slotCard.className = 'slot-card slot-card-expanded';
+
+      const typeOptionsHtml = isTournamentMode
+        ? idx === 0
+          ? `<option value="HUMAN" selected>${t('setupHuman')}</option>`
+          : `
+            <option value="BOT_EASY" ${slot.type === 'BOT_EASY' ? 'selected' : ''}>${t('setupBotEasy')}</option>
+            <option value="BOT_NORMAL" ${slot.type === 'BOT_NORMAL' ? 'selected' : ''}>${t('setupBotNormal')}</option>
+            <option value="BOT_HARD" ${slot.type === 'BOT_HARD' ? 'selected' : ''}>${t('setupBotHard')}</option>
+          `
+        : `
+            <option value="HUMAN" ${slot.type === 'HUMAN' ? 'selected' : ''}>${t('setupHuman')}</option>
+            <option value="BOT_EASY" ${slot.type === 'BOT_EASY' ? 'selected' : ''}>${t('setupBotEasy')}</option>
+            <option value="BOT_NORMAL" ${slot.type === 'BOT_NORMAL' ? 'selected' : ''}>${t('setupBotNormal')}</option>
+            <option value="BOT_HARD" ${slot.type === 'BOT_HARD' ? 'selected' : ''}>${t('setupBotHard')}</option>
+          `;
 
       slotCard.innerHTML = `
         <div class="slot-main-row">
@@ -167,11 +273,10 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
             </span>
           </div>
           <div class="slot-controls-col">
-            <select class="slot-select slot-type-select" aria-label="${t('setupPlayerTypeLabel')}">
-              <option value="HUMAN" ${slot.type === 'HUMAN' ? 'selected' : ''}>${t('setupHuman')}</option>
-              <option value="BOT_EASY" ${slot.type === 'BOT_EASY' ? 'selected' : ''}>${t('setupBotEasy')}</option>
-              <option value="BOT_NORMAL" ${slot.type === 'BOT_NORMAL' ? 'selected' : ''}>${t('setupBotNormal')}</option>
-              <option value="BOT_HARD" ${slot.type === 'BOT_HARD' ? 'selected' : ''}>${t('setupBotHard')}</option>
+            <select class="slot-select slot-type-select" aria-label="${t('setupPlayerTypeLabel')}" ${
+              isTournamentMode && idx === 0 ? 'disabled' : ''
+            }>
+              ${typeOptionsHtml}
             </select>
           </div>
         </div>
@@ -249,13 +354,51 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     nav.goBack();
   });
 
-  container.querySelector('#btn-start-game')?.addEventListener('click', () => {
+  startBtn?.addEventListener('click', () => {
+    if (isPowerMode && selectedPowers.length < 3) return;
     audio.playSfx('button');
     haptic.medium();
 
-    const config = getDefaultGameConfig(mode, playerCount);
     const activeColors = getActiveColorsForCount(playerCount);
-    const players: Player[] = activeColors.map((color) => {
+    const normalizedHand = normalizePowerHand(selectedPowers);
+    if (isPowerMode) {
+      storage.savePowerHand(normalizedHand);
+    }
+
+    if (isTournamentMode) {
+      const seats = activeColors.map((color, idx) => {
+        const slot = slotConfigs[color];
+        return {
+          color: slot.color,
+          name: slot.name,
+          type: idx === 0 ? ('HUMAN' as PlayerType) : slot.type === 'HUMAN' ? ('BOT_NORMAL' as PlayerType) : slot.type,
+          pieceStyle: slot.pieceStyle,
+        };
+      });
+      const tourney = createTournamentState({
+        playerCount,
+        seats,
+        powersEnabled: false,
+      });
+      storage.saveTournamentState(tourney);
+      const config = buildTournamentMatchConfig(tourney);
+      const players: Player[] = tourney.seats.map((seat, idx) =>
+        createPlayer(
+          `player-${seat.color.toLowerCase()}`,
+          seat.name,
+          seat.color,
+          seat.type,
+          config.piecesPerPlayer,
+          seat.pieceStyle,
+          seat.type === 'HUMAN' ? normalizedHand : createBotPowerHand(idx)
+        )
+      );
+      nav.navigate('GAME', { config, players, forceReload: true });
+      return;
+    }
+
+    const config = getDefaultGameConfig(mode, playerCount);
+    const players: Player[] = activeColors.map((color, idx) => {
       const slot = slotConfigs[color];
       return createPlayer(
         `player-${slot.color.toLowerCase()}`,
@@ -263,13 +406,15 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         slot.color,
         slot.type,
         config.piecesPerPlayer,
-        slot.pieceStyle
+        slot.pieceStyle,
+        slot.type === 'HUMAN' ? normalizedHand : createBotPowerHand(idx)
       );
     });
 
     nav.navigate('GAME', {
       config,
       players,
+      forceReload: true,
     });
   });
 

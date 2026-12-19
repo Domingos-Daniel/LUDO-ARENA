@@ -1,5 +1,6 @@
 import { PlayerColor, PieceModel } from '../board/PieceState';
 import { PieceStyleId, DEFAULT_BOT_STYLES, normalizePieceStyleId } from '../board/PieceCatalog';
+import { PowerId, PowerSlot, createInitialPowerSlots } from '../modes/PowerCatalog';
 
 export type PlayerType = 'HUMAN' | 'BOT_EASY' | 'BOT_NORMAL' | 'BOT_HARD';
 
@@ -11,6 +12,10 @@ export interface Player {
   readonly avatar: string;
   readonly pieceStyle: PieceStyleId;
   pieces: PieceModel[];
+  powers: PowerSlot[];
+  usedPowerThisTurn: boolean;
+  activeImpulseBonus: number;
+  furyArmed: boolean;
   score: number;
   rank?: number;
   isWinner: boolean;
@@ -34,7 +39,8 @@ export function createPlayer(
   color: PlayerColor,
   type: PlayerType,
   piecesCount: number = 4,
-  pieceStyle?: PieceStyleId
+  pieceStyle?: PieceStyleId,
+  powerHand?: PowerId[]
 ): Player {
   const pieces: PieceModel[] = [];
   for (let i = 0; i < piecesCount; i++) {
@@ -49,6 +55,7 @@ export function createPlayer(
       progress: 0,
       shielded: false,
       frozen: false,
+      isWall: false,
     });
   }
 
@@ -66,6 +73,10 @@ export function createPlayer(
     avatar: color.toLowerCase(),
     pieceStyle: resolvedStyle,
     pieces,
+    powers: createInitialPowerSlots(powerHand),
+    usedPowerThisTurn: false,
+    activeImpulseBonus: 0,
+    furyArmed: false,
     score: 0,
     isWinner: false,
     consecutiveSixes: 0,

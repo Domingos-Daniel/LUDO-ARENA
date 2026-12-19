@@ -51,7 +51,10 @@ export type SoundEffect =
   | 'freeze'
   | 'timer'
   | 'finish'
-  | 'victory';
+  | 'victory'
+  | 'powerUse'
+  | 'powerShieldBlock'
+  | 'powerSwap';
 
 export type MusicTheme = 'MENU' | 'ARENA';
 
@@ -137,6 +140,10 @@ export function getDefaultSfxCooldownMs(effect: SoundEffect): number {
       return 220;
     case 'button':
       return 45;
+    case 'powerUse':
+    case 'powerShieldBlock':
+    case 'powerSwap':
+      return 120;
     default:
       return 40;
   }
@@ -989,6 +996,24 @@ export class AudioService {
           });
           // Shimmering high-hat / chime cascade tail
           this.scheduleNoiseSweep(chordT, 1.35, 5800, 8200, 0.075 * v, 'highpass', 1.4);
+          break;
+        }
+        case 'powerUse': {
+          this.scheduleTone(now, 0.14, 523.25, 783.99, 0.18 * v, 'triangle', 2800);
+          this.scheduleTone(now + 0.06, 0.24, 783.99, 1174.66, 0.18 * v, 'sine');
+          this.scheduleNoiseSweep(now, 0.22, 1600, 4200, 0.09 * v, 'bandpass', 1.8);
+          break;
+        }
+        case 'powerShieldBlock': {
+          this.scheduleTone(now, 0.12, 920, 460, 0.24 * v, 'triangle', 2400);
+          this.scheduleTone(now + 0.04, 0.28, 660, 880, 0.16 * v, 'sine');
+          this.scheduleNoiseSweep(now, 0.26, 3200, 900, 0.14 * v, 'bandpass', 2.0);
+          break;
+        }
+        case 'powerSwap': {
+          this.scheduleTone(now, 0.16, 440, 880, 0.18 * v, 'sine');
+          this.scheduleTone(now + 0.1, 0.2, 987.77, 523.25, 0.18 * v, 'triangle', 2600);
+          this.scheduleNoiseSweep(now + 0.02, 0.25, 800, 3200, 0.12 * v, 'bandpass', 1.5);
           break;
         }
         default: {

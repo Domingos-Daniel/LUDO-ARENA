@@ -20,6 +20,12 @@ import { applyOverdriveGain, OverdriveAction } from '../fatality/OverdriveMeter'
 import { getStepHopDurationMs } from '../board/guardians.config';
 import { StorageService } from '../../services/StorageService';
 import { t } from '../../services/I18nService';
+import {
+  PowerId,
+  POWER_CATALOG,
+  createBotPowerHand,
+  createInitialPowerSlots,
+} from '../modes/PowerCatalog';
 
 export class GameEngine {
   private events: GameEventBus;
@@ -79,19 +85,27 @@ export class GameEngine {
       };
       players = [
         createPlayer('p1', t('defaultPlayerName'), PlayerColor.RED, 'HUMAN', config.piecesPerPlayer, humanStyle),
-        createPlayer('p2', 'Bot Luna', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM')),
-        createPlayer('p3', 'Bot Thor', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB')),
-        createPlayer('p4', 'Bot Maya', PlayerColor.BLUE, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('LEVIATHAN')),
+        createPlayer('p2', 'Bot Luna', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM'), createBotPowerHand(0)),
+        createPlayer('p3', 'Bot Thor', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB'), createBotPowerHand(1)),
+        createPlayer('p4', 'Bot Maya', PlayerColor.BLUE, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('LEVIATHAN'), createBotPowerHand(2)),
       ];
     }
 
-    if (config.mode === 'Quick') {
+    if (config.mode === 'Quick' || config.finalStartDeployed) {
       players.forEach((p) => {
         const firstPiece = p.pieces[0];
         if (firstPiece) {
           firstPiece.state = PieceState.BOARD;
           firstPiece.boardPosition = COLOR_PATHS[p.color].startIndex;
           firstPiece.progress = 1;
+        }
+      });
+    }
+
+    if (config.finalBonusCharge) {
+      players.forEach((p) => {
+        if (p.type === 'HUMAN') {
+          p.guardianDiceCharges += 1;
         }
       });
     }
@@ -206,6 +220,14 @@ export class GameEngine {
     this.state.validPieceIds = [];
     this.state.turnTimeRemaining = this.config.turnTimeLimitSeconds;
 
+    // Reset per-turn power modifiers and expire own Muralha barrier at the start of owner's turn
+    activePlayer.usedPowerThisTurn = false;
+    activePlayer.activeImpulseBonus = 0;
+    activePlayer.furyArmed = false;
+    activePlayer.pieces.forEach((pc) => {
+      pc.isWall = false;
+    });
+
     activePlayer.stats.turnsPlayed++;
 
     this.events.emit(GameEventType.TURN_STARTED, {
@@ -214,14 +236,32 @@ export class GameEngine {
       activePlayerIndex: this.state.activePlayerIndex,
     });
 
-    // Start timer if blitz
+    // Start timer if blitz or timed tournament final
     if (this.config.timerEnabled) {
       this.startTurnTimer();
     }
 
-    // If active player is a bot, schedule automated roll with natural pacing
+    // If active player is a bot, optionally trigger pre-roll tactical power then roll
     if (activePlayer.type !== 'HUMAN') {
       this.botTimeout = setTimeout(() => {
+        if (
+          myToken !== this.turnToken ||
+          this.state.phase !== TurnPhase.WAITING_FOR_ROLL ||
+          this.isInputBlocked()
+        ) {
+          return;
+        }
+        if (this.config.powersEnabled && !activePlayer.usedPowerThisTurn) {
+          const prePower = this.botBrain.selectBestPower(
+            activePlayer,
+            'BEFORE_ROLL',
+            null,
+            this.state.players
+          );
+          if (prePower) {
+            this.usePower(prePower.powerId, prePower.targetPieceId);
+          }
+        }
         if (myToken !== this.turnToken || this.state.phase !== TurnPhase.WAITING_FOR_ROLL) return;
         this.rollDice();
       }, Math.round(1300 / this.speedMultiplier));
@@ -310,23 +350,69 @@ export class GameEngine {
     }
 
     // Calculate valid moves upfront, then emit & activate selection right as the dice lands
-    const validPieces = this.moveValidator.getValidMoves(activePlayer, value, this.state.players);
+    const initialEffectiveDice = value + activePlayer.activeImpulseBonus;
+    let validPieces = this.moveValidator.getValidMoves(
+      activePlayer,
+      initialEffectiveDice,
+      this.state.players,
+      value
+    );
     this.state.validPieceIds = validPieces.map((p) => p.id);
 
     this.botTimeout = setTimeout(() => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
 
+      // Bots may trigger a post-roll tactical power (e.g., IMPULSE, YARD_MAGNET, GUARDIAN_FURY)
+      if (
+        activePlayer.type !== 'HUMAN' &&
+        this.config.powersEnabled &&
+        !activePlayer.usedPowerThisTurn &&
+        !this.isInputBlocked()
+      ) {
+        const postPower = this.botBrain.selectBestPower(
+          activePlayer,
+          'SELECTING_PIECE',
+          value,
+          this.state.players
+        );
+        if (postPower) {
+          this.state.phase = TurnPhase.SELECTING_PIECE;
+          this.usePower(postPower.powerId, postPower.targetPieceId);
+          validPieces = this.moveValidator.getValidMoves(
+            activePlayer,
+            value + activePlayer.activeImpulseBonus,
+            this.state.players,
+            value
+          );
+          this.state.validPieceIds = validPieces.map((p) => p.id);
+        }
+      }
+
+      const effectiveDice = value + activePlayer.activeImpulseBonus;
+
       this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
         player: activePlayer,
-        diceValue: value,
+        diceValue: effectiveDice,
+        baseDiceValue: value,
         validPieces,
         validPieceIds: this.state.validPieceIds,
       });
 
       if (validPieces.length === 0) {
+        // Give human a brief rescue window if they hold an unused power (e.g. IMPULSE or YARD_MAGNET)
+        if (activePlayer.type === 'HUMAN' && this.hasRescuePower(activePlayer, value)) {
+          this.state.phase = TurnPhase.SELECTING_PIECE;
+          this.events.emit(GameEventType.NO_VALID_MOVES, {
+            player: activePlayer,
+            diceValue: effectiveDice,
+            canRescueWithPower: true,
+          });
+          return;
+        }
+
         this.events.emit(GameEventType.NO_VALID_MOVES, {
           player: activePlayer,
-          diceValue: value,
+          diceValue: effectiveDice,
         });
 
         this.botTimeout = setTimeout(() => {
@@ -339,7 +425,12 @@ export class GameEngine {
       this.state.phase = TurnPhase.SELECTING_PIECE;
 
       // Auto-move immediately whenever a human player has only 1 valid movable piece
-      if (activePlayer.type === 'HUMAN' && validPieces.length === 1) {
+      // and isn't holding an unused tactical power during this turn
+      if (
+        activePlayer.type === 'HUMAN' &&
+        validPieces.length === 1 &&
+        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+      ) {
         const solePiece = validPieces[0];
         this.botTimeout = setTimeout(() => {
           if (
@@ -356,7 +447,14 @@ export class GameEngine {
       if (activePlayer.type !== 'HUMAN') {
         this.botTimeout = setTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase !== TurnPhase.SELECTING_PIECE) return;
-          const chosen = this.botBrain.selectBestMove(activePlayer, validPieces, value, this.state.players);
+          const eff = value + activePlayer.activeImpulseBonus;
+          const chosen = this.botBrain.selectBestMove(
+            activePlayer,
+            validPieces,
+            eff,
+            this.state.players,
+            value
+          );
           if (chosen) {
             this.movePiece(chosen.id);
           } else {
@@ -381,30 +479,39 @@ export class GameEngine {
     const piece = activePlayer.pieces.find((p) => p.id === pieceId);
     if (!piece) return false;
 
-    const diceValue = this.state.lastDiceValue;
-    if (diceValue === null) return false;
+    const baseDiceValue = this.state.lastDiceValue;
+    if (baseDiceValue === null) return false;
+
+    const effectiveDice = baseDiceValue + activePlayer.activeImpulseBonus;
 
     const evaluation: MoveEvaluation = this.moveValidator.evaluateMove(
       piece,
-      diceValue,
-      this.state.players
+      effectiveDice,
+      this.state.players,
+      baseDiceValue
     );
 
     if (!evaluation.canMove) {
       return false;
     }
 
+    if (this.botTimeout) {
+      clearTimeout(this.botTimeout);
+      this.botTimeout = null;
+    }
+
     this.state.phase = TurnPhase.ANIMATING_MOVE;
 
     // Calculate path steps for visual board animation
-    const steps: BoardPixelCoord[] = this.boardModel.getStepsForPieceMove(piece, diceValue);
+    const steps: BoardPixelCoord[] = this.boardModel.getStepsForPieceMove(piece, effectiveDice);
 
-    // Update piece state
+    // Update piece state (moving off a cell clears temporary Muralha barrier on that piece)
     const previousState = piece.state;
     piece.state = evaluation.targetState;
     piece.boardPosition = evaluation.targetBoardPosition;
     piece.homeProgress = evaluation.targetHomeProgress;
     piece.progress = evaluation.targetProgress;
+    piece.isWall = false;
 
     this.updatePlayerOverdrive(activePlayer, 'MOVE_STEP', Math.max(1, steps.length));
 
@@ -412,15 +519,16 @@ export class GameEngine {
       player: activePlayer,
       piece,
       previousState,
-      diceValue,
+      diceValue: effectiveDice,
+      baseDiceValue,
       steps,
       targetState: evaluation.targetState,
       targetPosition: evaluation.targetBoardPosition,
       targetHomeProgress: evaluation.targetHomeProgress,
     });
 
-    // Handle captures and bonus turn
-    let bonusTurn = diceValue === 6 && this.config.extraTurnOnSix;
+    // Handle captures, Mist Shield blocks, and bonus turn
+    let bonusTurn = baseDiceValue === 6 && this.config.extraTurnOnSix;
     let hasCaptureImpact = false;
     const isBaseExit = previousState === 'BASE';
     const hopLandMs = isBaseExit
@@ -433,7 +541,7 @@ export class GameEngine {
       if (bonusTurn) {
         this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
           player: activePlayer,
-          reason: diceValue === 6 ? t('reasonRolledSix') : t('reasonCaptureOrFinish'),
+          reason: baseDiceValue === 6 ? t('reasonRolledSix') : t('reasonCaptureOrFinish'),
         });
         this.botTimeout = setTimeout(() => {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
@@ -445,13 +553,34 @@ export class GameEngine {
       }
     };
 
-    if (evaluation.willCapture && evaluation.targetBoardPosition >= 0) {
+    if (
+      this.config.captureEnabled &&
+      evaluation.targetState === PieceState.BOARD &&
+      evaluation.targetBoardPosition >= 0 &&
+      !this.moveValidator.isCellSafe(evaluation.targetBoardPosition)
+    ) {
       const targetSnapshot = this.snapshotTargetVictims(evaluation.targetBoardPosition, activePlayer);
       const captureResult = this.captureManager.executeCapture(
         evaluation.targetBoardPosition,
         activePlayer,
         this.state.players
       );
+
+      if (captureResult.shieldBlocks.length > 0) {
+        this.captureTimeout = setTimeout(() => {
+          if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+          captureResult.shieldBlocks.forEach((blk) => {
+            this.events.emit(GameEventType.SHIELD_CONSUMED, {
+              actingPlayer: activePlayer,
+              victimPlayer: blk.player,
+              piece: blk.piece,
+              boardPosition: evaluation.targetBoardPosition,
+              impactCoord: steps[steps.length - 1],
+            });
+          });
+          this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
+        }, hopLandMs);
+      }
 
       if (captureResult.hasCaptured) {
         hasCaptureImpact = true;
@@ -462,9 +591,11 @@ export class GameEngine {
 
         const primaryCapture = captureResult.capturedPieces[0];
         const snap = targetSnapshot.get(primaryCapture.piece.id);
+        const forcedByFury = Boolean(activePlayer.furyArmed);
+        activePlayer.furyArmed = false;
 
         this.captureTimeout = setTimeout(() => {
-          if (this.state.phase === TurnPhase.GAME_OVER) return;
+          if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
 
           this.triggerCaptureSequence({
             actingPlayer: activePlayer,
@@ -474,7 +605,7 @@ export class GameEngine {
             impactCoord,
             victimProgress: snap?.progress ?? 0,
             isLeader: snap?.isLeader ?? false,
-            forced: false,
+            forced: forcedByFury,
             onDone: finalizeMoveTurn,
           });
         }, hopLandMs);
@@ -779,7 +910,7 @@ export class GameEngine {
   }
 
   public getMoveTargetPixel(pieceId: string): BoardPixelCoord | null {
-    const diceValue = this.state.lastDiceValue;
+    const diceValue = this.getEffectiveDiceValue();
     if (diceValue === null) return null;
     const activePlayer = this.getActivePlayer();
     const piece = activePlayer.pieces.find((p) => p.id === pieceId);
@@ -1119,6 +1250,326 @@ export class GameEngine {
     });
   }
 
+  public isPowersEnabled(): boolean {
+    return Boolean(this.config.powersEnabled);
+  }
+
+  public getEffectiveDiceValue(): number | null {
+    if (this.state.lastDiceValue === null) return null;
+    const activePlayer = this.getActivePlayer();
+    return this.state.lastDiceValue + (activePlayer?.activeImpulseBonus || 0);
+  }
+
+  public hasUnusedPower(player: Player = this.getActivePlayer()): boolean {
+    return (player.powers || []).some((slot) => slot.charges > 0);
+  }
+
+  public hasRescuePower(player: Player, baseDiceValue: number): boolean {
+    if (!this.config.powersEnabled || player.usedPowerThisTurn) return false;
+    const available = new Set((player.powers || []).filter((s) => s.charges > 0).map((s) => s.id));
+    if (available.has('YARD_MAGNET')) {
+      const hasBase = player.pieces.some((p) => p.state === PieceState.BASE);
+      const startIndex = COLOR_PATHS[player.color].startIndex;
+      const onStart = player.pieces.filter(
+        (p) => p.state === PieceState.BOARD && p.boardPosition === startIndex
+      ).length;
+      if (hasBase && onStart < 4) return true;
+    }
+    if (available.has('IMPULSE') && player.activeImpulseBonus === 0) {
+      const boosted = this.moveValidator.getValidMoves(
+        player,
+        baseDiceValue + 2,
+        this.state.players,
+        baseDiceValue
+      );
+      if (boosted.length > 0) return true;
+    }
+    return false;
+  }
+
+  public passTurnAfterNoMoves(): boolean {
+    const activePlayer = this.getActivePlayer();
+    if (
+      this.isInputBlocked() ||
+      activePlayer.type !== 'HUMAN' ||
+      this.state.phase !== TurnPhase.SELECTING_PIECE ||
+      this.state.validPieceIds.length > 0
+    ) {
+      return false;
+    }
+    this.endTurn(false);
+    return true;
+  }
+
+  public getEligibleWallTargets(player: Player = this.getActivePlayer()): PieceModel[] {
+    return player.pieces.filter(
+      (p) =>
+        p.state === PieceState.BOARD &&
+        !p.isWall &&
+        !this.moveValidator.isCellSafe(p.boardPosition)
+    );
+  }
+
+  public getEligibleShieldTargets(player: Player = this.getActivePlayer()): PieceModel[] {
+    return player.pieces.filter((p) => p.state === PieceState.BOARD && !p.shielded);
+  }
+
+  public getEligibleSwapTargets(
+    player: Player = this.getActivePlayer()
+  ): Array<{ piece: PieceModel; owner: Player }> {
+    const ownBoard = player.pieces.filter((p) => p.state === PieceState.BOARD);
+    if (ownBoard.length === 0) return [];
+
+    const ownPreferred = this.pickOwnSwapPiece(player);
+    if (!ownPreferred) return [];
+
+    const ownSkipCell = (COLOR_PATHS[player.color].startIndex + 51) % 52;
+    const targets: Array<{ piece: PieceModel; owner: Player }> = [];
+
+    for (const opponent of this.state.players) {
+      if (opponent.id === player.id) continue;
+      const oppSkipCell = (COLOR_PATHS[opponent.color].startIndex + 51) % 52;
+      if (ownPreferred.boardPosition === oppSkipCell) continue;
+
+      for (const pc of opponent.pieces) {
+        if (
+          pc.state === PieceState.BOARD &&
+          !pc.isWall &&
+          pc.boardPosition !== ownSkipCell &&
+          !this.moveValidator.isCellSafe(pc.boardPosition)
+        ) {
+          targets.push({ piece: pc, owner: opponent });
+        }
+      }
+    }
+    return targets.sort((a, b) => b.piece.progress - a.piece.progress);
+  }
+
+  private pickOwnSwapPiece(player: Player): PieceModel | null {
+    const nonSafe = player.pieces
+      .filter((p) => p.state === PieceState.BOARD && !this.moveValidator.isCellSafe(p.boardPosition))
+      .sort((a, b) => a.progress - b.progress);
+    if (nonSafe.length > 0) return nonSafe[0];
+    const anyBoard = player.pieces
+      .filter((p) => p.state === PieceState.BOARD)
+      .sort((a, b) => a.progress - b.progress);
+    return anyBoard[0] || null;
+  }
+
+  public canUsePower(powerId: PowerId, targetPieceId?: string): boolean {
+    if (!this.config.powersEnabled || this.isInputBlocked() || this.waitingForWinnerChoice) {
+      return false;
+    }
+    const phase = this.state.phase;
+    if (phase !== TurnPhase.WAITING_FOR_ROLL && phase !== TurnPhase.SELECTING_PIECE) {
+      return false;
+    }
+    const activePlayer = this.getActivePlayer();
+    if (!activePlayer || activePlayer.isWinner || activePlayer.usedPowerThisTurn) {
+      return false;
+    }
+    const def = POWER_CATALOG[powerId];
+    if (!def) return false;
+    if (phase === TurnPhase.WAITING_FOR_ROLL && !def.usableBeforeRoll) return false;
+    if (phase === TurnPhase.SELECTING_PIECE && !def.usableDuringSelect) return false;
+
+    const slot = (activePlayer.powers || []).find((s) => s.id === powerId);
+    if (!slot || slot.charges <= 0) return false;
+
+    switch (powerId) {
+      case 'IMPULSE':
+        return activePlayer.activeImpulseBonus === 0;
+      case 'WALL': {
+        const targets = this.getEligibleWallTargets(activePlayer);
+        if (targets.length === 0) return false;
+        return targetPieceId ? targets.some((t) => t.id === targetPieceId) : true;
+      }
+      case 'MIST_SHIELD': {
+        const targets = this.getEligibleShieldTargets(activePlayer);
+        if (targets.length === 0) return false;
+        return targetPieceId ? targets.some((t) => t.id === targetPieceId) : true;
+      }
+      case 'SWAP': {
+        const targets = this.getEligibleSwapTargets(activePlayer);
+        if (targets.length === 0) return false;
+        return targetPieceId ? targets.some((t) => t.piece.id === targetPieceId) : true;
+      }
+      case 'YARD_MAGNET': {
+        const hasBase = activePlayer.pieces.some((p) => p.state === PieceState.BASE);
+        if (!hasBase) return false;
+        const startIndex = COLOR_PATHS[activePlayer.color].startIndex;
+        const onStart = activePlayer.pieces.filter(
+          (p) => p.state === PieceState.BOARD && p.boardPosition === startIndex
+        ).length;
+        return onStart < 4;
+      }
+      case 'GUARDIAN_FURY':
+        return !activePlayer.furyArmed;
+    }
+  }
+
+  public usePower(powerId: PowerId, targetPieceId?: string): boolean {
+    if (!this.canUsePower(powerId, targetPieceId)) {
+      return false;
+    }
+
+    const activePlayer = this.getActivePlayer();
+    const slot = activePlayer.powers.find((s) => s.id === powerId);
+    if (!slot) return false;
+
+    if (this.state.phase === TurnPhase.SELECTING_PIECE && this.botTimeout) {
+      clearTimeout(this.botTimeout);
+      this.botTimeout = null;
+    }
+
+    slot.charges--;
+    activePlayer.usedPowerThisTurn = true;
+
+    let affectedPiece: PieceModel | undefined;
+    let secondaryPiece: PieceModel | undefined;
+
+    switch (powerId) {
+      case 'IMPULSE': {
+        activePlayer.activeImpulseBonus = 2;
+        break;
+      }
+      case 'WALL': {
+        const targets = this.getEligibleWallTargets(activePlayer).sort((a, b) => b.progress - a.progress);
+        const chosen = targetPieceId ? targets.find((t) => t.id === targetPieceId) : targets[0];
+        if (!chosen) return false;
+        chosen.isWall = true;
+        affectedPiece = chosen;
+        break;
+      }
+      case 'MIST_SHIELD': {
+        const targets = this.getEligibleShieldTargets(activePlayer).sort((a, b) => b.progress - a.progress);
+        const chosen = targetPieceId ? targets.find((t) => t.id === targetPieceId) : targets[0];
+        if (!chosen) return false;
+        chosen.shielded = true;
+        affectedPiece = chosen;
+        break;
+      }
+      case 'SWAP': {
+        const ownPiece = this.pickOwnSwapPiece(activePlayer);
+        const enemyTargets = this.getEligibleSwapTargets(activePlayer);
+        const chosenTarget = targetPieceId
+          ? enemyTargets.find((t) => t.piece.id === targetPieceId)
+          : enemyTargets[0];
+        if (!ownPiece || !chosenTarget) return false;
+
+        const ownPos = ownPiece.boardPosition;
+        const enemyPos = chosenTarget.piece.boardPosition;
+        const ownStart = COLOR_PATHS[activePlayer.color].startIndex;
+        const enemyStart = COLOR_PATHS[chosenTarget.owner.color].startIndex;
+
+        ownPiece.boardPosition = enemyPos;
+        ownPiece.progress = Math.min(50, (enemyPos - ownStart + 52) % 52);
+        ownPiece.isWall = false;
+
+        chosenTarget.piece.boardPosition = ownPos;
+        chosenTarget.piece.progress = Math.min(50, (ownPos - enemyStart + 52) % 52);
+        chosenTarget.piece.isWall = false;
+
+        affectedPiece = ownPiece;
+        secondaryPiece = chosenTarget.piece;
+        break;
+      }
+      case 'YARD_MAGNET': {
+        const basePiece = targetPieceId
+          ? activePlayer.pieces.find((p) => p.id === targetPieceId && p.state === PieceState.BASE)
+          : activePlayer.pieces.find((p) => p.state === PieceState.BASE);
+        if (!basePiece) return false;
+        const startIndex = COLOR_PATHS[activePlayer.color].startIndex;
+        const steps = this.boardModel.getStepsForPieceMove(basePiece, 6);
+        basePiece.state = PieceState.BOARD;
+        basePiece.boardPosition = startIndex;
+        basePiece.homeProgress = -1;
+        basePiece.progress = 0;
+        affectedPiece = basePiece;
+
+        this.events.emit(GameEventType.PIECE_MOVED, {
+          player: activePlayer,
+          piece: basePiece,
+          previousState: PieceState.BASE,
+          diceValue: 0,
+          steps,
+          targetState: PieceState.BOARD,
+          targetPosition: startIndex,
+          targetHomeProgress: -1,
+        });
+        break;
+      }
+      case 'GUARDIAN_FURY': {
+        activePlayer.furyArmed = true;
+        break;
+      }
+    }
+
+    this.events.emit(GameEventType.POWER_USED, {
+      player: activePlayer,
+      powerId,
+      piece: affectedPiece,
+      secondaryPiece,
+      phase: this.state.phase,
+    });
+    this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
+
+    // If used during SELECTING_PIECE, recompute valid moves cleanly
+    if (this.state.phase === TurnPhase.SELECTING_PIECE && this.state.lastDiceValue !== null) {
+      const baseDice = this.state.lastDiceValue;
+      const effectiveDice = baseDice + activePlayer.activeImpulseBonus;
+      const validPieces = this.moveValidator.getValidMoves(
+        activePlayer,
+        effectiveDice,
+        this.state.players,
+        baseDice
+      );
+      this.state.validPieceIds = validPieces.map((p) => p.id);
+
+      this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
+        player: activePlayer,
+        diceValue: effectiveDice,
+        baseDiceValue: baseDice,
+        validPieces,
+        validPieceIds: this.state.validPieceIds,
+      });
+
+      if (activePlayer.type === 'HUMAN' && validPieces.length === 1) {
+        const myToken = this.turnToken;
+        const solePiece = validPieces[0];
+        this.botTimeout = setTimeout(() => {
+          if (
+            myToken === this.turnToken &&
+            this.state.phase === TurnPhase.SELECTING_PIECE &&
+            this.getActivePlayer().id === activePlayer.id
+          ) {
+            this.movePiece(solePiece.id);
+          }
+        }, Math.round(320 / this.speedMultiplier));
+      }
+    }
+
+    return true;
+  }
+
+  public debugGrantPowers(): boolean {
+    const human =
+      this.state.players.find((p) => p.type === 'HUMAN' && !p.isWinner) ||
+      this.getActivePlayer();
+    if (!human) return false;
+    this.config.powersEnabled = true;
+    human.usedPowerThisTurn = false;
+    if (!human.powers || human.powers.length === 0) {
+      human.powers = createInitialPowerSlots();
+    } else {
+      human.powers.forEach((slot) => {
+        slot.charges = Math.max(1, slot.maxCharges);
+      });
+    }
+    this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
+    return true;
+  }
+
   public rerollGuardianDice(): boolean {
     const activePlayer = this.getActivePlayer();
     if (
@@ -1139,7 +1590,13 @@ export class GameEngine {
     activePlayer.guardianDiceCharges--;
     const newValue = this.diceManager.roll();
     this.state.lastDiceValue = newValue;
-    const validPieces = this.moveValidator.getValidMoves(activePlayer, newValue, this.state.players);
+    const effective = newValue + activePlayer.activeImpulseBonus;
+    const validPieces = this.moveValidator.getValidMoves(
+      activePlayer,
+      effective,
+      this.state.players,
+      newValue
+    );
     this.state.validPieceIds = validPieces.map((p) => p.id);
 
     this.events.emit(GameEventType.DICE_ROLLED, {
@@ -1149,7 +1606,8 @@ export class GameEngine {
     });
     this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
       player: activePlayer,
-      diceValue: newValue,
+      diceValue: effective,
+      baseDiceValue: newValue,
       validPieces,
       validPieceIds: this.state.validPieceIds,
     });
@@ -1157,14 +1615,17 @@ export class GameEngine {
     if (validPieces.length === 0) {
       this.events.emit(GameEventType.NO_VALID_MOVES, {
         player: activePlayer,
-        diceValue: newValue,
+        diceValue: effective,
       });
       this.botTimeout = setTimeout(() => {
         if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
           this.endTurn(false);
         }
       }, Math.round(700 / this.speedMultiplier));
-    } else if (validPieces.length === 1) {
+    } else if (
+      validPieces.length === 1 &&
+      (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+    ) {
       const solePiece = validPieces[0];
       this.botTimeout = setTimeout(() => {
         if (
@@ -1200,7 +1661,13 @@ export class GameEngine {
 
     activePlayer.guardianDiceCharges--;
     this.state.lastDiceValue = newVal;
-    const validPieces = this.moveValidator.getValidMoves(activePlayer, newVal, this.state.players);
+    const effective = newVal + activePlayer.activeImpulseBonus;
+    const validPieces = this.moveValidator.getValidMoves(
+      activePlayer,
+      effective,
+      this.state.players,
+      newVal
+    );
     this.state.validPieceIds = validPieces.map((p) => p.id);
 
     this.events.emit(GameEventType.DICE_ROLLED, {
@@ -1210,7 +1677,8 @@ export class GameEngine {
     });
     this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
       player: activePlayer,
-      diceValue: newVal,
+      diceValue: effective,
+      baseDiceValue: newVal,
       validPieces,
       validPieceIds: this.state.validPieceIds,
     });
@@ -1218,14 +1686,17 @@ export class GameEngine {
     if (validPieces.length === 0) {
       this.events.emit(GameEventType.NO_VALID_MOVES, {
         player: activePlayer,
-        diceValue: newVal,
+        diceValue: effective,
       });
       this.botTimeout = setTimeout(() => {
         if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
           this.endTurn(false);
         }
       }, Math.round(700 / this.speedMultiplier));
-    } else if (validPieces.length === 1) {
+    } else if (
+      validPieces.length === 1 &&
+      (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+    ) {
       const solePiece = validPieces[0];
       this.botTimeout = setTimeout(() => {
         if (

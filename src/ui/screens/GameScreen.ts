@@ -3,7 +3,7 @@ import { GameEngine } from '../../game/core/GameEngine';
 import { GameEventType } from '../../game/core/GameEvents';
 import { GameConfig } from '../../game/core/GameConfig';
 import { TurnPhase } from '../../game/core/GameState';
-import { Player } from '../../game/players/Player';
+import { Player, createPlayer } from '../../game/players/Player';
 import { PlayerColor } from '../../game/board/PieceState';
 import { getCreatureHeroPath } from '../../game/board/PieceCatalog';
 import {
@@ -11,6 +11,12 @@ import {
   GUARDIAN_FATALITY_PORTRAIT_PATHS,
   GuardianConfig,
 } from '../../game/board/guardians.config';
+import { POWER_CATALOG, PowerId, createBotPowerHand } from '../../game/modes/PowerCatalog';
+import {
+  TournamentStage,
+  buildTournamentMatchConfig,
+  createTournamentState,
+} from '../../game/modes/TournamentManager';
 import { BoardScene } from '../../phaser/scenes/BoardScene';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
@@ -68,6 +74,34 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
   const topSolo = Boolean(pRed) !== Boolean(pGreen);
   const bottomSolo = Boolean(pBlue) !== Boolean(pYellow);
+  const isPowersEnabled = engine.isPowersEnabled();
+  const isTournamentMode = currentConfig.mode === 'Tournament';
+  const activeTourneyStage: TournamentStage = currentConfig.tournamentStage || 'ROUND_1';
+  container.classList.toggle('has-powers', isPowersEnabled);
+  container.classList.toggle('is-tournament', isTournamentMode);
+
+  const stageIdx = activeTourneyStage === 'FINAL' ? 2 : activeTourneyStage === 'SEMIFINAL' ? 1 : 0;
+  const tourneyCutoffText =
+    activeTourneyStage === 'FINAL'
+      ? t('tourneyBadgeFinalBoost')
+      : engine.getState().players.length >= 3
+        ? t('tourneyBadgeTop2')
+        : t('tourneyBadgeTop1');
+
+  const tournamentHudHtml = isTournamentMode
+    ? `
+      <div class="tournament-hud-strip" id="tournament-hud-strip">
+        <div class="tourney-stepper" aria-label="${getLocalizedModeName('Tournament')}">
+          <span class="tourney-step ${stageIdx === 0 ? 'active' : 'done'}">${t('tourneyStep1Short')}</span>
+          <span class="tourney-step-dot" aria-hidden="true">·</span>
+          <span class="tourney-step ${stageIdx === 1 ? 'active' : stageIdx > 1 ? 'done' : ''}">${t('tourneyStep2Short')}</span>
+          <span class="tourney-step-dot" aria-hidden="true">·</span>
+          <span class="tourney-step ${stageIdx === 2 ? 'active' : ''}">${t('tourneyStep3Short')}</span>
+        </div>
+        <span class="tourney-cutoff-badge">${tourneyCutoffText}</span>
+      </div>
+    `
+    : '';
 
   function renderCornerCard(
     player: Player | undefined,
@@ -130,6 +164,25 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     ${renderCornerCard(pBlue, 'corner-slot-bl', false, bottomSolo)}
     ${renderCornerCard(pYellow, 'corner-slot-br', true, bottomSolo)}
 
+    ${
+      isPowersEnabled
+        ? `
+      <section class="power-dock" id="power-dock" aria-label="${t('powerDockLabel')}">
+        <div class="power-dock-top-row">
+          <span class="power-dock-hint" id="power-dock-hint">${t('powerHintReady')}</span>
+          <button type="button" class="btn-power-pass" id="btn-power-pass" hidden>${t('powerPassTurnBtn')}</button>
+        </div>
+        <div class="power-swap-strip" id="power-target-strip" hidden>
+          <span class="power-swap-label" id="power-target-label">${t('powerSwapPickLabel')}</span>
+          <div class="power-swap-pills" id="power-target-pills"></div>
+          <button type="button" class="btn-power-cancel" id="btn-power-target-cancel">${t('powerSwapCancelBtn')}</button>
+        </div>
+        <div class="power-dock-cards" id="power-dock-cards"></div>
+      </section>
+    `
+        : ''
+    }
+
     <aside class="dice-tray-dock" aria-label="${t('gameDiceTrayAria')}">
       <div class="dice-tray-card" id="dice-tray-card">
         <div class="dice-felt-well" id="dice-felt-well"></div>
@@ -155,6 +208,8 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
           pieces: currentConfig.piecesPerPlayer,
         })}</span>
       </div>
+
+      ${tournamentHudHtml}
 
       <div class="blitz-timer-readout ${currentConfig.timerEnabled ? 'visible' : ''}" id="blitz-timer-row">
         <span class="blitz-timer-label">${t('gameTurnTimer')}</span>
@@ -236,7 +291,15 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     </div>
   `;
 
-  const debugPanel = createDebugPanel(engine);
+  let updatePowerDockUI = () => {};
+  let forceTournamentStage = (_stage: TournamentStage) => {};
+  let simulateSecondChance = () => {};
+
+  const debugPanel = createDebugPanel(engine, {
+    onPowersGranted: () => updatePowerDockUI(),
+    onForceTournamentStage: (stage) => forceTournamentStage(stage),
+    onSimulateSecondChance: () => simulateSecondChance(),
+  });
   container.appendChild(debugPanel);
 
   const audio = AudioService.getInstance();
@@ -451,6 +514,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
     updateStatsHud();
     updateGuardianDiceUI();
+    updatePowerDockUI();
   };
 
   let phaserGame: Phaser.Game | null = null;
@@ -567,21 +631,308 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     if (diceChargesText) diceChargesText.textContent = `${active.guardianDiceCharges}/3`;
   };
 
+  const powerDockHintEl = container.querySelector('#power-dock-hint') as HTMLElement | null;
+  const powerDockCardsEl = container.querySelector('#power-dock-cards') as HTMLElement | null;
+  const powerTargetStripEl = container.querySelector('#power-target-strip') as HTMLElement | null;
+  const powerTargetLabelEl = container.querySelector('#power-target-label') as HTMLElement | null;
+  const powerTargetPillsEl = container.querySelector('#power-target-pills') as HTMLElement | null;
+  const btnPowerPassEl = container.querySelector('#btn-power-pass') as HTMLButtonElement | null;
+  let pendingPowerTargetMode: PowerId | null = null;
+
+  const closePowerTargetStrip = () => {
+    pendingPowerTargetMode = null;
+    if (powerTargetStripEl) powerTargetStripEl.hidden = true;
+    if (powerTargetPillsEl) powerTargetPillsEl.innerHTML = '';
+  };
+
+  container.querySelector('#btn-power-target-cancel')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    closePowerTargetStrip();
+    updatePowerDockUI();
+  });
+
+  btnPowerPassEl?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    closePowerTargetStrip();
+    engine.passTurnAfterNoMoves();
+  });
+
+  const openPowerTargetStrip = (powerId: PowerId, player: Player) => {
+    if (!powerTargetStripEl || !powerTargetPillsEl || !powerTargetLabelEl) return;
+    pendingPowerTargetMode = powerId;
+    powerTargetPillsEl.innerHTML = '';
+
+    const colorHexMap: Record<PlayerColor, string> = {
+      [PlayerColor.RED]: '#fb7185',
+      [PlayerColor.GREEN]: '#4ade80',
+      [PlayerColor.YELLOW]: '#fbbf24',
+      [PlayerColor.BLUE]: '#60a5fa',
+    };
+
+    if (powerId === 'SWAP') {
+      powerTargetLabelEl.textContent = t('powerSwapPickLabel');
+      const rivalTargets = engine.getEligibleSwapTargets(player);
+      rivalTargets.forEach((target) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'power-swap-pill';
+        btn.style.setProperty('--pill-color', colorHexMap[target.owner.color]);
+        btn.innerHTML = `
+          <span class="power-swap-dot" style="background:${colorHexMap[target.owner.color]}"></span>
+          <span>${target.owner.name} #${target.piece.index + 1}</span>
+        `;
+        btn.addEventListener('click', () => {
+          closePowerTargetStrip();
+          engine.usePower('SWAP', target.piece.id);
+          updatePowerDockUI();
+        });
+        powerTargetPillsEl.appendChild(btn);
+      });
+    } else {
+      const nameKey = `power${powerId}Name` as Parameters<typeof t>[0];
+      powerTargetLabelEl.textContent = `${t(nameKey)}:`;
+      const targets =
+        powerId === 'WALL'
+          ? engine.getEligibleWallTargets(player)
+          : engine.getEligibleShieldTargets(player);
+      targets.forEach((pc) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'power-swap-pill';
+        btn.style.setProperty('--pill-color', colorHexMap[player.color]);
+        btn.innerHTML = `
+          <span class="power-swap-dot" style="background:${colorHexMap[player.color]}"></span>
+          <span>#${pc.index + 1}</span>
+        `;
+        btn.addEventListener('click', () => {
+          closePowerTargetStrip();
+          engine.usePower(powerId, pc.id);
+          updatePowerDockUI();
+        });
+        powerTargetPillsEl.appendChild(btn);
+      });
+    }
+
+    powerTargetStripEl.hidden = powerTargetPillsEl.children.length === 0;
+  };
+
+  updatePowerDockUI = () => {
+    if (!isPowersEnabled || !powerDockCardsEl) return;
+
+    const state = engine.getState();
+    const active = engine.getActivePlayer();
+    const isHumanTurn = active.type === 'HUMAN' && !engine.isInputBlocked();
+    const displayOwner =
+      active.type === 'HUMAN'
+        ? active
+        : state.players.find((p) => p.type === 'HUMAN') || active;
+
+    if (!isHumanTurn && pendingPowerTargetMode) {
+      closePowerTargetStrip();
+    }
+
+    const showPass =
+      active.type === 'HUMAN' &&
+      state.phase === TurnPhase.SELECTING_PIECE &&
+      state.validPieceIds.length === 0 &&
+      !engine.isInputBlocked();
+    if (btnPowerPassEl) {
+      btnPowerPassEl.hidden = !showPass;
+    }
+
+    if (powerDockHintEl) {
+      if (!isHumanTurn) {
+        powerDockHintEl.textContent = t('powerHintWaitTurn');
+      } else if (active.usedPowerThisTurn) {
+        powerDockHintEl.textContent = t('powerHintUsed');
+      } else {
+        powerDockHintEl.textContent = t('powerHintReady');
+      }
+    }
+
+    powerDockCardsEl.innerHTML = '';
+    displayOwner.powers.forEach((slot) => {
+      const def = POWER_CATALOG[slot.id];
+      const canUse = isHumanTurn && active.id === displayOwner.id && engine.canUsePower(slot.id);
+      const nameKey = `power${slot.id}Name` as Parameters<typeof t>[0];
+      const descKey = `power${slot.id}Desc` as Parameters<typeof t>[0];
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `power-btn ${canUse ? 'ready' : 'unavailable'} ${
+        slot.charges <= 0 ? 'spent' : ''
+      } ${pendingPowerTargetMode === slot.id ? 'picking' : ''}`;
+      btn.dataset.powerId = slot.id;
+      btn.disabled = !canUse;
+      btn.title = t(descKey);
+      btn.style.setProperty('--power-accent', def.accentColor);
+      btn.innerHTML = `
+        <span class="power-btn-icon">${def.iconSvg}</span>
+        <span class="power-btn-name">${t(nameKey)}</span>
+        <span class="power-btn-charges tabular-nums">${slot.charges}/${slot.maxCharges}</span>
+      `;
+
+      btn.addEventListener('click', () => {
+        if (!canUse) return;
+        audio.playSfx('button');
+        haptic.light();
+
+        if (slot.id === 'WALL') {
+          const targets = engine.getEligibleWallTargets(displayOwner);
+          if (targets.length === 1) {
+            closePowerTargetStrip();
+            engine.usePower('WALL', targets[0].id);
+            updatePowerDockUI();
+          } else if (targets.length > 1) {
+            openPowerTargetStrip('WALL', displayOwner);
+            updatePowerDockUI();
+          }
+          return;
+        }
+
+        if (slot.id === 'MIST_SHIELD') {
+          const targets = engine.getEligibleShieldTargets(displayOwner);
+          if (targets.length === 1) {
+            closePowerTargetStrip();
+            engine.usePower('MIST_SHIELD', targets[0].id);
+            updatePowerDockUI();
+          } else if (targets.length > 1) {
+            openPowerTargetStrip('MIST_SHIELD', displayOwner);
+            updatePowerDockUI();
+          }
+          return;
+        }
+
+        if (slot.id === 'SWAP') {
+          openPowerTargetStrip('SWAP', displayOwner);
+          updatePowerDockUI();
+          return;
+        }
+
+        closePowerTargetStrip();
+        engine.usePower(slot.id);
+        updatePowerDockUI();
+      });
+
+      powerDockCardsEl.appendChild(btn);
+    });
+  };
+
+  forceTournamentStage = (stage: TournamentStage) => {
+    const curPlayers = engine.getState().players;
+    const seats = curPlayers.map((p, idx) => ({
+      color: p.color,
+      name: p.name,
+      type: idx === 0 ? ('HUMAN' as const) : p.type === 'HUMAN' ? ('BOT_NORMAL' as const) : p.type,
+      pieceStyle: p.pieceStyle,
+    }));
+    const existing = storage.getTournamentState();
+    const baseState = createTournamentState({
+      playerCount: (seats.length === 2 || seats.length === 3 ? seats.length : 4) as 2 | 3 | 4,
+      seats,
+      powersEnabled: existing?.powersEnabled ?? false,
+    });
+    const forcedState = {
+      ...baseState,
+      stage,
+      status: 'IN_PROGRESS' as const,
+      bonusFinalStartCharge: seats.length === 2 && stage !== 'ROUND_1',
+    };
+    storage.saveTournamentState(forcedState);
+    const nextConfig = buildTournamentMatchConfig(forcedState);
+    const humanHand = storage.getPowerHand();
+    const nextPlayers = forcedState.seats.map((seat, idx) =>
+      createPlayer(
+        `player-${seat.color.toLowerCase()}`,
+        seat.name,
+        seat.color,
+        seat.type,
+        nextConfig.piecesPerPlayer,
+        seat.pieceStyle,
+        seat.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
+      )
+    );
+    cleanupGame();
+    nav.navigate('GAME', { config: nextConfig, players: nextPlayers, forceReload: true });
+  };
+
+  simulateSecondChance = () => {
+    const curPlayers = engine.getState().players;
+    const seats = curPlayers.map((p, idx) => ({
+      color: p.color,
+      name: p.name,
+      type: idx === 0 ? ('HUMAN' as const) : p.type === 'HUMAN' ? ('BOT_NORMAL' as const) : p.type,
+      pieceStyle: p.pieceStyle,
+    }));
+    const baseState = createTournamentState({
+      playerCount: (seats.length === 2 || seats.length === 3 ? seats.length : 4) as 2 | 3 | 4,
+      seats,
+      powersEnabled: false,
+    });
+    const simState = {
+      ...baseState,
+      stage: 'ROUND_1' as const,
+      status: 'REPESCAGEM_OFFERED' as const,
+      lastHumanRank: seats.length,
+      lastStepsMissingToThrone: 42,
+    };
+    storage.saveTournamentState(simState);
+    const simConfig = buildTournamentMatchConfig(simState);
+    const humanHand = storage.getPowerHand();
+    const simPlayers = simState.seats.map((seat, idx) => {
+      const pl = createPlayer(
+        `player-${seat.color.toLowerCase()}`,
+        seat.name,
+        seat.color,
+        seat.type,
+        simConfig.piecesPerPlayer,
+        seat.pieceStyle,
+        seat.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
+      );
+      pl.rank = idx === 0 ? seats.length : idx;
+      if (idx === 1) {
+        pl.isWinner = true;
+        pl.stats.piecesFinished = simConfig.piecesPerPlayer;
+      }
+      return pl;
+    });
+    const ordered = [...simPlayers].sort((a, b) => (a.rank || 9) - (b.rank || 9));
+    cleanupGame();
+    nav.navigate('RESULTS', {
+      config: simConfig,
+      winner: ordered[0],
+      rankings: ordered,
+      allPlayers: ordered,
+      totalTurns: 18,
+    });
+  };
+
   events.on(GameEventType.VALID_MOVES_UPDATED, (data: { player: Player; validPieceIds: string[]; diceValue: number }) => {
     if (data.player.type === 'HUMAN') {
-      if (data.validPieceIds.length === 1) {
+      const canPauseSingleMove = isPowersEnabled && engine.hasUnusedPower(data.player);
+      if (data.validPieceIds.length === 1 && !canPauseSingleMove) {
         turnBannerEl.textContent = t('gameAutoMove', { value: data.diceValue });
-      } else if (data.validPieceIds.length > 1) {
+      } else if (data.validPieceIds.length >= 1) {
         turnBannerEl.textContent = t('gameSelectPiece', { value: data.diceValue });
       }
     }
     updateGuardianDiceUI();
+    updatePowerDockUI();
   });
 
-  events.on(GameEventType.NO_VALID_MOVES, (data: { diceValue: number; reason?: string }) => {
+  events.on(GameEventType.NO_VALID_MOVES, (data: { diceValue: number; reason?: string; canRescueWithPower?: boolean }) => {
     audio.playSfx('button');
     haptic.light();
     turnBannerEl.textContent = data.reason || t('gameNoValidMoves', { value: data.diceValue });
+    updatePowerDockUI();
+  });
+
+  events.on(GameEventType.POWER_USED, () => {
+    closePowerTargetStrip();
+    updateStatsHud();
+    updatePowerDockUI();
   });
 
   events.on(GameEventType.EXTRA_TURN_AWARDED, (data: { reason: string }) => {
@@ -592,6 +943,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
   events.on(GameEventType.PIECE_MOVED, () => {
     updateStatsHud();
+    updatePowerDockUI();
   });
 
   events.on(GameEventType.OVERDRIVE_UPDATED, () => {

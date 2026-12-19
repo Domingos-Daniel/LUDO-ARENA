@@ -3,7 +3,7 @@ import { HapticService } from '../../services/HapticService';
 import { t } from '../../services/I18nService';
 
 export interface GameModeInfo {
-  id: 'Classic' | 'Quick' | 'Blitz' | 'Power';
+  id: 'Classic' | 'Quick' | 'Blitz' | 'Power' | 'Tournament';
   title: string;
   subtitle: string;
   description: string;

@@ -51,6 +51,12 @@ const DEFAULT_MASTERY: GuardianMastery = {
 };
 
 import { PieceStyleId, normalizePieceStyleId } from '../game/board/PieceCatalog';
+import {
+  TournamentState,
+  TOURNAMENT_SCHEMA_VERSION,
+  isValidTournamentState,
+} from '../game/modes/TournamentManager';
+import { PowerId, normalizePowerHand } from '../game/modes/PowerCatalog';
 
 const STORAGE_KEYS = {
   SETTINGS: 'ludo_arena_settings',
@@ -59,6 +65,8 @@ const STORAGE_KEYS = {
   PIECE_STYLE: 'ludo_arena_piece_style',
   MASTERY: 'ludo_arena_guardian_mastery_v1',
   TUTORIAL_COMPLETED: 'ludo_arena_tutorial',
+  TOURNAMENT: 'ludo_arena_tournament_v1',
+  POWER_HAND: 'ludo_arena_power_hand_v1',
 };
 
 export class StorageService {
@@ -187,6 +195,62 @@ export class StorageService {
       this.setItem(STORAGE_KEYS.MASTERY, JSON.stringify(mastery));
     } catch (err) {
       console.warn('StorageService: failed to record guardian mastery', err);
+    }
+  }
+
+  public getTournamentState(): TournamentState | null {
+    try {
+      const raw = this.getItem(STORAGE_KEYS.TOURNAMENT);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!isValidTournamentState(parsed) || parsed.schemaVersion !== TOURNAMENT_SCHEMA_VERSION) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  public saveTournamentState(state: TournamentState): void {
+    try {
+      const payload: TournamentState = {
+        ...state,
+        schemaVersion: TOURNAMENT_SCHEMA_VERSION,
+        updatedAt: Date.now(),
+      };
+      this.setItem(STORAGE_KEYS.TOURNAMENT, JSON.stringify(payload));
+    } catch (err) {
+      console.warn('StorageService: failed to save tournament state', err);
+    }
+  }
+
+  public clearTournamentState(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(STORAGE_KEYS.TOURNAMENT);
+      }
+      delete this.memoryFallback[STORAGE_KEYS.TOURNAMENT];
+    } catch {
+      delete this.memoryFallback[STORAGE_KEYS.TOURNAMENT];
+    }
+  }
+
+  public getPowerHand(): PowerId[] {
+    try {
+      const raw = this.getItem(STORAGE_KEYS.POWER_HAND);
+      if (!raw) return normalizePowerHand();
+      return normalizePowerHand(JSON.parse(raw) as PowerId[]);
+    } catch {
+      return normalizePowerHand();
+    }
+  }
+
+  public savePowerHand(hand: PowerId[]): void {
+    try {
+      this.setItem(STORAGE_KEYS.POWER_HAND, JSON.stringify(normalizePowerHand(hand)));
+    } catch (err) {
+      console.warn('StorageService: failed to save power hand', err);
     }
   }
 }

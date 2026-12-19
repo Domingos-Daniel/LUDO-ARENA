@@ -25,7 +25,8 @@ export class MoveValidator {
   public evaluateMove(
     piece: PieceModel,
     diceValue: number,
-    allPlayers: Player[]
+    allPlayers: Player[],
+    baseDiceValue: number = diceValue
   ): MoveEvaluation {
     const defaultFail: MoveEvaluation = {
       canMove: false,
@@ -49,7 +50,7 @@ export class MoveValidator {
 
     // CASE 1: Piece is in BASE
     if (piece.state === PieceState.BASE) {
-      if (this.config.needSixToLeaveBase && diceValue !== 6) {
+      if (this.config.needSixToLeaveBase && baseDiceValue !== 6) {
         return { ...defaultFail, reason: 'Precisa de 6 para sair da base' };
       }
 
@@ -102,7 +103,7 @@ export class MoveValidator {
       const currentProgress = piece.progress;
       const newProgress = currentProgress + diceValue;
 
-      // Check intermediate cells on the main track (up to progress 50) for opponent blockades
+      // Check intermediate cells on the main track (up to progress 50) for opponent blockades or Muralha walls
       const stepsOnMainTrack = newProgress > 50 ? Math.max(0, 50 - currentProgress) : diceValue;
       for (let s = 1; s <= stepsOnMainTrack; s++) {
         const checkPos = (piece.boardPosition + s) % 52;
@@ -144,7 +145,11 @@ export class MoveValidator {
             (p) => p.state === PieceState.BOARD && p.boardPosition === nextBoardPos
           );
 
-          if (enemyPiecesAtTarget.length === 1 && !enemyPiecesAtTarget[0].shielded) {
+          if (
+            enemyPiecesAtTarget.length === 1 &&
+            !enemyPiecesAtTarget[0].shielded &&
+            !enemyPiecesAtTarget[0].isWall
+          ) {
             willCapture = true;
             capturedPieceId = enemyPiecesAtTarget[0].id;
             break;
@@ -170,10 +175,10 @@ export class MoveValidator {
   private hasOpponentBlockade(trackIndex: number, actingPlayerId: string, allPlayers: Player[]): boolean {
     for (const opponent of allPlayers) {
       if (opponent.id === actingPlayerId) continue;
-      const enemyCount = opponent.pieces.filter(
+      const enemiesAtCell = opponent.pieces.filter(
         (p) => p.state === PieceState.BOARD && p.boardPosition === trackIndex
-      ).length;
-      if (enemyCount >= 2) {
+      );
+      if (enemiesAtCell.length >= 2 || enemiesAtCell.some((p) => Boolean(p.isWall))) {
         return true;
       }
     }
@@ -185,9 +190,14 @@ export class MoveValidator {
     return safeCells.includes(trackIndex);
   }
 
-  public getValidMoves(player: Player, diceValue: number, allPlayers: Player[]): PieceModel[] {
+  public getValidMoves(
+    player: Player,
+    diceValue: number,
+    allPlayers: Player[],
+    baseDiceValue: number = diceValue
+  ): PieceModel[] {
     return player.pieces.filter((piece) => {
-      const evalResult = this.evaluateMove(piece, diceValue, allPlayers);
+      const evalResult = this.evaluateMove(piece, diceValue, allPlayers, baseDiceValue);
       return evalResult.canMove;
     });
   }

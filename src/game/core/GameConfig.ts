@@ -1,4 +1,6 @@
-export type GameModeType = 'Classic' | 'Quick' | 'Blitz' | 'Power';
+import type { TournamentStage } from '../modes/TournamentManager';
+
+export type GameModeType = 'Classic' | 'Quick' | 'Blitz' | 'Power' | 'Tournament';
 
 export interface GameConfig {
   mode: GameModeType;
@@ -14,6 +16,9 @@ export interface GameConfig {
   turnTimeLimitSeconds: number;
   powersEnabled: boolean;
   animationSpeedMultiplier: number; // 1x, 1.5x, 2x
+  tournamentStage?: TournamentStage;
+  finalStartDeployed?: boolean;
+  finalBonusCharge?: boolean;
 }
 
 export function getDefaultGameConfig(mode: GameModeType = 'Classic', playerCount: number = 4): GameConfig {
@@ -31,5 +36,7 @@ export function getDefaultGameConfig(mode: GameModeType = 'Classic', playerCount
     turnTimeLimitSeconds: mode === 'Blitz' ? 15 : 30,
     powersEnabled: mode === 'Power',
     animationSpeedMultiplier: 1,
+    tournamentStage: mode === 'Tournament' ? 'ROUND_1' : undefined,
+    finalStartDeployed: false,
   };
 }

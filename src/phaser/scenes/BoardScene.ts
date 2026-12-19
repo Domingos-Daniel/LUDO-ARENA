@@ -35,6 +35,7 @@ import {
 } from '../../game/board/guardians.config';
 import { getForwardDirectionDx } from '../../game/board/BoardModel';
 import { ActiveFatalitySequence } from '../../game/fatality/FatalityDirector';
+import { POWER_CATALOG, PowerId } from '../../game/modes/PowerCatalog';
 import { AudioService, SoundEffect } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
@@ -64,6 +65,7 @@ interface PieceVisual {
   badge?: Phaser.GameObjects.Container;
   badgeText?: Phaser.GameObjects.Text;
   shieldGraphic?: Phaser.GameObjects.Graphics;
+  powerRingGraphic?: Phaser.GameObjects.Graphics;
 }
 
 interface ActiveFatalityDecal {
@@ -1559,7 +1561,10 @@ export class BoardScene extends Phaser.Scene {
         shieldGraphic.strokeRoundedRect(-26, -48, 11, 12, 3);
         shieldGraphic.setAlpha(0);
 
-        container.add([glowRing, shadow, teamBase, pawnBody, badge, shieldGraphic]);
+        const powerRingGraphic = this.add.graphics();
+        powerRingGraphic.setAlpha(0);
+
+        container.add([glowRing, shadow, teamBase, powerRingGraphic, pawnBody, badge, shieldGraphic]);
         container.setSize(76, 84);
         container.setInteractive({ useHandCursor: true });
 
@@ -1601,6 +1606,7 @@ export class BoardScene extends Phaser.Scene {
           badge,
           badgeText,
           shieldGraphic,
+          powerRingGraphic,
         };
         this.pieceVisuals.set(piece.id, visual);
         this.applyNormalizedSpriteSize(visual, initialState, targetHeight);
@@ -1831,6 +1837,114 @@ export class BoardScene extends Phaser.Scene {
       this.clearHighlights();
       this.clearPreviewDots();
       this.updateAllPiecePositions();
+    });
+
+    events.on(
+      GameEventType.POWER_USED,
+      (data: {
+        powerId: PowerId;
+        player: { id: string; color: PlayerColor };
+        piece?: PieceModel;
+        secondaryPiece?: PieceModel;
+      }) => {
+        const audio = AudioService.getInstance();
+        const haptic = HapticService.getInstance();
+        audio.playSfx(data.powerId === 'SWAP' ? 'powerSwap' : 'powerUse');
+        haptic.medium();
+
+        const def = POWER_CATALOG[data.powerId];
+        const accentHex = def?.accentHex ?? 0xfacc15;
+        const calloutKey = `power${data.powerId}Callout` as Parameters<typeof t>[0];
+        const calloutText = t(calloutKey);
+        const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
+
+        const spawnBurstForPiece = (targetPiece?: PieceModel, withCallout = true) => {
+          let x = this.boardSize / 2;
+          let y = this.boardSize / 2;
+          if (targetPiece) {
+            const pPos = this.engine.getBoardModel().getPiecePixelPosition(targetPiece, allPieces);
+            x = pPos.x;
+            y = pPos.y;
+          }
+          this.spawnRadialBurst(x, y, 14, [accentHex, 0xffffff, 0xfde68a], 78, this.engine.getSpeedMultiplier());
+          this.spawnPowerRingPulse(x, y, accentHex);
+          if (withCallout) {
+            this.spawnPowerCallout(x, y, calloutText, def?.accentColor ?? '#fde047');
+          }
+        };
+
+        if (data.powerId === 'SWAP' && data.piece && data.secondaryPiece) {
+          spawnBurstForPiece(data.piece, true);
+          spawnBurstForPiece(data.secondaryPiece, false);
+        } else if (data.piece) {
+          spawnBurstForPiece(data.piece, true);
+        } else {
+          spawnBurstForPiece(undefined, true);
+        }
+
+        this.updateAllPiecePositions();
+      }
+    );
+
+    events.on(
+      GameEventType.SHIELD_CONSUMED,
+      (data: { piece?: PieceModel }) => {
+        AudioService.getInstance().playSfx('powerShieldBlock');
+        HapticService.getInstance().medium();
+        const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
+        let x = this.boardSize / 2;
+        let y = this.boardSize / 2;
+        if (data.piece) {
+          const pos = this.engine.getBoardModel().getPiecePixelPosition(data.piece, allPieces);
+          x = pos.x;
+          y = pos.y;
+        }
+        this.spawnRadialBurst(x, y, 16, [0x38bdf8, 0xe0f2fe, 0xffffff], 86, this.engine.getSpeedMultiplier());
+        this.spawnPowerRingPulse(x, y, 0x38bdf8);
+        this.spawnPowerCallout(x, y, t('powerShieldAbsorbedCallout'), '#7dd3fc');
+        this.updateAllPiecePositions();
+      }
+    );
+  }
+
+  private spawnPowerRingPulse(x: number, y: number, colorHex: number): void {
+    const ring = this.add.circle(x, y, 12, colorHex, 0.2);
+    ring.setStrokeStyle(3, 0xffffff, 0.95);
+    this.effectsLayer.add(ring);
+    this.tweens.add({
+      targets: ring,
+      radius: 44,
+      alpha: 0,
+      duration: 420,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+  }
+
+  private spawnPowerCallout(x: number, y: number, text: string, colorCss: string): void {
+    const clampedX = Math.max(72, Math.min(this.boardSize - 72, x));
+    const clampedY = Math.max(36, y - 24);
+    const label = this.add
+      .text(clampedX, clampedY, text, {
+        fontSize: '12px',
+        fontFamily: 'Cinzel, Georgia, serif',
+        fontStyle: 'bold',
+        color: colorCss,
+        stroke: '#090d16',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5);
+    this.effectsLayer.add(label);
+
+    this.tweens.add({
+      targets: label,
+      y: clampedY - 28,
+      alpha: 0,
+      scaleX: 1.12,
+      scaleY: 1.12,
+      duration: 820,
+      ease: 'Cubic.easeOut',
+      onComplete: () => label.destroy(),
     });
   }
 
@@ -2474,13 +2588,50 @@ export class BoardScene extends Phaser.Scene {
           visual.badge.setAlpha(0);
         }
 
-        const isSafe = SAFE_CELL_INDICES.includes(piece.boardPosition) || piece.shielded;
+        const isSafe = SAFE_CELL_INDICES.includes(piece.boardPosition);
         if (visual.shieldGraphic) {
           visual.shieldGraphic.setAlpha(isSafe && group.length === 1 ? 0.95 : 0);
+        }
+
+        if (visual.powerRingGraphic) {
+          visual.powerRingGraphic.clear();
+          const activePlayer = this.engine.getActivePlayer();
+          const hasImpulse =
+            activePlayer &&
+            activePlayer.id === piece.playerId &&
+            activePlayer.activeImpulseBonus > 0;
+
+          if (piece.isWall) {
+            visual.powerRingGraphic.fillStyle(0x78350f, 0.36);
+            visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
+            visual.powerRingGraphic.lineStyle(3.2, 0xf59e0b, 0.96);
+            visual.powerRingGraphic.strokeEllipse(0, 2, 52, 20);
+            visual.powerRingGraphic.lineStyle(1.6, 0xfef3c7, 0.9);
+            visual.powerRingGraphic.strokeEllipse(0, 2, 58, 24);
+            visual.powerRingGraphic.setAlpha(1);
+          } else if (piece.shielded) {
+            visual.powerRingGraphic.fillStyle(0x0284c7, 0.24);
+            visual.powerRingGraphic.fillEllipse(0, 2, 50, 19);
+            visual.powerRingGraphic.lineStyle(2.8, 0x38bdf8, 0.96);
+            visual.powerRingGraphic.strokeEllipse(0, 2, 50, 19);
+            visual.powerRingGraphic.lineStyle(1.5, 0xe0f2fe, 0.92);
+            visual.powerRingGraphic.strokeEllipse(0, 2, 56, 23);
+            visual.powerRingGraphic.setAlpha(1);
+          } else if (hasImpulse) {
+            visual.powerRingGraphic.lineStyle(2.4, 0xfacc15, 0.9);
+            visual.powerRingGraphic.strokeEllipse(0, 2, 48, 18);
+            visual.powerRingGraphic.setAlpha(0.9);
+          } else {
+            visual.powerRingGraphic.setAlpha(0);
+          }
         }
       } else {
         if (visual.badge) visual.badge.setAlpha(0);
         if (visual.shieldGraphic) visual.shieldGraphic.setAlpha(0);
+        if (visual.powerRingGraphic) {
+          visual.powerRingGraphic.clear();
+          visual.powerRingGraphic.setAlpha(0);
+        }
       }
     });
   }

@@ -1,11 +1,18 @@
 import { GameEngine } from '../../game/core/GameEngine';
 import { PIECE_STYLES, PieceStyleId, getCreatureHeroPath } from '../../game/board/PieceCatalog';
+import { TournamentStage } from '../../game/modes/TournamentManager';
 import { RandomService } from '../../services/RandomService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { getLocalizedGuardian, t } from '../../services/I18nService';
 
-export function createDebugPanel(engine: GameEngine): HTMLElement {
+export interface DebugPanelCallbacks {
+  onPowersGranted?: () => void;
+  onForceTournamentStage?: (stage: TournamentStage) => void;
+  onSimulateSecondChance?: () => void;
+}
+
+export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallbacks): HTMLElement {
   const panel = document.createElement('div');
   panel.className = 'debug-panel';
   panel.id = 'debug-panel';
@@ -53,6 +60,19 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
               </button>
             `;
           }).join('')}
+        </div>
+      </div>
+
+      <div class="debug-section">
+        <span class="debug-label">${t('debugPowersSection')}</span>
+        <div class="debug-row">
+          <button type="button" class="debug-btn-action" id="btn-debug-grant-powers">${t('debugGrantPowers')}</button>
+          <button type="button" class="debug-btn-action" id="btn-debug-second-chance">${t('debugSimSecondChance')}</button>
+        </div>
+        <div class="debug-row">
+          <button type="button" class="debug-btn-action" id="btn-debug-round1">${t('debugForceRound1')}</button>
+          <button type="button" class="debug-btn-action" id="btn-debug-semi">${t('debugForceSemi')}</button>
+          <button type="button" class="debug-btn-action" id="btn-debug-final">${t('debugForceFinal')}</button>
         </div>
       </div>
 
@@ -115,6 +135,46 @@ export function createDebugPanel(engine: GameEngine): HTMLElement {
       const styleId = btn.getAttribute('data-kill-style') as PieceStyleId;
       triggerDebugKill(styleId);
     });
+  });
+
+  panel.querySelector('#btn-debug-grant-powers')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    engine.debugGrantPowers();
+    callbacks?.onPowersGranted?.();
+    statusEl.textContent = t('debugGrantedPowersStatus');
+    panel.classList.remove('open');
+  });
+
+  panel.querySelector('#btn-debug-round1')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    statusEl.textContent = t('debugStageForcedStatus', { stage: t('debugForceRound1') });
+    panel.classList.remove('open');
+    callbacks?.onForceTournamentStage?.('ROUND_1');
+  });
+
+  panel.querySelector('#btn-debug-semi')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    statusEl.textContent = t('debugStageForcedStatus', { stage: t('debugForceSemi') });
+    panel.classList.remove('open');
+    callbacks?.onForceTournamentStage?.('SEMIFINAL');
+  });
+
+  panel.querySelector('#btn-debug-final')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    statusEl.textContent = t('debugStageForcedStatus', { stage: t('debugForceFinal') });
+    panel.classList.remove('open');
+    callbacks?.onForceTournamentStage?.('FINAL');
+  });
+
+  panel.querySelector('#btn-debug-second-chance')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    panel.classList.remove('open');
+    callbacks?.onSimulateSecondChance?.();
   });
 
   panel.querySelector('#btn-force-kill-active')?.addEventListener('click', () => {

@@ -1,9 +1,21 @@
-import { Player } from '../../game/players/Player';
+import { Player, createPlayer } from '../../game/players/Player';
 import { GameConfig } from '../../game/core/GameConfig';
 import { getCreatureHeroPath } from '../../game/board/PieceCatalog';
+import { createBotPowerHand } from '../../game/modes/PowerCatalog';
+import {
+  TournamentState,
+  advanceTournamentStage,
+  buildTournamentMatchConfig,
+  createTournamentState,
+  getNextTournamentStage,
+  resolveSecondChanceDuel,
+  resolveTournamentMatchResult,
+} from '../../game/modes/TournamentManager';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
+import { StorageService } from '../../services/StorageService';
+import { RandomService } from '../../services/RandomService';
 import { formatOrdinalRank, getLocalizedGuardian, t } from '../../services/I18nService';
 
 export interface ResultsScreenData {
@@ -28,6 +40,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
   const audio = AudioService.getInstance();
   const haptic = HapticService.getInstance();
   const nav = NavigationService.getInstance();
+  const storage = StorageService.getInstance();
 
   const allPlayers = Array.isArray(data?.allPlayers)
     ? data.allPlayers.filter((p): p is Player => Boolean(p))
@@ -52,6 +65,87 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
   const winnerCaptures = winner?.stats?.piecesCaptured ?? 0;
   const winnerSixes = winner?.stats?.sixesRolled ?? 0;
 
+  const savedTourney = data?.config?.mode === 'Tournament' ? storage.getTournamentState() : null;
+  let tourneyState: TournamentState | null = savedTourney;
+  const primaryHuman = sortedPlayers.find((p) => p.type === 'HUMAN') || sortedPlayers[0];
+
+  if (tourneyState && tourneyState.status === 'IN_PROGRESS') {
+    const resolved = resolveTournamentMatchResult(tourneyState, sortedPlayers, primaryHuman?.id);
+    tourneyState = resolved.nextState;
+    storage.saveTournamentState(tourneyState);
+  }
+
+  const isTournament = Boolean(tourneyState);
+  const humanRank =
+    tourneyState?.lastHumanRank ??
+    Math.max(1, sortedPlayers.findIndex((p) => p.id === primaryHuman?.id) + 1);
+  const stepsMissing = tourneyState?.lastStepsMissingToThrone ?? 0;
+  const isChampion = tourneyState?.status === 'CHAMPION';
+  const canAdvance = tourneyState?.status === 'ADVANCE_READY';
+  const canSecondChance = tourneyState?.status === 'REPESCAGEM_OFFERED';
+
+  const nextStage = tourneyState ? getNextTournamentStage(tourneyState.stage) : null;
+  const nextStageLabel =
+    nextStage === 'FINAL' ? t('tourneyStageFinal') : t('tourneyStageSemi');
+  const stageIdx =
+    tourneyState?.stage === 'FINAL' ? 2 : tourneyState?.stage === 'SEMIFINAL' ? 1 : 0;
+
+  const headlineText = isTournament
+    ? isChampion
+      ? t('tourneyChampionTitle')
+      : canAdvance
+        ? t('resultsVictoryTitle')
+        : t('resultsGameOverTitle')
+    : isHumanWinner
+      ? t('resultsVictoryTitle')
+      : t('resultsGameOverTitle');
+
+  const subtitleText = isTournament
+    ? isChampion
+      ? t('tourneyChampionSub')
+      : canAdvance
+        ? t('tourneyQualifiedSub')
+        : t('tourneyEliminatedSub')
+    : winner?.name
+      ? t('resultsWinnerSub', { name: winner.name })
+      : t('resultsFallbackSub');
+
+  const tourneyHeaderHtml = isTournament
+    ? `
+      <div class="tourney-results-stepper">
+        <span class="tourney-step ${stageIdx === 0 ? 'active' : 'done'}">${t('tourneyStep1Short')}</span>
+        <span class="tourney-step-dot" aria-hidden="true">·</span>
+        <span class="tourney-step ${stageIdx === 1 ? 'active' : stageIdx > 1 ? 'done' : ''}">${t('tourneyStep2Short')}</span>
+        <span class="tourney-step-dot" aria-hidden="true">·</span>
+        <span class="tourney-step ${stageIdx === 2 ? 'active' : ''}">${t('tourneyStep3Short')}</span>
+      </div>
+      ${
+        humanRank > 1 && stepsMissing > 0
+          ? `<div class="tourney-missing-pill" id="tourney-missing-pill">${t('tourneyMissingSteps', { steps: stepsMissing })}</div>`
+          : ''
+      }
+    `
+    : '';
+
+  const secondChanceHtml =
+    isTournament && canSecondChance
+      ? `
+      <div class="tourney-second-chance-card" id="tourney-second-chance-box">
+        <h3 class="tourney-sc-title">${t('tourneySecondChanceTitle')}</h3>
+        <p class="tourney-sc-desc">${t('tourneySecondChanceDesc')}</p>
+        <div class="tourney-duel-readout" id="tourney-duel-readout" hidden></div>
+        <div class="tourney-sc-actions" id="tourney-sc-actions">
+          <button type="button" class="btn-primary" id="btn-second-chance-roll">
+            <span>${t('tourneySecondChanceRollBtn')}</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btn-second-chance-exit">
+            <span>${t('tourneySecondChanceExitBtn')}</span>
+          </button>
+        </div>
+      </div>
+    `
+      : '';
+
   container.innerHTML = `
     <canvas class="results-confetti-canvas" id="results-confetti-canvas" aria-hidden="true"></canvas>
     <div class="results-inner">
@@ -59,13 +153,14 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
         <div class="trophy-badge">
           ${CROWN_SVG}
         </div>
-        <h1 class="results-headline">${isHumanWinner ? t('resultsVictoryTitle') : t('resultsGameOverTitle')}</h1>
-        <p class="results-sub">${
-          winner?.name ? t('resultsWinnerSub', { name: winner.name }) : t('resultsFallbackSub')
-        }</p>
+        ${tourneyHeaderHtml}
+        <h1 class="results-headline">${headlineText}</h1>
+        <p class="results-sub">${subtitleText}</p>
       </header>
 
       <main class="results-body">
+        ${secondChanceHtml}
+
         <div class="ranking-card">
           <h3 class="ranking-title">${t('resultsStandings')}</h3>
           <div class="ranking-list" id="ranking-list">
@@ -116,9 +211,22 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       </main>
 
       <footer class="results-footer">
-        <button class="btn-primary" id="btn-results-rematch">
-          <span>${t('resultsPlayAgain')}</span>
-        </button>
+        ${
+          isTournament
+            ? `
+          <button class="btn-primary" id="btn-tourney-advance" ${canAdvance ? '' : 'hidden'}>
+            <span id="btn-tourney-advance-label">${t('tourneyAdvanceBtn', { stage: nextStageLabel })}</span>
+          </button>
+          <button class="btn-primary" id="btn-results-rematch" ${canAdvance || canSecondChance ? 'hidden' : ''}>
+            <span>${t('tourneyRematchBtn')}</span>
+          </button>
+        `
+            : `
+          <button class="btn-primary" id="btn-results-rematch">
+            <span>${t('resultsPlayAgain')}</span>
+          </button>
+        `
+        }
         <button class="btn-secondary" id="btn-results-menu" style="width: 100%;">
           <span>${t('resultsMainMenu')}</span>
         </button>
@@ -200,10 +308,95 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     haptic.success();
   }, 150);
 
-  container.querySelector('#btn-results-rematch')?.addEventListener('click', () => {
+  const launchTournamentStageMatch = (stateToRun: TournamentState) => {
+    const config = buildTournamentMatchConfig(stateToRun);
+    const humanHand = storage.getPowerHand();
+    const players = stateToRun.seats.map((seat, idx) =>
+      createPlayer(
+        `player-${seat.color.toLowerCase()}`,
+        seat.name,
+        seat.color,
+        seat.type,
+        config.piecesPerPlayer,
+        seat.pieceStyle,
+        seat.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
+      )
+    );
+    stopConfetti();
+    nav.navigate('GAME', { config, players, forceReload: true });
+  };
+
+  const advanceBtn = container.querySelector('#btn-tourney-advance') as HTMLButtonElement | null;
+  const rematchBtn = container.querySelector('#btn-results-rematch') as HTMLButtonElement | null;
+
+  container.querySelector('#btn-second-chance-roll')?.addEventListener('click', () => {
+    if (!tourneyState) return;
+    haptic.medium();
+    const rng = RandomService.getInstance();
+    const humanRoll = rng.rollDie();
+    const botRoll = rng.rollDie();
+    const { won, nextState } = resolveSecondChanceDuel(tourneyState, humanRoll, botRoll);
+    tourneyState = nextState;
+    storage.saveTournamentState(nextState);
+
+    const duelReadout = container.querySelector('#tourney-duel-readout') as HTMLElement | null;
+    const scActions = container.querySelector('#tourney-sc-actions') as HTMLElement | null;
+    if (scActions) scActions.hidden = true;
+    if (duelReadout) {
+      duelReadout.hidden = false;
+      duelReadout.className = `tourney-duel-readout ${won ? 'won' : 'lost'}`;
+      duelReadout.innerHTML = `
+        <strong>${t('tourneyDiceCompare', { you: humanRoll, bot: botRoll })}</strong>
+        <span>${won ? t('tourneySecondChanceWin') : t('tourneySecondChanceLoss')}</span>
+      `;
+    }
+
+    if (won) {
+      audio.playSfx('victory');
+      haptic.success();
+      const advLabel = container.querySelector('#btn-tourney-advance-label');
+      if (advLabel) advLabel.textContent = t('tourneyAdvanceBtn', { stage: t('tourneyStageSemi') });
+      if (advanceBtn) advanceBtn.hidden = false;
+    } else {
+      audio.playSfx('button');
+      if (rematchBtn) rematchBtn.hidden = false;
+    }
+  });
+
+  container.querySelector('#btn-second-chance-exit')?.addEventListener('click', () => {
+    stopConfetti();
+    audio.playSfx('button');
+    haptic.light();
+    storage.clearTournamentState();
+    nav.navigate('MODE_SELECT');
+  });
+
+  advanceBtn?.addEventListener('click', () => {
+    if (!tourneyState) return;
+    audio.playSfx('button');
+    haptic.medium();
+    let targetState = tourneyState;
+    if (targetState.status === 'ADVANCE_READY') {
+      targetState = advanceTournamentStage(targetState);
+      storage.saveTournamentState(targetState);
+    }
+    launchTournamentStageMatch(targetState);
+  });
+
+  rematchBtn?.addEventListener('click', () => {
     stopConfetti();
     audio.playSfx('button');
     haptic.medium();
+    if (isTournament && tourneyState) {
+      const freshCup = createTournamentState({
+        playerCount: tourneyState.playerCount,
+        seats: tourneyState.seats,
+        powersEnabled: tourneyState.powersEnabled,
+      });
+      storage.saveTournamentState(freshCup);
+      launchTournamentStageMatch(freshCup);
+      return;
+    }
     nav.navigate('PLAYER_SETUP', { mode: data?.config?.mode || 'Classic' });
   });
 
@@ -211,6 +404,9 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     stopConfetti();
     audio.playSfx('button');
     haptic.light();
+    if (tourneyState && (tourneyState.status === 'CHAMPION' || tourneyState.status === 'ELIMINATED')) {
+      storage.clearTournamentState();
+    }
     nav.navigate('MAIN_MENU');
   });
 

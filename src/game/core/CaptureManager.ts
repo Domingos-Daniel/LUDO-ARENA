@@ -6,6 +6,7 @@ export interface CaptureResult {
   capturedPiece?: PieceModel;
   capturedPlayer?: Player;
   capturedPieces: Array<{ piece: PieceModel; player: Player }>;
+  shieldBlocks: Array<{ piece: PieceModel; player: Player }>;
   bonusTurnAwarded: boolean;
 }
 
@@ -22,6 +23,7 @@ export class CaptureManager {
     allPlayers: Player[]
   ): CaptureResult {
     const capturedPieces: Array<{ piece: PieceModel; player: Player }> = [];
+    const shieldBlocks: Array<{ piece: PieceModel; player: Player }> = [];
 
     for (const opponent of allPlayers) {
       if (opponent.id === actingPlayer.id) continue;
@@ -30,14 +32,22 @@ export class CaptureManager {
         (p) => p.state === PieceState.BOARD && p.boardPosition === targetBoardPos
       );
 
-      // Only single, unshielded opponent pieces can be captured (2+ form a blockade)
-      if (atTarget.length === 1 && !atTarget[0].shielded) {
+      if (atTarget.length === 1 && atTarget[0].shielded) {
+        // Mist Shield absorbs 1 capture attempt and shatters
+        atTarget[0].shielded = false;
+        shieldBlocks.push({ piece: atTarget[0], player: opponent });
+        continue;
+      }
+
+      // Only single, unshielded, non-wall opponent pieces can be captured
+      if (atTarget.length === 1 && !atTarget[0].shielded && !atTarget[0].isWall) {
         const opPiece = atTarget[0];
         opPiece.state = PieceState.BASE;
         opPiece.boardPosition = -1;
         opPiece.homeProgress = -1;
         opPiece.progress = 0;
         opPiece.shielded = false;
+        opPiece.isWall = false;
 
         actingPlayer.stats.piecesCaptured++;
         opponent.stats.piecesLost++;
@@ -52,6 +62,7 @@ export class CaptureManager {
         capturedPiece: capturedPieces[0].piece,
         capturedPlayer: capturedPieces[0].player,
         capturedPieces,
+        shieldBlocks,
         bonusTurnAwarded: this.extraTurnOnCapture,
       };
     }
@@ -59,6 +70,7 @@ export class CaptureManager {
     return {
       hasCaptured: false,
       capturedPieces: [],
+      shieldBlocks,
       bonusTurnAwarded: false,
     };
   }

@@ -2091,3 +2091,249 @@
   border-radius: 8px;
   padding: 8px 10px;
 }
+
+/* ==========================================================================
+   ModeSelect Resume Tournament Banner
+   ========================================================================== */
+
+.tourney-resume-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(160deg, rgba(46, 36, 16, 0.94) 0%, rgba(16, 28, 52, 0.96) 100%);
+  border: 1.5px solid #eab308;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+}
+
+.tourney-resume-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  flex: 1;
+}
+
+.tourney-resume-title {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  color: #fef08a;
+}
+
+.tourney-resume-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.tourney-resume-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tourney-resume-go {
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+/* ==========================================================================
+   PlayerSetup 3-Power Hand Picker
+   ========================================================================== */
+
+.setup-power-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.setup-power-sub {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.setup-power-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 600px) {
+  .setup-power-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.setup-power-card {
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(168deg, rgba(16, 28, 52, 0.92) 0%, rgba(9, 17, 34, 0.96) 100%);
+  border: 1.5px solid rgba(143, 163, 191, 0.28);
+  color: var(--ivory);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+
+.setup-power-card.active {
+  border-color: var(--power-accent, #eab308);
+  background: linear-gradient(
+    168deg,
+    color-mix(in srgb, var(--power-accent, #eab308) 22%, rgba(16, 28, 52, 0.96)) 0%,
+    rgba(9, 17, 34, 0.98) 100%
+  );
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--power-accent, #eab308) 20%, transparent);
+}
+
+.setup-power-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 11, 22, 0.72);
+  border: 1px solid color-mix(in srgb, var(--power-accent, #eab308) 55%, transparent);
+  color: var(--power-accent, #fde047);
+  flex-shrink: 0;
+}
+
+.setup-power-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.setup-power-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ivory);
+}
+
+.setup-power-desc {
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+.setup-power-check {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.setup-power-card.active .setup-power-check {
+  background: var(--power-accent, #eab308);
+  color: #090d16;
+}
+
+/* ==========================================================================
+   Results Screen — Tournament Stepper, Missing Steps & Segunda Chance
+   ========================================================================== */
+
+.tourney-results-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tourney-missing-pill {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(234, 179, 8, 0.16);
+  border: 1px solid rgba(253, 230, 138, 0.6);
+  color: #fef08a;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.tourney-second-chance-card {
+  background: linear-gradient(165deg, rgba(56, 20, 32, 0.94) 0%, rgba(16, 24, 44, 0.96) 100%);
+  border: 1.5px solid #f59e0b;
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+}
+
+.tourney-sc-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.tourney-sc-desc {
+  font-size: 0.82rem;
+  color: var(--ivory);
+  line-height: 1.35;
+}
+
+.tourney-sc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 520px) {
+  .tourney-sc-actions {
+    flex-direction: row;
+  }
+  .tourney-sc-actions .btn-primary,
+  .tourney-sc-actions .btn-secondary {
+    flex: 1;
+  }
+}
+
+.tourney-duel-readout {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.84rem;
+}
+
+.tourney-duel-readout.won {
+  background: rgba(20, 83, 45, 0.45);
+  border: 1px solid #4ade80;
+  color: #dcfce7;
+}
+
+.tourney-duel-readout.lost {
+  background: rgba(127, 29, 29, 0.45);
+  border: 1px solid #f87171;
+  color: #fee2e2;
+}
+
+.results-footer [hidden],
+.tourney-sc-actions[hidden],
+.tourney-duel-readout[hidden] {
+  display: none !important;
+}
+

@@ -32,8 +32,11 @@ export class NavigationService {
   }
 
   public navigate(to: ScreenName, params?: Record<string, unknown>): void {
-    if (this.currentEntry.screen === to) return;
-    this.history.push(this.currentEntry);
+    const forceReload = Boolean(params?.forceReload);
+    if (this.currentEntry.screen === to && !forceReload) return;
+    if (this.currentEntry.screen !== to) {
+      this.history.push(this.currentEntry);
+    }
     this.currentEntry = { screen: to, params };
     this.notify(to, params);
   }
