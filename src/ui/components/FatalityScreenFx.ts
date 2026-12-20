@@ -396,12 +396,15 @@ function drawSandstormDust(
     const laneY = isTop ? h * (0.1 + i * 0.11) : h * (0.78 + (i - 2) * 0.11);
     const y = laneY + Math.sin(t * 2.4 + i) * 10;
     const x = ((t * (220 + i * 38) + i * 240) % (w + 480)) - 240;
-    const bankGrad = ctx.createRadialGradient(x, y, 8, x, y, Math.max(w, h) * 0.24);
+    const glowRadius = Math.max(w, h) * 0.24;
+    const bankGrad = ctx.createRadialGradient(x, y, 8, x, y, glowRadius);
     bankGrad.addColorStop(0, `rgba(253, 224, 155, ${0.18 * intensity})`);
     bankGrad.addColorStop(0.55, `rgba(202, 138, 4, ${0.1 * intensity})`);
     bankGrad.addColorStop(1, 'rgba(180, 128, 48, 0)');
     ctx.fillStyle = bankGrad;
-    ctx.fillRect(0, 0, w, h);
+    // The radial gradient is transparent outside its radius; limit the paint bounds
+    // to that visible area instead of compositing four full-screen rectangles per frame.
+    ctx.fillRect(x - glowRadius, y - glowRadius, glowRadius * 2, glowRadius * 2);
   }
 
   // Crisp sweeping dust grit streaks & golden spinning gears
