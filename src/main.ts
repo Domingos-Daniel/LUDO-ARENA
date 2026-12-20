@@ -205,8 +205,7 @@ class App {
     if (this.launchPresentationFinished) return;
     this.launchPresentationFinished = true;
 
-    // Let the first actual screen paint behind the launch artwork before
-    // releasing Android's native splash, avoiding a blank WebView flash.
+    // Let the first actual screen paint before releasing Android's native splash.
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     });
@@ -214,13 +213,8 @@ class App {
     try {
       await SplashScreen.hide({ fadeOutDuration: 120 });
     } catch {
-      // The plugin is a no-op on browser builds; the WebView overlay still exits.
+      // The plugin is a no-op on browser builds.
     }
-
-    const overlay = document.getElementById('launch-splash');
-    if (!overlay) return;
-    overlay.classList.add('is-exiting');
-    window.setTimeout(() => overlay.remove(), 240);
   }
 }
 

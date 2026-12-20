@@ -21,17 +21,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/png" sizes="512x512" href="/assets/brand/ludo-arena-app-icon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/brand/ludo-arena-touch-icon.png" />
-    <link rel="preload" as="image" href="/assets/brand/ludo-arena-launch.webp" fetchpriority="high" />
     <style>
       html, body { width: 100%; height: 100%; margin: 0; background: #10151c; }
-      #launch-splash {
-        position: fixed; inset: 0; z-index: 2147483647; overflow: hidden;
-        background: #10151c; opacity: 1; transition: opacity 220ms ease-out;
-        pointer-events: none;
-      }
-      #launch-splash img { display: block; width: 100%; height: 100%; object-fit: cover; }
-      #launch-splash.is-exiting { opacity: 0; }
-      @media (prefers-reduced-motion: reduce) { #launch-splash { transition-duration: 0ms; } }
     </style>
     <link
       rel="preload"
@@ -42,9 +33,6 @@
     />
   </head>
   <body>
-    <div id="launch-splash" aria-hidden="true">
-      <img src="/assets/brand/ludo-arena-launch.webp" alt="" fetchpriority="high" />
-    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
