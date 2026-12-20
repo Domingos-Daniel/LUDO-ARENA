@@ -229,7 +229,8 @@ export function createGameScreen(
           <span class="dice-tray-turn-label" id="tray-turn-player">${t('gamePreparing')}</span>
           <span class="dice-tray-status" id="hud-turn-banner">${t('gameLoading')}</span>
           <details class="guardian-dice-options" id="guardian-dice-options">
-            <summary>${t('gameGuardianDiceOptions')} <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span></summary>
+            <summary aria-describedby="guardian-dice-help">${t('gameGuardianDiceOptions')} <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span></summary>
+            <p class="guardian-dice-help" id="guardian-dice-help" role="tooltip">${t('gameGuardianDiceHelp')}</p>
             <div class="guardian-dice-controls" id="guardian-dice-controls">
             <button class="btn-dice-tweak" id="btn-dice-reroll" title="${t('gameRerollTitle')}">${t('gameReroll')}</button>
             <button class="btn-dice-tweak" id="btn-dice-minus" title="${t('gameMinusTitle')}">-1</button>
@@ -371,6 +372,18 @@ export function createGameScreen(
   }, 550);
 
   const turnBannerEl = container.querySelector('#hud-turn-banner') as HTMLElement;
+  const transientTipEl = document.createElement('div');
+  transientTipEl.className = 'game-transient-tip';
+  transientTipEl.setAttribute('role', 'status');
+  transientTipEl.setAttribute('aria-live', 'polite');
+  container.appendChild(transientTipEl);
+  let transientTipTimeout = 0;
+  const showTransientGameTip = (message: string) => {
+    window.clearTimeout(transientTipTimeout);
+    transientTipEl.textContent = message;
+    transientTipEl.classList.add('visible');
+    transientTipTimeout = window.setTimeout(() => transientTipEl.classList.remove('visible'), 5000);
+  };
   const trayPlayerEl = container.querySelector('#tray-turn-player') as HTMLElement;
   const trayCardEl = container.querySelector('#dice-tray-card') as HTMLElement;
   const diceWellEl = container.querySelector('#dice-felt-well') as HTMLElement;
@@ -628,7 +641,7 @@ export function createGameScreen(
         height,
         transparent: true,
         render: {
-          antialias: false,
+          antialias: true,
           roundPixels: true,
           powerPreference: 'high-performance',
         },
@@ -754,6 +767,16 @@ export function createGameScreen(
   const btnMinusDice = container.querySelector('#btn-dice-minus') as HTMLButtonElement;
   const btnPlusDice = container.querySelector('#btn-dice-plus') as HTMLButtonElement;
   const diceChargesText = container.querySelector('#guardian-dice-charges') as HTMLElement;
+  const guardianDiceHelp = container.querySelector('#guardian-dice-help') as HTMLElement | null;
+  let guardianDiceHelpTimeout = 0;
+  const guardianDiceDetails = container.querySelector('#guardian-dice-options') as HTMLDetailsElement | null;
+  guardianDiceDetails?.addEventListener('toggle', () => {
+    window.clearTimeout(guardianDiceHelpTimeout);
+    guardianDiceHelp?.classList.toggle('visible', guardianDiceDetails.open);
+    if (guardianDiceDetails.open) {
+      guardianDiceHelpTimeout = window.setTimeout(() => guardianDiceHelp?.classList.remove('visible'), 5000);
+    }
+  });
 
   btnRerollDice?.addEventListener('click', () => {
     haptic.medium();
@@ -1149,6 +1172,7 @@ export function createGameScreen(
           kills: data.kills,
         });
       }
+      showTransientGameTip(turnBannerEl.textContent || '');
       updateStatsHud();
       updateGuardianDiceUI();
     }

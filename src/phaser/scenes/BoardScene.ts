@@ -1470,6 +1470,7 @@ export class BoardScene extends Phaser.Scene {
       POISON: 0x84cc16,
       PORTAL: 0xa78bfa,
       FATALITY: 0xff3158,
+      KILL_TRAP: 0xff3b30,
     };
     const accent = accents[effect];
     const container = this.add.container(x, y).setDepth(8);
@@ -1497,7 +1498,7 @@ export class BoardScene extends Phaser.Scene {
       HapticService.getInstance().light();
     }
 
-    const duration = effect === 'FATALITY' ? 560 : effect === 'PORTAL' ? 1250 : effect === 'TRAP' ? 840 : 1500;
+    const duration = effect === 'FATALITY' ? 560 : effect === 'PORTAL' ? 1250 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 840 : 1500;
     this.tweens.add({
       targets: aura,
       alpha: { from: effect === 'FATALITY' ? 0.24 : 0.1, to: effect === 'FATALITY' ? 0.72 : 0.42 },
@@ -1588,6 +1589,14 @@ export class BoardScene extends Phaser.Scene {
         icon.lineBetween(-size * 0.48, size * 0.31, -size * 0.25, size * 0.48);
         icon.lineBetween(size * 0.25, size * 0.48, size * 0.48, size * 0.31);
         icon.fillCircle(-size * 0.3, -size * 0.34, size * 0.08).fillCircle(size * 0.3, -size * 0.34, size * 0.08);
+        break;
+      }
+      case 'KILL_TRAP': {
+        icon.lineStyle(line * 1.2, white, 1);
+        icon.strokeCircle(0, 0, size * 0.43);
+        icon.lineBetween(-size * 0.3, -size * 0.3, size * 0.3, size * 0.3);
+        icon.lineBetween(size * 0.3, -size * 0.3, -size * 0.3, size * 0.3);
+        icon.fillCircle(0, 0, size * 0.1);
         break;
       }
     }
@@ -2226,7 +2235,10 @@ export class BoardScene extends Phaser.Scene {
     });
 
     events.on(GameEventType.POWER_TERRAIN_TRIGGERED, (data: any) => {
-      const coord = MAIN_PATH_GRID_COORDS[data.cellIndex];
+      const displayCell = data.effect === 'FATALITY' && Number.isInteger(data.toPosition) && data.toPosition >= 0
+        ? data.toPosition
+        : data.cellIndex;
+      const coord = MAIN_PATH_GRID_COORDS[displayCell];
       if (!coord) return;
       const x = (coord.gridX + 0.5) * this.cellSize;
       const y = (coord.gridY + 0.5) * this.cellSize;
@@ -2297,6 +2309,8 @@ export class BoardScene extends Phaser.Scene {
           this.tweens.add({ targets: visual.container, angle: { from: -9, to: 9 }, duration: 90, yoyo: true, repeat: 3, onComplete: () => visual.container.setAngle(0) });
         }
         this.spawnPowerRingPulse(x, y, 0x84cc16);
+        this.updateAllPiecePositions();
+      } else if (data.effect === 'FATALITY') {
         this.updateAllPiecePositions();
       } else if (data.stepDelta !== 0) {
         const dir = Math.sign(data.stepDelta);
@@ -2546,6 +2560,23 @@ export class BoardScene extends Phaser.Scene {
       graphic.lineStyle(2, accent, 0.96);
       graphic.strokeEllipse(0, 0, 12, 24);
       this.tweens.add({ targets: graphic, angle: 360, scale: 1.8 * scale, alpha: 0, duration: 620, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
+      return;
+    }
+
+    if (effect === 'KILL_TRAP') {
+      graphic.lineStyle(4, 0xff665c, 1);
+      graphic.lineBetween(-19, -12, -7, -3);
+      graphic.lineTo(-15, 5);
+      graphic.lineTo(-4, 8);
+      graphic.lineTo(-9, 17);
+      graphic.moveTo(17, -16);
+      graphic.lineTo(7, -7);
+      graphic.lineTo(15, 0);
+      graphic.lineTo(6, 8);
+      graphic.strokePath();
+      const flash = this.add.circle(x, y, 8, accent, 0.72).setStrokeStyle(2, 0xfff7dc, 0.96);
+      this.effectsLayer.add(flash);
+      this.tweens.add({ targets: [graphic, flash], alpha: 0, scale: 1.75 * scale, duration: 430, ease: 'Cubic.easeOut', onComplete: () => { graphic.destroy(); flash.destroy(); } });
       return;
     }
 

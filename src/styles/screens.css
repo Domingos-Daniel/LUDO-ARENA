@@ -1409,9 +1409,9 @@
   .realms-menu-stage {
     flex: 1;
     min-height: 0;
-    grid-template-rows: minmax(0, 1fr) minmax(214px, auto);
+    grid-template-rows: minmax(0, 1fr) auto;
     align-items: stretch;
-    gap: 5px;
+    gap: clamp(4px, 0.7dvh, 7px);
     padding: 0;
   }
 
@@ -1445,56 +1445,116 @@
 
   .realms-nav-panel {
     order: 2;
-    gap: 6px;
-    padding: 7px;
+    min-height: 0;
+    gap: clamp(5px, 0.8dvh, 8px);
+    padding: clamp(7px, 1.2dvh, 10px);
     border-radius: 12px;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(212, 175, 55, .1), transparent 64%),
+      linear-gradient(175deg, rgba(16, 30, 54, .97), rgba(7, 14, 29, .98));
+    box-shadow:
+      0 12px 30px rgba(0, 0, 0, .35),
+      inset 0 1px 0 rgba(255, 239, 180, .2),
+      0 0 22px rgba(168, 85, 247, .11);
   }
-  .realms-mode-picker { display: flex; flex-direction: column; gap: 4px; }
+  .realms-mode-picker { display: flex; flex-direction: column; gap: 6px; }
   .realms-mode-picker-title {
-    color: var(--accent-bright);
-    font-family: var(--font-display);
-    font-size: .66rem;
-    line-height: 1;
-    letter-spacing: .06em;
-    text-transform: uppercase;
-  }
-  .realms-mode-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
-  .realms-mode-option {
-    grid-column: span 2;
-    min-width: 0;
-    min-height: 40px;
-    padding: 5px 4px;
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 5px;
-    position: relative;
-    border: 1px solid color-mix(in srgb, var(--mode-accent) 38%, rgba(212, 175, 55, .35));
-    border-radius: 10px;
-    background: linear-gradient(145deg, rgba(19, 30, 53, .98), rgba(7, 13, 27, .98));
-    color: #d5d6e2;
-    font: 750 .72rem/1.1 var(--font-body);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.055), 0 3px 9px rgba(0,0,0,.2);
-    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+    gap: 8px;
+    color: var(--accent-bright);
+    font-family: var(--font-display);
+    font-size: .7rem;
+    line-height: 1;
+    letter-spacing: .075em;
+    text-transform: uppercase;
   }
-  .realms-mode-option:active { transform: translateY(1px) scale(.985); }
-  .realms-mode-option:nth-child(4) { grid-column: 2 / span 2; }
-  .realms-mode-option:nth-child(5) { grid-column: 4 / span 2; }
+  .realms-mode-picker-title::after {
+    content: '';
+    height: 1px;
+    flex: 1;
+    background: linear-gradient(90deg, rgba(212, 175, 55, .44), transparent);
+  }
+  .realms-mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .realms-mode-option {
+    min-width: 0;
+    min-height: 62px;
+    padding: 6px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    position: relative;
+    border: 1px solid color-mix(in srgb, var(--mode-accent) 32%, rgba(212, 175, 55, .3));
+    border-radius: 12px;
+    background:
+      linear-gradient(160deg, rgba(28, 42, 67, .96), rgba(8, 16, 31, .98));
+    color: #c8ccda;
+    font: 800 .72rem/1.08 var(--font-body);
+    text-align: center;
+    white-space: normal;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 4px 10px rgba(0,0,0,.2);
+    transition: background 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  }
+  .realms-mode-option:active { transform: translateY(1px) scale(.975); }
+  .realms-mode-option::before {
+    content: '';
+    position: absolute;
+    inset: 0 18% auto;
+    height: 2px;
+    border-radius: 0 0 3px 3px;
+    background: var(--mode-accent);
+    opacity: .42;
+    box-shadow: 0 0 9px var(--mode-accent);
+  }
   .realms-mode-option.selected {
     color: #fff8de;
-    border-color: var(--mode-accent);
-    background: linear-gradient(145deg, color-mix(in srgb, var(--mode-accent) 30%, #251c3a), rgba(11, 19, 36, .98));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mode-accent) 46%, transparent), 0 0 16px color-mix(in srgb, var(--mode-accent) 26%, transparent);
+    border-color: color-mix(in srgb, var(--mode-accent) 82%, white);
+    background:
+      radial-gradient(ellipse at 50% -35%, color-mix(in srgb, var(--mode-accent) 45%, transparent), transparent 80%),
+      linear-gradient(145deg, color-mix(in srgb, var(--mode-accent) 26%, #182039), rgba(9, 17, 32, .98));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--mode-accent) 34%, transparent),
+      inset 0 -9px 16px rgba(0, 0, 0, .13),
+      0 0 13px color-mix(in srgb, var(--mode-accent) 25%, transparent);
   }
-  .realms-mode-mark { color: var(--mode-accent); font-size: .95rem; line-height: 1; text-shadow: 0 0 10px color-mix(in srgb, var(--mode-accent) 58%, transparent); }
-  .realms-nav-buttons { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
-  .realms-nav-buttons .realms-play-cta { width: 100%; min-height: 40px; }
+  .realms-mode-option.selected::before { inset-inline: 10%; opacity: 1; }
+  .realms-mode-mark {
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 25px;
+    flex: 0 0 25px;
+    border-radius: 8px;
+    color: var(--mode-accent);
+    background: color-mix(in srgb, var(--mode-accent) 13%, rgba(8, 14, 28, .7));
+    font-size: 1rem;
+    line-height: 1;
+    text-shadow: 0 0 9px color-mix(in srgb, var(--mode-accent) 58%, transparent);
+  }
+  .realms-mode-option.selected .realms-mode-mark {
+    color: #fff6d8;
+    background: color-mix(in srgb, var(--mode-accent) 34%, rgba(8, 14, 28, .7));
+  }
+  .realms-nav-buttons { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .realms-nav-buttons .realms-play-cta {
+    width: 100%;
+    min-height: 46px;
+    border-radius: 12px;
+    box-shadow: 0 5px 14px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 247, 199, .52);
+  }
   .realms-play-mode-label { margin-left: auto; color: #fff2b4; font: 700 .62rem/1 var(--font-body); }
   .realms-nav-buttons .realms-rail-btn { display: none; }
-  .realms-nav-buttons #btn-modes { display: inline-flex; min-height: 40px; padding: 0 10px; font-size: .68rem; }
+  .realms-nav-buttons #btn-modes {
+    display: inline-flex;
+    min-height: 46px;
+    padding: 0 12px;
+    border-radius: 11px;
+    font-size: .7rem;
+    background: linear-gradient(160deg, rgba(28, 48, 82, .96), rgba(10, 19, 36, .98));
+  }
 }
 
 @media (min-width: 900px) {
@@ -1514,7 +1574,7 @@
   .realms-menu-stage { gap: 3px; }
   .guardian-plaque { padding: 2px 8px; }
   .realms-menu-shell { gap: 1px; }
-  .realms-menu-stage { gap: 1px; grid-template-rows: minmax(0, 1fr) minmax(202px, auto); }
+  .realms-menu-stage { gap: 2px; grid-template-rows: minmax(0, 1fr) auto; }
   .guardian-pedestal-stage,
   .guardian-canvas-slot { height: clamp(100px, 17dvh, 126px); }
   .guardian-aura { width: 145px; height: 145px; }
@@ -1524,11 +1584,13 @@
   .guardian-mini-tile { height: 30px; }
   .guardian-arrow-btn { height: 28px; }
   .guardian-preview-btn { min-height: 30px; margin-top: 0; padding: 0 9px; font-size: .63rem; }
-  .realms-nav-panel { gap: 3px; padding: 4px; }
-  .realms-mode-picker { gap: 3px; }
-  .realms-mode-option { min-height: 32px; padding: 3px; font-size: .62rem; }
-  .realms-nav-buttons .realms-play-cta { min-height: 36px; }
-  .realms-nav-buttons #btn-modes { min-height: 36px; }
+  .realms-nav-panel { gap: 4px; padding: 5px 6px; }
+  .realms-mode-picker { gap: 4px; }
+  .realms-mode-options { gap: 4px; }
+  .realms-mode-option { min-height: 52px; padding: 4px 2px; gap: 3px; border-radius: 9px; font-size: .68rem; }
+  .realms-mode-mark { width: 22px; height: 20px; flex-basis: 20px; border-radius: 6px; font-size: .85rem; }
+  .realms-nav-buttons .realms-play-cta { min-height: 40px; }
+  .realms-nav-buttons #btn-modes { min-height: 40px; }
 }
 
 /* Compact mode and seat selection fit on a phone viewport; choices open in a focused guardian sheet. */
@@ -2698,6 +2760,7 @@
    ========================================================================== */
 
 .modal-card.resume-match-card {
+  position: relative;
   max-width: 380px;
   text-align: left;
   padding: 20px 18px;
@@ -2706,6 +2769,71 @@
     linear-gradient(165deg, #162846 0%, #091222 100%);
   border: 1.5px solid rgba(253, 224, 71, 0.65);
 }
+
+.resume-close-btn {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 10px;
+  background: rgba(5, 11, 22, .66);
+  color: var(--ivory);
+  font-size: 1.45rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.resume-saved-shortcut {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(245, 196, 81, .42);
+  border-radius: 10px;
+  background: rgba(13, 29, 52, .82);
+  color: #f7d77c;
+  font: 700 .75rem/1 var(--font-body);
+  cursor: pointer;
+}
+.resume-saved-shortcut:hover { border-color: var(--accent-bright); background: rgba(28, 48, 82, .96); }
+
+.realms-mode-option.is-featured {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(220, 186, 255, .9);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(193, 140, 255, .28), transparent 72%),
+    linear-gradient(150deg, rgba(69, 42, 107, .96), rgba(13, 20, 41, .98));
+  box-shadow: inset 0 0 0 1px rgba(255, 226, 153, .18), 0 0 16px rgba(193, 140, 255, .24), 0 0 28px rgba(245, 196, 81, .1);
+  animation: power-featured-glow 2.8s ease-in-out infinite;
+}
+.realms-mode-option.is-featured .realms-mode-mark { color: #fff2bd; background: rgba(193, 140, 255, .34); }
+.realms-mode-featured-badge {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  padding: 2px 4px;
+  border: 1px solid rgba(255, 226, 153, .44);
+  border-radius: 999px;
+  background: rgba(8, 12, 24, .86);
+  color: #ffe59b;
+  font: 800 .43rem/1 var(--font-body);
+  letter-spacing: .035em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.realms-mode-option.is-featured > span:nth-child(2) { padding-top: 5px; }
+@keyframes power-featured-glow {
+  0%, 100% { box-shadow: inset 0 0 0 1px rgba(255, 226, 153, .15), 0 0 12px rgba(193, 140, 255, .18), 0 0 22px rgba(245, 196, 81, .06); }
+  50% { box-shadow: inset 0 0 0 1px rgba(255, 226, 153, .3), 0 0 19px rgba(193, 140, 255, .32), 0 0 32px rgba(245, 196, 81, .12); }
+}
+@media (prefers-reduced-motion: reduce) { .realms-mode-option.is-featured { animation: none; } }
 
 .resume-match-header {
   display: flex;
@@ -3156,3 +3284,7 @@
 
 
 
+.menu-help-trigger { font-family: Georgia, serif; font-size: 1.1rem; font-weight: 800; line-height: 1; }
+.menu-help-card { width: min(460px, calc(100vw - 28px)); max-height: min(78dvh, 620px); overflow-y: auto; }
+.menu-help-list { display: grid; gap: 8px; margin: 12px 0 18px; }
+.menu-help-list p { margin: 0; padding: 10px 12px; border: 1px solid rgba(212,175,55,.24); border-radius: 10px; background: rgba(12,27,49,.78); color: #e4eaf4; font-size: .86rem; line-height: 1.45; }

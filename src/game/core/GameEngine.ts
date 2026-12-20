@@ -922,53 +922,15 @@ export class GameEngine {
       : Math.max(1, steps.length) * getStepHopDurationMs(false, this.speedMultiplier);
 
     const myToken = this.turnToken;
-    let terrainResolved = false;
-    const finalizeMoveTurn = () => {
+    const finishMoveTurn = () => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
-      if (!terrainResolved) {
-        terrainResolved = true;
-        // Resolve the destination rune after the ordinary landing capture. This lets
-        // IMPULSE land on a rival and still activate a rune at that same final cell.
-        const prevTerrainKills = activePlayer.stats.piecesCaptured;
-        const terrainFatality = this.resolveGuardianTerrain(
-          activePlayer,
-          piece,
-          evaluation.targetState,
-          evaluation.targetBoardPosition,
-          true
-        );
-        if (terrainFatality) {
-          bonusTurn = true;
-          const terrainCombat = this.resolveCaptureCombatProgression(
-            activePlayer,
-            [{ piece: terrainFatality.piece, player: terrainFatality.player }],
-            prevTerrainKills
-          );
-          this.triggerCaptureSequence({
-            actingPlayer: activePlayer,
-            attackerPieceId: piece.id,
-            attackerStyle: activePlayer.pieceStyle,
-            capturedPieces: [{ piece: terrainFatality.piece, player: terrainFatality.player }],
-            impactCoord: terrainFatality.impactCoord,
-            victimProgress: terrainFatality.victimProgress,
-            isLeader: terrainFatality.isLeader,
-            isRevenge: terrainCombat.isRevenge,
-            revengeTargetPlayerId: terrainCombat.revengeVictim?.id,
-            forced: true,
-            onDone: finalizeMoveTurn,
-          });
-          return;
-        }
-      }
       if (bonusTurn) {
         this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
           player: activePlayer,
           reason: baseDiceValue === 6 ? t('reasonRolledSix') : t('reasonCaptureOrFinish'),
         });
         this.botTimeout = this.scheduleGameTimeout(() => {
-          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
-            this.startTurn();
-          }
+          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) this.startTurn();
         }, getExtraTurnDelayMs(this.speedMultiplier));
       } else if ((activePlayer.pendingExtraRolls || 0) > 0) {
         activePlayer.pendingExtraRolls--;
@@ -977,14 +939,61 @@ export class GameEngine {
           reason: t('reasonKillStreakExtraRoll', { kills: activePlayer.stats.piecesCaptured }),
         });
         this.botTimeout = this.scheduleGameTimeout(() => {
-          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
-            this.startTurn();
-          }
+          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) this.startTurn();
         }, getExtraTurnDelayMs(this.speedMultiplier));
       } else {
         this.endTurn(false);
       }
     };
+
+    const resolveTerrainChain = (chainDepth = 0): void => {
+      if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+      if (chainDepth >= 12 || piece.state !== PieceState.BOARD || piece.boardPosition < 0) {
+        finishMoveTurn();
+        return;
+      }
+      const positionBeforeTerrain = piece.boardPosition;
+      const marker = this.activeTerrainMarkers.find((candidate) => candidate.cellIndex === positionBeforeTerrain);
+      if (!marker) {
+        finishMoveTurn();
+        return;
+      }
+      const terrainEffect = getGuardianTerrainProfile(marker.ownerStyle, marker.runeIndex).effect;
+      // Effects resolve on the piece's current cell. A rune movement can land
+      // on another active rune, which is resolved after its movement animation.
+      const prevTerrainKills = activePlayer.stats.piecesCaptured;
+      const terrainFatality = this.resolveGuardianTerrain(activePlayer, piece, piece.state, positionBeforeTerrain, true);
+      if (terrainFatality) {
+        bonusTurn = true;
+        const terrainCombat = this.resolveCaptureCombatProgression(
+          activePlayer,
+          [{ piece: terrainFatality.piece, player: terrainFatality.player }],
+          prevTerrainKills
+        );
+        this.triggerCaptureSequence({
+          actingPlayer: activePlayer,
+          attackerPieceId: piece.id,
+          attackerStyle: activePlayer.pieceStyle,
+          capturedPieces: [{ piece: terrainFatality.piece, player: terrainFatality.player }],
+          impactCoord: terrainFatality.impactCoord,
+          victimProgress: terrainFatality.victimProgress,
+          isLeader: terrainFatality.isLeader,
+          isRevenge: terrainCombat.isRevenge,
+          revengeTargetPlayerId: terrainCombat.revengeVictim?.id,
+          forced: true,
+          onDone: () => resolveTerrainChain(chainDepth + 1),
+        });
+        return;
+      }
+      if (piece.state !== PieceState.BOARD) {
+        finishMoveTurn();
+        return;
+      }
+      const movedByTerrain = piece.boardPosition !== positionBeforeTerrain;
+      const nextDelay = movedByTerrain ? (terrainEffect === 'PORTAL' ? 520 : 360) : 30;
+      this.botTimeout = this.scheduleGameTimeout(() => resolveTerrainChain(chainDepth + 1), nextDelay);
+    };
+    const finalizeMoveTurn = () => resolveTerrainChain();
 
     if (
       this.config.captureEnabled &&
@@ -1109,7 +1118,7 @@ export class GameEngine {
     let blockedByShield = false;
     let shieldBlockedPiece: PieceModel | null = null;
 
-    if (piece.shielded && (effect === 'TRAP' || effect === 'POISON' || effect === 'FATALITY')) {
+    if (piece.shielded && (effect === 'TRAP' || effect === 'POISON' || effect === 'FATALITY' || effect === 'KILL_TRAP')) {
       piece.shielded = false;
       blockedByShield = true;
       shieldBlockedPiece = piece;
@@ -1122,6 +1131,34 @@ export class GameEngine {
       stepDelta = nextProgress - piece.progress;
       piece.progress = nextProgress;
       piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
+    } else if (effect === 'KILL_TRAP') {
+      const victimPlayer = this.state.players.find((candidate) => candidate.id === piece.playerId) ?? player;
+      const coord = MAIN_PATH_GRID_COORDS[targetPosition];
+      const impactCoord = coord
+        ? { x: (coord.gridX + 0.5) * (this.boardModel.size / 15), y: (coord.gridY + 0.5) * (this.boardModel.size / 15) }
+        : { x: 0, y: 0 };
+      piece.state = PieceState.BASE;
+      piece.boardPosition = -1;
+      piece.homeProgress = -1;
+      piece.progress = 0;
+      piece.shielded = false;
+      piece.isWall = false;
+      victimPlayer.stats.piecesLost++;
+      if (victimPlayer.id !== owner.id) {
+        const previousKills = owner.stats.piecesCaptured;
+        owner.stats.piecesCaptured++;
+        this.resolveCaptureCombatProgression(owner, [{ piece, player: victimPlayer }], previousKills);
+      }
+      this.events.emit(GameEventType.PIECE_CAPTURED, {
+        actingPlayer: owner,
+        attackerPieceId: null,
+        attackerStyle: owner.pieceStyle,
+        capturedPiece: piece,
+        capturedPlayer: victimPlayer,
+        impactCoord,
+        fatalityHandled: false,
+        reason: 'KILL_TRAP',
+      });
     } else if (effect === 'BOOST') {
       const nextProgress = piece.progress + getTerrainBoostSteps(piece.progress);
       stepDelta = nextProgress - piece.progress;
@@ -1162,6 +1199,7 @@ export class GameEngine {
       const target = nearbyTargets.find(({ piece: rivalPiece }) => !rivalPiece.shielded && !rivalPiece.isWall);
       const shieldedTarget = nearbyTargets.find(({ piece: rivalPiece }) => rivalPiece.shielded && !rivalPiece.isWall);
       if (target) {
+        const targetPosition = target.piece.boardPosition;
         const victimProgress = target.piece.progress;
         const ownerProgress = target.player.pieces.reduce((sum, rivalPiece) => sum + rivalPiece.progress, 0);
         const leadingRivalProgress = Math.max(0, ...this.state.players
@@ -1176,6 +1214,9 @@ export class GameEngine {
         target.piece.isWall = false;
         target.player.stats.piecesLost++;
         player.stats.piecesCaptured++;
+        // The executing piece occupies the victim's square after the hit.
+        piece.boardPosition = targetPosition;
+        piece.progress = (targetPosition - COLOR_PATHS[piece.color].startIndex + 52) % 52;
         fatalityTarget = {
           piece: target.piece,
           player: target.player,

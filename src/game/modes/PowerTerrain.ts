@@ -4,7 +4,7 @@ import { PieceStyleId } from '../board/PieceCatalog';
 import { normalizeGuardianId } from '../board/guardians.config';
 import type { Player } from '../players/Player';
 
-export type GuardianTerrainEffect = 'BOOST' | 'SHIELD' | 'WALL' | 'TRAP' | 'POISON' | 'PORTAL' | 'FATALITY';
+export type GuardianTerrainEffect = 'BOOST' | 'SHIELD' | 'WALL' | 'TRAP' | 'POISON' | 'PORTAL' | 'FATALITY' | 'KILL_TRAP';
 
 export interface GuardianTerrainProfile {
   icon: string;
@@ -23,12 +23,12 @@ export interface GuardianTerrainMarker {
 }
 
 const TERRAIN_PROFILES: Record<string, Omit<GuardianTerrainProfile, 'effect'> & { effects: GuardianTerrainEffect[] }> = {
-  'chrono-scarab': { icon: '⏩', accent: 0xd6a84b, effects: ['BOOST', 'FATALITY', 'SHIELD'], trapSteps: 2 },
+  'chrono-scarab': { icon: '⏩', accent: 0xd6a84b, effects: ['BOOST', 'KILL_TRAP', 'SHIELD'], trapSteps: 2 },
   'void-leviathan': { icon: '🛡', accent: 0x38bdf8, effects: ['SHIELD', 'PORTAL', 'FATALITY'], trapSteps: 2 },
   'solar-phoenix': { icon: '🚀', accent: 0xfb923c, effects: ['BOOST', 'FATALITY', 'PORTAL'], trapSteps: 2 },
   'shadow-oni': { icon: '🧱', accent: 0xa78bfa, effects: ['WALL', 'TRAP', 'FATALITY'], trapSteps: 2 },
-  'astral-golem': { icon: '🛡', accent: 0xc4b5fd, effects: ['SHIELD', 'FATALITY', 'TRAP'], trapSteps: 2 },
-  'venomous-wyrm': { icon: '☠', accent: 0x4ade80, effects: ['POISON', 'BOOST', 'FATALITY'], trapSteps: 2 },
+  'astral-golem': { icon: '🛡', accent: 0xc4b5fd, effects: ['SHIELD', 'KILL_TRAP', 'TRAP'], trapSteps: 2 },
+  'venomous-wyrm': { icon: '☠', accent: 0x4ade80, effects: ['POISON', 'KILL_TRAP', 'FATALITY'], trapSteps: 2 },
 };
 
 /** Three Power runes per territory, away from start and star safe cells. */

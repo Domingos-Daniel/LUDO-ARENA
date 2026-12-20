@@ -94,13 +94,16 @@ test('IMPULSE captures at its final cell and still resolves that cell Power rune
   bot.pieces[0].state = PieceState.BOARD;
   bot.pieces[0].boardPosition = 4;
   bot.pieces[0].progress = 43;
+  bot.pieces[1].state = PieceState.BOARD;
+  bot.pieces[1].boardPosition = 7;
+  bot.pieces[1].progress = 46;
 
   const engine = new GameEngine(config, [human, bot]);
   engine.setSpeedMultiplier(3);
   engine.setFatalityMode('REDUCED');
-  let terrainEvent: any;
+  const terrainEvents: any[] = [];
   let fatalityStarted = false;
-  engine.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (event) => { terrainEvent = event; });
+  engine.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (event) => { terrainEvents.push(event); });
   engine.getEvents().on(GameEventType.FATALITY_STARTED, () => { fatalityStarted = true; });
 
   engine.start();
@@ -112,12 +115,13 @@ test('IMPULSE captures at its final cell and still resolves that cell Power rune
   assert.equal(engine.movePiece(human.pieces[0].id), true);
 
   const deadline = Date.now() + 2000;
-  while (!terrainEvent && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  while (terrainEvents.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
 
   assert.equal(bot.pieces[0].state, PieceState.BASE, 'the unprotected rival on the impulse destination is captured');
-  assert.equal(fatalityStarted, true, 'capture on the impulse destination starts its guardian Fatality');
-  assert.equal(terrainEvent?.effect, 'BOOST', 'the rune on the same final cell also activates after capture');
-  assert.equal(human.pieces[0].boardPosition, 6, 'the rune boost resolves after the impulse and capture');
+  assert.equal(fatalityStarted, true, 'the nearby rival is eliminated by the chained Fatality rune');
+  assert.deepEqual(terrainEvents.map((event) => event.effect), ['BOOST', 'FATALITY'], 'the second rune at the boost destination also activates');
+  assert.equal(bot.pieces[1].state, PieceState.BASE, 'the chained Fatality removes its target');
+  assert.equal(human.pieces[0].boardPosition, 7, 'the executing piece occupies the eliminated rival square');
   engine.destroy();
 });
 

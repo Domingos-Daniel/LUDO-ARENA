@@ -1,29 +1,13 @@
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
-import { StorageService } from '../../services/StorageService';
 import { createGameModeCard, GameModeInfo } from '../components/GameModeCard';
 import { t } from '../../services/I18nService';
-import {
-  advanceTournamentStage,
-  buildTournamentMatchConfig,
-  TournamentStage,
-} from '../../game/modes/TournamentManager';
-import { createPlayer } from '../../game/players/Player';
-import { createBotPowerHand } from '../../game/modes/PowerCatalog';
-
-function getTournamentStageLabel(stage: TournamentStage): string {
-  if (stage === 'SEMIFINAL') return t('tourneyStageSemi');
-  if (stage === 'FINAL') return t('tourneyStageFinal');
-  return t('tourneyStageRound1');
-}
 
 export function createModeSelect(): HTMLElement {
   const container = document.createElement('div');
   container.className = 'screen-view mode-select-screen active';
   container.id = 'screen-mode-select';
-
-  const storage = StorageService.getInstance();
 
   const gameModes: GameModeInfo[] = [
     {
@@ -58,21 +42,6 @@ export function createModeSelect(): HTMLElement {
       `,
     },
     {
-      id: 'Blitz',
-      title: t('modeBlitzTitle'),
-      subtitle: t('modeBlitzSub'),
-      description: t('modeBlitzDesc'),
-      enabled: true,
-      tag: t('modeBlitzTag'),
-      accentColor: '#e63946',
-      iconSvg: `
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"/>
-          <polyline points="12 6 12 12 16 14"/>
-        </svg>
-      `,
-    },
-    {
       id: 'Power',
       title: t('modePowerTitle'),
       subtitle: t('modePowerSub'),
@@ -83,25 +52,6 @@ export function createModeSelect(): HTMLElement {
       iconSvg: `
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/>
-        </svg>
-      `,
-    },
-    {
-      id: 'Tournament',
-      title: t('modeTournamentTitle'),
-      subtitle: t('modeTournamentSub'),
-      description: t('modeTournamentDesc'),
-      enabled: true,
-      tag: t('modeTournamentTag'),
-      accentColor: '#eab308',
-      iconSvg: `
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
-          <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
-          <path d="M4 22h16"/>
-          <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
-          <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
-          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
         </svg>
       `,
     },
@@ -142,78 +92,6 @@ export function createModeSelect(): HTMLElement {
 
   const renderCards = () => {
     modesList.innerHTML = '';
-
-    const savedCup = storage.getTournamentState();
-    const canResume =
-      savedCup &&
-      (savedCup.status === 'IN_PROGRESS' ||
-        savedCup.status === 'ADVANCE_READY' ||
-        savedCup.status === 'REPESCAGEM_OFFERED');
-
-    if (canResume && savedCup) {
-      const stageLabel = getTournamentStageLabel(savedCup.stage);
-      const banner = document.createElement('div');
-      banner.className = 'tourney-resume-banner';
-      banner.id = 'tourney-resume-banner';
-      banner.innerHTML = `
-        <div class="tourney-resume-copy">
-          <strong class="tourney-resume-title">${t('modeResumeTournamentBtn', { stage: stageLabel })}</strong>
-          <span class="tourney-resume-sub">${t('modeResumeTournamentSub')}</span>
-        </div>
-        <div class="tourney-resume-actions">
-          <button type="button" class="btn-primary tourney-resume-go" id="btn-resume-tourney">
-            ${t('continue')}
-          </button>
-          <button type="button" class="btn-icon tourney-resume-clear" id="btn-discard-tourney" aria-label="${t('close')}">
-            ✕
-          </button>
-        </div>
-      `;
-
-      banner.querySelector('#btn-resume-tourney')?.addEventListener('click', () => {
-        audio.playSfx('button');
-        haptic.medium();
-        const humanHand = storage.getPowerHand();
-        let activeState = savedCup;
-        if (activeState.status === 'ADVANCE_READY') {
-          activeState = advanceTournamentStage(activeState);
-          storage.saveTournamentState(activeState);
-        }
-        const config = buildTournamentMatchConfig(activeState);
-        const players = activeState.seats.map((seat, idx) =>
-          createPlayer(
-            `player-${seat.color.toLowerCase()}`,
-            seat.name,
-            seat.color,
-            seat.type,
-            config.piecesPerPlayer,
-            seat.pieceStyle,
-            seat.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
-          )
-        );
-        if (activeState.status === 'REPESCAGEM_OFFERED') {
-          const ordered = [...players].reverse();
-          nav.navigate('RESULTS', {
-            config,
-            winner: ordered[0],
-            rankings: ordered,
-            allPlayers: ordered,
-            totalTurns: 0,
-          });
-          return;
-        }
-        nav.navigate('GAME', { config, players, forceReload: true });
-      });
-
-      banner.querySelector('#btn-discard-tourney')?.addEventListener('click', () => {
-        audio.playSfx('button');
-        haptic.light();
-        storage.clearTournamentState();
-        renderCards();
-      });
-
-      modesList.appendChild(banner);
-    }
 
     gameModes.forEach((mode) => {
       const card = createGameModeCard({

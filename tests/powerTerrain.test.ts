@@ -29,6 +29,50 @@ test('terrain boost reports the exact number of remaining cells at the end of th
   assert.equal(getTerrainBoostSteps(50), 0);
 });
 
+test('KILL_TRAP immediately eliminates on contact, uses no Fatality, and a shield absorbs it', async () => {
+  const run = async (shielded: boolean) => {
+    const config = getDefaultGameConfig('Power', 2);
+    config.powersEnabled = false;
+    const human = createPlayer('human', 'Você', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+    const owner = createPlayer('owner', 'Guardião', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'GOLEM');
+    const piece = human.pieces[0];
+    piece.state = PieceState.BOARD;
+    piece.boardPosition = 30;
+    piece.progress = 30;
+    piece.shielded = shielded;
+    const engine = new GameEngine(config, [human, owner]);
+    engine.setSpeedMultiplier(3);
+    let quickCapture = false;
+    let fatality = false;
+    engine.getEvents().on(GameEventType.PIECE_CAPTURED, (event) => { quickCapture = event.reason === 'KILL_TRAP' && !event.fatalityHandled; });
+    engine.getEvents().on(GameEventType.FATALITY_STARTED, () => { fatality = true; });
+    engine.start();
+    RandomService.getInstance().forceNextRoll(2);
+    engine.rollDice();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(engine.movePiece(piece.id), true);
+    const deadline = Date.now() + 1200;
+    while (engine.getState().phase === 'ANIMATING_MOVE' && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+    const result = { state: piece.state, shielded: piece.shielded, quickCapture, fatality, lost: human.stats.piecesLost, captured: owner.stats.piecesCaptured, engine };
+    return result;
+  };
+
+  const lethal = await run(false);
+  assert.equal(lethal.state, PieceState.BASE, 'unshielded piece is sent to base immediately');
+  assert.equal(lethal.quickCapture, true, 'lethal trap uses the brief capture pop');
+  assert.equal(lethal.fatality, false, 'lethal trap does not play a full Fatality');
+  assert.equal(lethal.lost, 1);
+  assert.equal(lethal.captured, 1);
+  lethal.engine.destroy();
+
+  const protectedPiece = await run(true);
+  assert.equal(protectedPiece.state, PieceState.BOARD, 'shield saves the piece');
+  assert.equal(protectedPiece.shielded, false, 'shield is consumed by the lethal rune');
+  assert.equal(protectedPiece.quickCapture, false);
+  assert.equal(protectedPiece.lost, 0);
+  protectedPiece.engine.destroy();
+});
+
 test('Power terrain effects are distinct, consumable, lethal, and respawn after three rounds', async () => {
   const runLanding = async (pieceStart: number, pieceProgress: number, dice: number, ownerColor: PlayerColor, ownerStyle: 'PHOENIX' | 'ONI' | 'LEVIATHAN' | 'WYRM', actorStyle: 'PHOENIX' | 'ONI' | 'WYRM' = 'PHOENIX', victimPosition?: number, victimShielded = false, actorShielded = false) => {
     const config = getDefaultGameConfig('Power', 2);

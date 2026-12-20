@@ -61,6 +61,7 @@ export function createMainMenu(): HTMLElement {
       ? `
     <div class="modal-backdrop open" id="resume-match-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
       <div class="modal-card resume-match-card">
+        <button type="button" class="resume-close-btn" id="btn-close-resume-modal" aria-label="${t('close')}" title="${t('close')}">×</button>
         <div class="resume-match-header">
           <div class="resume-guardian-avatar">
             <img src="${getCreatureHeroPath(savedHuman.pieceStyle)}" alt="${savedHumanGuardian.name}" />
@@ -169,9 +170,7 @@ export function createMainMenu(): HTMLElement {
   const menuModes: Array<{ id: GameModeType; title: string; mark: string; accent: string }> = [
     { id: 'Classic', title: t('modeClassicTitle'), mark: '✦', accent: '#f5c451' },
     { id: 'Quick', title: t('modeQuickTitle'), mark: '➤', accent: '#49d6ba' },
-    { id: 'Blitz', title: t('modeBlitzTitle'), mark: '◷', accent: '#ff827a' },
     { id: 'Power', title: t('modePowerTitle'), mark: '✧', accent: '#c18cff' },
-    { id: 'Tournament', title: t('modeTournamentTitle'), mark: '♛', accent: '#72baff' },
   ];
 
   container.innerHTML = `
@@ -206,6 +205,7 @@ export function createMainMenu(): HTMLElement {
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
           </button>
+          <button class="btn-icon menu-help-trigger" id="btn-menu-help" aria-label="${t('menuHelpAria')}" title="${t('menuHelpAria')}">?</button>
         </div>
       </header>
 
@@ -231,11 +231,12 @@ export function createMainMenu(): HTMLElement {
             <h2 class="realms-mode-picker-title">${t('modesTitle')}</h2>
             <div class="realms-mode-options" role="group" aria-label="${t('modesTitle')}">
               ${menuModes.map((mode) => `
-                <button type="button" class="realms-mode-option ${mode.id === selectedMode ? 'selected' : ''}"
+                <button type="button" class="realms-mode-option ${mode.id === selectedMode ? 'selected' : ''} ${mode.id === 'Power' ? 'is-featured' : ''}"
                   style="--mode-accent: ${mode.accent};"
                   data-mode-id="${mode.id}" aria-pressed="${mode.id === selectedMode}">
                   <span class="realms-mode-mark" aria-hidden="true">${mode.mark}</span>
                   <span>${mode.title}</span>
+                  ${mode.id === 'Power' ? `<span class="realms-mode-featured-badge">${t('modeFeaturedBadge')}</span>` : ''}
                 </button>
               `).join('')}
             </div>
@@ -259,6 +260,8 @@ export function createMainMenu(): HTMLElement {
               </svg>
               <span>${t('menuModes')}</span>
             </button>
+
+            ${savedMatch ? `<button class="resume-saved-shortcut" id="btn-open-resume" type="button">↻ <span>${t('resumeReopenBtn')}</span></button>` : ''}
 
             <button class="realms-rail-btn" id="btn-classic-quick" aria-label="${t('menuGuardians')}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -305,6 +308,22 @@ export function createMainMenu(): HTMLElement {
       </div>
     </div>
 
+    <div class="modal-backdrop" id="menu-help-modal" role="dialog" aria-modal="true" aria-labelledby="menu-help-title">
+      <div class="modal-card menu-help-card">
+        <span class="fatality-banner-tag">LUDO ARENA</span>
+        <h3 class="modal-title" id="menu-help-title">${t('menuHelpTitle')}</h3>
+        <div class="menu-help-list">
+          <p>${t('menuHelpClassic')}</p>
+          <p>${t('menuHelpQuick')}</p>
+          <p>${t('menuHelpPower')}</p>
+          <p>${t('menuHelpDice')}</p>
+          <p>${t('menuHelpKills')}</p>
+          <p>${t('menuHelpSafety')}</p>
+        </div>
+        <div class="modal-actions"><button type="button" class="btn-primary" id="btn-close-menu-help">${t('close')}</button></div>
+      </div>
+    </div>
+
     <div class="modal-backdrop" id="fatality-preview-modal">
       <div class="modal-card fatality-preview-card" id="fatality-preview-card">
         <span class="fatality-banner-tag">${t('fatalityRevealTitle')}</span>
@@ -325,6 +344,15 @@ export function createMainMenu(): HTMLElement {
   const showcaseMount = container.querySelector('#guardian-showcase-mount') as HTMLElement;
   const musicBtn = container.querySelector('#btn-toggle-music-menu') as HTMLButtonElement | null;
   const previewModal = container.querySelector('#fatality-preview-modal') as HTMLElement;
+  const menuHelpModal = container.querySelector('#menu-help-modal') as HTMLElement | null;
+  container.querySelector('#btn-menu-help')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    menuHelpModal?.classList.add('open');
+  });
+  container.querySelector('#btn-close-menu-help')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    menuHelpModal?.classList.remove('open');
+  });
   const previewCard = container.querySelector('#fatality-preview-card') as HTMLElement;
   const previewTitle = container.querySelector('#preview-guardian-title') as HTMLElement;
   const previewMove = container.querySelector('#preview-fatality-name') as HTMLElement;
@@ -452,6 +480,20 @@ export function createMainMenu(): HTMLElement {
 
   const resumeModal = container.querySelector('#resume-match-modal') as HTMLElement | null;
   if (resumeModal && savedMatch) {
+    const closeResumeModal = () => resumeModal.classList.remove('open');
+    container.querySelector('#btn-close-resume-modal')?.addEventListener('click', () => {
+      audio.playSfx('button');
+      haptic.light();
+      closeResumeModal();
+    });
+    container.querySelector('#btn-open-resume')?.addEventListener('click', () => {
+      audio.playSfx('button');
+      haptic.light();
+      resumeModal.classList.add('open');
+    });
+    resumeModal.addEventListener('click', (event) => {
+      if (event.target === resumeModal) closeResumeModal();
+    });
     container.querySelector('#btn-resume-saved-match')?.addEventListener('click', () => {
       audio.playSfx('button');
       haptic.medium();
