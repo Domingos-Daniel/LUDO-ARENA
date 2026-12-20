@@ -183,7 +183,7 @@ export class Dice3D {
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
 
-    audio.playSfx('diceRoll');
+    audio.playSfx('diceRoll', { speedMultiplier });
     haptic.light();
 
     // Target Euler rotations that bring each face straight toward the camera

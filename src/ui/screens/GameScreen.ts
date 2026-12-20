@@ -713,21 +713,18 @@ export function createGameScreen(
   const diceChargesText = container.querySelector('#guardian-dice-charges') as HTMLElement;
 
   btnRerollDice?.addEventListener('click', () => {
-    audio.playSfx('button');
     haptic.medium();
     engine.rerollGuardianDice();
     updateGuardianDiceUI();
   });
 
   btnMinusDice?.addEventListener('click', () => {
-    audio.playSfx('button');
     haptic.light();
     engine.nudgeGuardianDice(-1);
     updateGuardianDiceUI();
   });
 
   btnPlusDice?.addEventListener('click', () => {
-    audio.playSfx('button');
     haptic.light();
     engine.nudgeGuardianDice(1);
     updateGuardianDiceUI();
@@ -1042,7 +1039,6 @@ export function createGameScreen(
   });
 
   events.on(GameEventType.NO_VALID_MOVES, (data: { diceValue: number; reason?: string; canRescueWithPower?: boolean }) => {
-    audio.playSfx('button');
     haptic.light();
     turnBannerEl.textContent = data.reason || t('gameNoValidMoves', { value: data.diceValue });
     updatePowerDockUI();
@@ -1059,8 +1055,10 @@ export function createGameScreen(
     persistMatchSnapshot();
   });
 
-  events.on(GameEventType.EXTRA_TURN_AWARDED, (data: { reason: string }) => {
-    audio.playSfx('boost');
+  events.on(GameEventType.EXTRA_TURN_AWARDED, (data: { reason: string; silentAudio?: boolean }) => {
+    if (!data?.silentAudio) {
+      audio.playSfx('boost');
+    }
     haptic.light();
     turnBannerEl.textContent = t('gameExtraTurn', { reason: data.reason });
     dice3D.triggerExtraTurnGlow();
@@ -1129,6 +1127,7 @@ export function createGameScreen(
   );
 
   events.on(GameEventType.FATALITY_ENDED, () => {
+    audio.stopFatalityAudio();
     fatalityScreenFx.stop();
     fatalityVignetteEl?.classList.remove('active');
     fatalityOverlayElRef?.classList.remove('active');

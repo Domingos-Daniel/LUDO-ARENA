@@ -2786,8 +2786,10 @@ export class BoardScene extends Phaser.Scene {
       this.spawnEntryBurst(startX, startY, pal.accentHex, false);
       haptic.medium();
     }
-    // One movement cue for the whole run; per-cell SFX made fast rolls sound like repeated jumps.
-    audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
+    // One movement cue for 2+ cell runs; 1-step hops let pieceLand/safeTile speak cleanly without overlap.
+    if (steps.length > 1) {
+      audio.playSfx((manifest.animations.moveTile.sfxKey as SoundEffect) || 'pieceMove');
+    }
 
     const onCellCrossed = (index: number) => {
       const target = steps[index];
@@ -3574,10 +3576,15 @@ export class BoardScene extends Phaser.Scene {
         this.spawnFatalityCallout(ix, iy, guardian, sequence);
       }
 
-      // Parallel staggered Ally Jubilee on remaining allied pieces on the board (80ms stagger)
+      // Parallel staggered Ally Jubilee on remaining allied pieces on the board (stagger SFX past slam beat)
       if (this.activeFatalityJubileeIds.length > 0) {
         if (manifest.animations.allyJubilee.sfxKey) {
-          audio.playSfx(manifest.animations.allyJubilee.sfxKey as SoundEffect);
+          const jubileeSfx = manifest.animations.allyJubilee.sfxKey as SoundEffect;
+          this.fatalityTimers.push(
+            this.time.delayedCall(Math.round(520 / speed), () => {
+              audio.playSfx(jubileeSfx);
+            })
+          );
         }
         const jubileeDurationMs = Math.max(700, Math.round(manifest.animations.allyJubilee.durationMs / speed));
         this.activeFatalityJubileeIds.forEach((allyId, idx) => {

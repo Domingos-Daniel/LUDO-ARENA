@@ -20,6 +20,7 @@ import { applyOverdriveGain, OverdriveAction } from '../fatality/OverdriveMeter'
 import { getStepHopDurationMs, normalizeGuardianId } from '../board/guardians.config';
 import { StorageService } from '../../services/StorageService';
 import { t } from '../../services/I18nService';
+import { containsBotWord, pickRandomBotNames, stripBotWord } from '../players/playerNames';
 import {
   PowerId,
   POWER_CATALOG,
@@ -116,11 +117,21 @@ export class GameEngine {
         usedStyles.add(chosen);
         return chosen;
       };
+      let savedPlayer = t('defaultPlayerName');
+      try {
+        const stored = StorageService.getInstance().getPlayerName().trim();
+        if (stored && stored !== 'Jogador 1' && stored !== 'Player 1') {
+          savedPlayer = containsBotWord(stored) ? stripBotWord(stored) || t('defaultPlayerName') : stored;
+        }
+      } catch {
+        savedPlayer = t('defaultPlayerName');
+      }
+      const botNames = pickRandomBotNames(3, [savedPlayer]);
       players = [
-        createPlayer('p1', t('defaultPlayerName'), PlayerColor.BLUE, 'HUMAN', config.piecesPerPlayer, humanStyle),
-        createPlayer('p2', 'Bot Luna', PlayerColor.RED, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('ONI'), createBotPowerHand(0)),
-        createPlayer('p3', 'Bot Thor', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM'), createBotPowerHand(1)),
-        createPlayer('p4', 'Bot Maya', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB'), createBotPowerHand(2)),
+        createPlayer('p1', savedPlayer, PlayerColor.BLUE, 'HUMAN', config.piecesPerPlayer, humanStyle),
+        createPlayer('p2', botNames[0], PlayerColor.RED, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('ONI'), createBotPowerHand(0)),
+        createPlayer('p3', botNames[1], PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM'), createBotPowerHand(1)),
+        createPlayer('p4', botNames[2], PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB'), createBotPowerHand(2)),
       ];
     }
 
@@ -619,6 +630,7 @@ export class GameEngine {
           activePlayer.consecutiveBaseMisses = 0;
           this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
             reason: t('reasonLivingYardFury'),
+            silentAudio: true,
           });
         }
       } else {
@@ -1487,7 +1499,9 @@ export class GameEngine {
         this.pendingTerrainRespawns.push({ ...entry, respawnRound: this.terrainRound + 1 });
         return;
       }
-      const marker = { ...entry.marker, cellIndex: RandomService.getInstance().pick(availableCells) };
+      const relocatedCells = availableCells.filter((cellIndex) => cellIndex !== entry.marker.cellIndex);
+      const candidateCells = relocatedCells.length > 0 ? relocatedCells : availableCells;
+      const marker = { ...entry.marker, cellIndex: RandomService.getInstance().pick(candidateCells) };
       this.activeTerrainMarkers.push(marker);
       respawned.push(marker);
     });

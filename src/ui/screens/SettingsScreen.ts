@@ -158,7 +158,7 @@ export function createSettingsScreen(): HTMLElement {
   container.querySelector('#toggle-music')?.addEventListener('change', (e) => {
     const enabled = (e.target as HTMLInputElement).checked;
     storage.saveSettings({ musicVolume: enabled ? 0.65 : 0 });
-    audio.refreshMusicVolume();
+    audio.refreshSettings();
     if (enabled) {
       audio.startMusic('MENU');
       audio.playSfx('button');
@@ -170,6 +170,7 @@ export function createSettingsScreen(): HTMLElement {
   container.querySelector('#toggle-sfx')?.addEventListener('change', (e) => {
     const enabled = (e.target as HTMLInputElement).checked;
     storage.saveSettings({ sfxVolume: enabled ? 0.8 : 0 });
+    audio.refreshSettings();
     if (enabled) audio.playSfx('button');
   });
 

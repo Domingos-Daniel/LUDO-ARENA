@@ -1,5 +1,6 @@
 import { App as CapacitorApp } from '@capacitor/app';
-import { StorageService } from './StorageService';
+import { StorageService, UserSettings } from './StorageService';
+import { DICE_IMPACT_RATIO, getDiceRollDurationMs } from '../game/core/diceTiming';
 
 export type SoundEffect =
   | 'button'
@@ -162,7 +163,38 @@ const JUBILEE_EFFECTS = new Set<SoundEffect>([
   'sfx_jubilee_hiss',
 ]);
 
-export const MAX_ACTIVE_SFX_VOICES = 14;
+export type SfxChannel = 'dice' | 'bonus' | 'move' | 'fatality' | 'fanfare' | 'ui';
+
+export interface PlaySfxOptions {
+  speedMultiplier?: number;
+}
+
+export const MAX_ACTIVE_SFX_VOICES = 10;
+
+export function getSfxChannel(effect: SoundEffect): SfxChannel {
+  if (effect === 'diceRoll' || effect === 'diceResult') return 'dice';
+  if (effect === 'boost') return 'bonus';
+  if (VICTORY_FANFARE_EFFECTS.has(effect) || effect === 'confettiPop') return 'fanfare';
+  if (FATALITY_EFFECTS.has(effect) || effect === 'capture' || JUBILEE_EFFECTS.has(effect)) {
+    return 'fatality';
+  }
+  if (
+    effect === 'pieceMove' ||
+    effect === 'pieceLand' ||
+    effect === 'safeTile' ||
+    effect === 'finish' ||
+    GUARDIAN_MOVE_EFFECTS.has(effect)
+  ) {
+    return 'move';
+  }
+  return 'ui';
+}
+
+export function getDiceRollClickOffsetsSec(speedMultiplier: number = 1): number[] {
+  const rollSec = getDiceRollDurationMs(speedMultiplier) / 1000;
+  const impactSec = rollSec * DICE_IMPACT_RATIO;
+  return [0, 0.16, 0.36, 0.58].map((ratio) => Number((impactSec * ratio).toFixed(4)));
+}
 
 export function getSfxDedupBucket(effect: SoundEffect): string {
   if (VICTORY_FANFARE_EFFECTS.has(effect)) return 'victory_fanfare';
@@ -187,9 +219,9 @@ export function getDefaultSfxCooldownMs(effect: SoundEffect): number {
     case 'boost':
       return 220;
     case 'diceRoll':
-      return 180;
+      return 95;
     case 'diceResult':
-      return 140;
+      return 95;
     case 'capture':
       return 180;
     case 'confettiPop':
@@ -220,6 +252,12 @@ export function shouldAllowSfx(
   return true;
 }
 
+interface TrackedChannelVoice {
+  source: AudioScheduledSourceNode;
+  gain: GainNode;
+  cleanup: () => void;
+}
+
 export class AudioService {
   private static instance: AudioService;
   private ctx: AudioContext | null = null;
@@ -235,6 +273,10 @@ export class AudioService {
   private noiseBuffer: AudioBuffer | null = null;
   private lastSfxAtMs: Map<string, number> = new Map();
   private activeSfxVoices = 0;
+  private activeChannel: SfxChannel = 'ui';
+  private channelVoices: Map<SfxChannel, Set<TrackedChannelVoice>> = new Map();
+  private cachedSettings: UserSettings | null = null;
+  private settingsFetchedAt = 0;
 
   // Web Audio Lookahead Scheduler State (prevents UI/Phaser frame jitter & audio stalls)
   private currentTheme: MusicTheme = 'MENU';
@@ -339,25 +381,40 @@ export class AudioService {
     return buffer;
   }
 
+  private getCachedSettings(): UserSettings {
+    const now = Date.now();
+    if (!this.cachedSettings || now - this.settingsFetchedAt > 250) {
+      this.cachedSettings = StorageService.getInstance().getSettings();
+      this.settingsFetchedAt = now;
+    }
+    return this.cachedSettings;
+  }
+
+  public refreshSettings(): void {
+    this.cachedSettings = StorageService.getInstance().getSettings();
+    this.settingsFetchedAt = Date.now();
+    this.refreshMusicVolume();
+  }
+
   private setupAudioGraph(): void {
     if (!this.ctx || this.musicBus) return;
 
     const compressor = this.ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
-    compressor.knee.setValueAtTime(14, this.ctx.currentTime);
-    compressor.ratio.setValueAtTime(4.5, this.ctx.currentTime);
+    compressor.threshold.setValueAtTime(-10, this.ctx.currentTime);
+    compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+    compressor.ratio.setValueAtTime(3.2, this.ctx.currentTime);
     compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
-    compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
+    compressor.release.setValueAtTime(0.16, this.ctx.currentTime);
     compressor.connect(this.ctx.destination);
 
     const sfxBus = this.ctx.createGain();
-    sfxBus.gain.setValueAtTime(1.0, this.ctx.currentTime);
+    sfxBus.gain.setValueAtTime(0.9, this.ctx.currentTime);
     sfxBus.connect(compressor);
     this.sfxBus = sfxBus;
 
     const musicBus = this.ctx.createGain();
-    const vol = StorageService.getInstance().getSettings().musicVolume;
-    musicBus.gain.setValueAtTime(Math.max(0, vol) * 0.34, this.ctx.currentTime);
+    const vol = this.getCachedSettings().musicVolume;
+    musicBus.gain.setValueAtTime(Math.max(0, vol) * 0.26, this.ctx.currentTime);
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -369,10 +426,10 @@ export class AudioService {
     delay.delayTime.setValueAtTime(0.227, this.ctx.currentTime); // Dotted 8th @ 132 BPM
 
     const feedback = this.ctx.createGain();
-    feedback.gain.setValueAtTime(0.18, this.ctx.currentTime);
+    feedback.gain.setValueAtTime(0.16, this.ctx.currentTime);
 
     const wetGain = this.ctx.createGain();
-    wetGain.gain.setValueAtTime(0.18, this.ctx.currentTime);
+    wetGain.gain.setValueAtTime(0.16, this.ctx.currentTime);
 
     filter.connect(musicBus);
     filter.connect(delay);
@@ -391,7 +448,7 @@ export class AudioService {
   }
 
   public isMusicMuted(): boolean {
-    return StorageService.getInstance().getSettings().musicVolume <= 0;
+    return this.getCachedSettings().musicVolume <= 0;
   }
 
   public toggleMusic(): boolean {
@@ -399,6 +456,8 @@ export class AudioService {
     const currentlyMuted = this.isMusicMuted();
     const nextVol = currentlyMuted ? 0.65 : 0;
     storage.saveSettings({ musicVolume: nextVol });
+    this.cachedSettings = storage.getSettings();
+    this.settingsFetchedAt = Date.now();
     this.refreshMusicVolume();
 
     if (nextVol > 0) {
@@ -411,20 +470,20 @@ export class AudioService {
 
   public refreshMusicVolume(): void {
     if (!this.ctx || !this.musicBus) return;
-    const vol = StorageService.getInstance().getSettings().musicVolume;
-    const target = Math.max(0, vol) * 0.34;
+    const vol = this.getCachedSettings().musicVolume;
+    const target = Math.max(0, vol) * 0.26;
     this.musicBus.gain.cancelScheduledValues(this.ctx.currentTime);
     this.musicBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
   }
 
-  private duckMusicTemporarily(durationSec = 1.2): void {
+  private duckMusicTemporarily(durationSec = 1.2, duckRatio = 0.28): void {
     if (!this.ctx || !this.musicBus || this.isMusicMuted()) return;
-    const vol = StorageService.getInstance().getSettings().musicVolume;
-    const normal = Math.max(0, vol) * 0.34;
+    const vol = this.getCachedSettings().musicVolume;
+    const normal = Math.max(0, vol) * 0.26;
     const now = this.ctx.currentTime;
     this.musicBus.gain.cancelScheduledValues(now);
-    this.musicBus.gain.setTargetAtTime(normal * 0.28, now, 0.04);
-    this.musicBus.gain.setTargetAtTime(normal, now + durationSec * 0.72, 0.22);
+    this.musicBus.gain.setTargetAtTime(normal * duckRatio, now, 0.03);
+    this.musicBus.gain.setTargetAtTime(normal, now + durationSec * 0.72, 0.18);
   }
 
   public startMusic(theme: MusicTheme = this.currentTheme): void {
@@ -740,13 +799,22 @@ export class AudioService {
 
   private trackSfxNode(
     source: AudioScheduledSourceNode,
-    nodesToDisconnect: AudioNode[]
+    gain: GainNode,
+    nodesToDisconnect: AudioNode[],
+    channel: SfxChannel = this.activeChannel
   ): void {
     this.activeSfxVoices++;
+    let set = this.channelVoices.get(channel);
+    if (!set) {
+      set = new Set();
+      this.channelVoices.set(channel, set);
+    }
+
     let cleaned = false;
-    source.onended = () => {
+    const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
+      set?.delete(entry);
       this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
       for (const n of nodesToDisconnect) {
         try {
@@ -756,6 +824,43 @@ export class AudioService {
         }
       }
     };
+    const entry: TrackedChannelVoice = { source, gain, cleanup };
+    set.add(entry);
+    source.onended = cleanup;
+  }
+
+  public stopChannel(channel: SfxChannel, fadeSec: number = 0.018): void {
+    if (!this.ctx) return;
+    const set = this.channelVoices.get(channel);
+    if (!set || set.size === 0) return;
+
+    const now = this.ctx.currentTime;
+    const safeFade = Math.max(0.008, fadeSec);
+    const snapshot = Array.from(set);
+    set.clear();
+
+    snapshot.forEach((voice) => {
+      try {
+        voice.gain.gain.cancelScheduledValues(now);
+        voice.gain.gain.setValueAtTime(Math.max(0.0001, voice.gain.gain.value || 0.02), now);
+        voice.gain.gain.exponentialRampToValueAtTime(0.0001, now + safeFade);
+        voice.source.stop(now + safeFade + 0.008);
+      } catch {
+        voice.cleanup();
+      }
+    });
+  }
+
+  public stopFatalityAudio(): void {
+    this.stopChannel('fatality', 0.065);
+  }
+
+  public stopDiceAudio(): void {
+    this.stopChannel('dice', 0.012);
+  }
+
+  public stopMoveAudio(): void {
+    this.stopChannel('move', 0.02);
   }
 
   private scheduleTone(
@@ -795,7 +900,7 @@ export class AudioService {
     }
 
     gain.connect(this.getSfxTarget());
-    this.trackSfxNode(osc, nodes);
+    this.trackSfxNode(osc, gain, nodes);
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
   }
@@ -831,14 +936,14 @@ export class AudioService {
     src.connect(filt);
     filt.connect(gain);
     gain.connect(this.getSfxTarget());
-    this.trackSfxNode(src, [src, filt, gain]);
+    this.trackSfxNode(src, gain, [src, filt, gain]);
     src.start(startTime);
     src.stop(startTime + duration + 0.02);
   }
 
-  public playSfx(effect: SoundEffect): void {
+  public playSfx(effect: SoundEffect, options: PlaySfxOptions = {}): void {
     if (!this.isAppActive) return;
-    const settings = StorageService.getInstance().getSettings();
+    const settings = this.getCachedSettings();
     if (settings.sfxVolume <= 0) return;
 
     // Prevent rapid double-triggers or overlapping piece-entry/victory cues
@@ -857,6 +962,37 @@ export class AudioService {
       this.ctx.resume().catch(() => {});
     }
 
+    const channel = getSfxChannel(effect);
+    this.activeChannel = channel;
+
+    // Enforce clean voice-stealing & channel isolation so mobile WebAudio never collides or clips
+    if (effect === 'diceRoll') {
+      this.stopChannel('dice', 0.012);
+      this.stopChannel('bonus', 0.025);
+      this.stopChannel('fatality', 0.055);
+      this.stopChannel('move', 0.025);
+      this.duckMusicTemporarily(0.42, 0.54);
+    } else if (effect === 'diceResult') {
+      this.stopChannel('dice', 0.01);
+    } else if (effect === 'pieceLand' || effect === 'safeTile') {
+      this.stopChannel('move', 0.02);
+    } else if (channel === 'fatality') {
+      if (!JUBILEE_EFFECTS.has(effect)) {
+        this.stopChannel('fatality', 0.025);
+      }
+      this.stopChannel('dice', 0.018);
+      this.stopChannel('move', 0.02);
+      this.stopChannel('bonus', 0.02);
+    } else if (effect === 'boost') {
+      this.stopChannel('bonus', 0.02);
+      this.stopChannel('fatality', 0.05);
+    } else if (channel === 'fanfare') {
+      this.stopChannel('fanfare', 0.03);
+      this.stopChannel('fatality', 0.045);
+      this.stopChannel('move', 0.025);
+      this.stopChannel('dice', 0.02);
+    }
+
     try {
       const v = settings.sfxVolume;
       const now = this.ctx.currentTime;
@@ -868,26 +1004,26 @@ export class AudioService {
           break;
         }
         case 'diceRoll': {
-          const clicks = [0, 0.04, 0.09, 0.15, 0.22, 0.3];
+          const clicks = getDiceRollClickOffsetsSec(options.speedMultiplier ?? 1);
           clicks.forEach((timeOffset, idx) => {
-            const pitch = 210 + Math.random() * 280;
+            const pitch = 230 + idx * 45 + Math.random() * 140;
             this.scheduleTone(
               now + timeOffset,
-              0.035,
+              0.026,
               pitch,
-              85,
-              (idx === clicks.length - 1 ? 0.34 : 0.18) * v,
+              92,
+              (idx === clicks.length - 1 ? 0.28 : 0.17) * v,
               'triangle',
-              850 + Math.random() * 550,
+              920 + Math.random() * 420,
               'bandpass',
-              3.5
+              3.0
             );
           });
           break;
         }
         case 'diceResult': {
-          this.scheduleTone(now, 0.08, 587.33, 587.33, 0.2 * v, 'sine');
-          this.scheduleTone(now + 0.05, 0.22, 880, 880, 0.22 * v, 'triangle');
+          this.scheduleTone(now, 0.075, 587.33, 587.33, 0.19 * v, 'sine', undefined, 'lowpass', 1.5, true);
+          this.scheduleTone(now + 0.042, 0.18, 880, 880, 0.21 * v, 'triangle', undefined, 'lowpass', 1.5, true);
           break;
         }
         // 1) Crisp 0.2s wooden & stone tabletop tap (dry transient + subtle room tone)
@@ -1194,7 +1330,7 @@ export class AudioService {
     noise.connect(filter);
     filter.connect(nGain);
     nGain.connect(this.getSfxTarget());
-    this.trackSfxNode(noise, [noise, filter, nGain]);
+    this.trackSfxNode(noise, nGain, [noise, filter, nGain]);
     noise.start(now);
     noise.stop(now + duration);
   }

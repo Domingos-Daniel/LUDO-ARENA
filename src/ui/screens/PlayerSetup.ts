@@ -8,6 +8,12 @@ import {
 } from '../../game/board/PieceCatalog';
 import { getGuardianHomePalette } from '../../game/board/guardianHomePalette';
 import { PlayerType, Player, createPlayer } from '../../game/players/Player';
+import {
+  containsBotWord,
+  pickRandomBotNames,
+  resolveSeatNames,
+  stripBotWord,
+} from '../../game/players/playerNames';
 import { GameModeType, getDefaultGameConfig } from '../../game/core/GameConfig';
 import {
   buildTournamentMatchConfig,
@@ -24,6 +30,7 @@ interface PlayerSlotConfig {
   name: string;
   type: PlayerType;
   pieceStyle: PieceStyleId;
+  customName?: boolean;
 }
 
 export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
@@ -32,11 +39,12 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   container.id = 'screen-player-setup';
 
   const storage = StorageService.getInstance();
-  const rawSavedName = storage.getPlayerName();
-  const savedName =
-    rawSavedName === 'Jogador 1' || rawSavedName === 'Player 1'
-      ? t('you')
-      : rawSavedName;
+  const rawSavedName = storage.getPlayerName().trim();
+  const hasCustomSavedName =
+    rawSavedName.length > 0 &&
+    rawSavedName !== 'Jogador 1' &&
+    rawSavedName !== 'Player 1';
+  let primaryHumanName = hasCustomSavedName ? rawSavedName : t('you');
   const savedStyle = normalizePieceStyleId(storage.getPieceStyle());
 
   let playerCount: 2 | 3 | 4 = 4;
@@ -51,30 +59,33 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     return chosen;
   };
 
+  const randomBotNames = pickRandomBotNames(3, [primaryHumanName]);
+
   // Ordered for fair seatings: Human defaults to Bottom-Left (BLUE).
   // 2 players -> BLUE (BL) & GREEN (TR) opposite diagonal corners.
   const slotConfigs: Record<PlayerColor, PlayerSlotConfig> = {
     [PlayerColor.BLUE]: {
       color: PlayerColor.BLUE,
-      name: savedName || t('you'),
+      name: primaryHumanName,
       type: 'HUMAN',
       pieceStyle: savedStyle,
+      customName: hasCustomSavedName,
     },
     [PlayerColor.RED]: {
       color: PlayerColor.RED,
-      name: 'Bot Maya',
+      name: randomBotNames[0],
       type: 'BOT_NORMAL',
       pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.RED]),
     },
     [PlayerColor.GREEN]: {
       color: PlayerColor.GREEN,
-      name: 'Bot Luna',
+      name: randomBotNames[1],
       type: 'BOT_NORMAL',
       pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.GREEN]),
     },
     [PlayerColor.YELLOW]: {
       color: PlayerColor.YELLOW,
-      name: 'Bot Thor',
+      name: randomBotNames[2],
       type: 'BOT_NORMAL',
       pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.YELLOW]),
     },
@@ -271,16 +282,42 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
 
       const nameInput = slotCard.querySelector('.slot-name-input') as HTMLInputElement;
       nameInput.addEventListener('change', (e) => {
-        const fallback = idx === 0 ? t('defaultPlayerName') : `${t('bot')} ${idx + 1}`;
-        slot.name = (e.target as HTMLInputElement).value.trim() || fallback;
-        if (idx === 0 && slot.type === 'HUMAN') {
-          storage.savePlayerName(slot.name);
+        const inputEl = e.target as HTMLInputElement;
+        let nextName = inputEl.value.trim();
+        if (slot.type === 'HUMAN' && containsBotWord(nextName)) {
+          nextName = stripBotWord(nextName);
+        }
+        const activeList = getActiveColorsForCount(playerCount).map((c) => slotConfigs[c]);
+        const primaryHuman = activeList.find((s) => s.type === 'HUMAN');
+        const isPrimaryHuman = primaryHuman === slot;
+
+        if (!nextName) {
+          slot.customName = false;
+          slot.name = '';
+          resolveSeatNames(activeList, primaryHumanName);
+          inputEl.value = slot.name;
+        } else {
+          slot.name = nextName;
+          slot.customName = true;
+          inputEl.value = nextName;
+          if (isPrimaryHuman) {
+            primaryHumanName = nextName;
+            storage.savePlayerName(nextName);
+          }
         }
       });
 
       const typeSelect = slotCard.querySelector('.slot-type-select') as HTMLSelectElement;
       typeSelect.addEventListener('change', (e) => {
         slot.type = (e.target as HTMLSelectElement).value as PlayerType;
+        if (slot.type === 'HUMAN' && containsBotWord(slot.name)) {
+          slot.name = '';
+          slot.customName = false;
+        } else if (slot.type !== 'HUMAN' && !containsBotWord(slot.name)) {
+          slot.customName = false;
+        }
+        const activeList = getActiveColorsForCount(playerCount).map((c) => slotConfigs[c]);
+        resolveSeatNames(activeList, primaryHumanName);
         audio.playSfx('button');
         haptic.light();
         renderSlots();
@@ -328,6 +365,8 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
       tab.classList.add('active');
 
       playerCount = Number(tab.getAttribute('data-count')) as 2 | 3 | 4;
+      const activeList = getActiveColorsForCount(playerCount).map((c) => slotConfigs[c]);
+      resolveSeatNames(activeList, primaryHumanName);
       renderSlots();
     });
   });
