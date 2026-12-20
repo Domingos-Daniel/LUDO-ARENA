@@ -27,6 +27,7 @@ import {
   getAtlasTextureKey,
   getFatalityStageScale,
   getGuardianConfig,
+  getMobilePieceTargetHeightPx,
   getStepHopDurationMs,
   normalizeGuardianId,
   resolveFlipXForTarget,
@@ -851,11 +852,9 @@ export class BoardScene extends Phaser.Scene {
       return metrics.targetHeightPx;
     }
 
-    // On a phone, main-path tiles render at about 21–26 CSS px. Keep a Guardian's
-    // idle silhouette close to that footprint; yard and finish areas have more room.
-    if (state === PieceState.BASE) return Math.round(metrics.yardHeightPx * 0.96);
-    if (state === PieceState.FINISHED) return Math.round(metrics.centerHeightPx * 0.68);
-    return Math.round(metrics.targetHeightPx * 0.82);
+    // Fit the target to the board cell; the same factor is used across animation states.
+    const area = state === PieceState.BASE ? 'yard' : state === PieceState.FINISHED ? 'center' : 'track';
+    return getMobilePieceTargetHeightPx(gid, area, this.cellSize);
   }
 
   /**

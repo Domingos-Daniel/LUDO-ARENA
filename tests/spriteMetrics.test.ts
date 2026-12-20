@@ -6,6 +6,7 @@ import {
   GUARDIAN_SPRITE_METRICS,
   computeNormalizedSpriteSize,
   getFatalityStageScale,
+  getMobilePieceTargetHeightPx,
   getStepHopDurationMs,
   resolveFlipXForTarget,
 } from '../src/game/board/guardians.config';
@@ -51,6 +52,25 @@ test('computeNormalizedSpriteSize keeps uniform visible body height across all s
       );
       assert.ok(result.displayWidth > 0 && result.displayHeight > 0);
     }
+  }
+});
+
+test('mobile piece height stays cell-sized and gives a small legibility correction to Phoenix, Golem, and Oni', () => {
+  const cellSize = 48;
+  const scarab = getMobilePieceTargetHeightPx('chrono-scarab', 'track', cellSize);
+  const phoenix = getMobilePieceTargetHeightPx('solar-phoenix', 'track', cellSize);
+  const oni = getMobilePieceTargetHeightPx('shadow-oni', 'track', cellSize);
+  const golem = getMobilePieceTargetHeightPx('astral-golem', 'track', cellSize);
+
+  assert.ok(scarab < GUARDIAN_SPRITE_METRICS['chrono-scarab'].targetHeightPx, 'common guardians stay below desktop sizing');
+  assert.ok(phoenix > scarab && oni > scarab && golem > scarab, 'lighter silhouettes receive modest extra prominence');
+  assert.equal(phoenix, 64);
+  assert.equal(golem, 64);
+  assert.equal(oni, 62);
+  assert.equal(getMobilePieceTargetHeightPx('solar-phoenix', 'center', cellSize), 39, 'center presentation keeps its existing scale');
+  assert.ok(getMobilePieceTargetHeightPx('solar-phoenix', 'yard', cellSize) > getMobilePieceTargetHeightPx('chrono-scarab', 'yard', cellSize));
+  for (const stackScale of [0.6, 0.52, 0.48]) {
+    assert.ok(phoenix * stackScale < cellSize, `three and four piece stacks stay below one tile in height at scale ${stackScale}`);
   }
 });
 

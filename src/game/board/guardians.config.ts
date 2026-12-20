@@ -566,6 +566,20 @@ export const GUARDIAN_SPRITE_METRICS: Record<GuardianId, SpriteMetrics> = {
   },
 };
 
+/** Returns a mobile target height tied to the board cell instead of CSS viewport size. */
+export function getMobilePieceTargetHeightPx(
+  guardian: GuardianId,
+  area: 'track' | 'yard' | 'center',
+  cellSize: number
+): number {
+  const metrics = GUARDIAN_SPRITE_METRICS[guardian];
+  const prominence = guardian === 'solar-phoenix' || guardian === 'astral-golem' || guardian === 'shadow-oni' ? 1.05 : 1;
+  const cellRatio = Math.max(0.75, Math.min(1.4, cellSize / 48));
+  if (area === 'center') return Math.round(metrics.centerHeightPx * 0.68 * cellRatio);
+  if (area === 'yard') return Math.round(metrics.yardHeightPx * 1.02 * prominence * cellRatio);
+  return Math.round(metrics.targetHeightPx * 0.9 * prominence * cellRatio);
+}
+
 /**
  * Pure scale normalizer: scales an atlas cell proportionally so the character's
  * actual visible bounding-box height matches `targetContentHeightPx` identically
