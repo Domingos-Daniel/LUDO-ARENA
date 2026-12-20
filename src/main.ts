@@ -1,4 +1,5 @@
 import './index.css';
+import { SplashScreen } from '@capacitor/splash-screen';
 import { NavigationService, ScreenName } from './services/NavigationService';
 import { AudioService } from './services/AudioService';
 import type { ResultsScreenData } from './ui/screens/ResultsScreen';
@@ -12,6 +13,7 @@ class App {
   private screensContainer: HTMLElement;
   private currentScreenElement: HTMLElement | null = null;
   private renderToken = 0;
+  private launchPresentationFinished = false;
 
   constructor() {
     const root = document.getElementById('app');
@@ -37,6 +39,8 @@ class App {
     applyDocumentLanguage();
     this.setupServices();
     this.setupNavigation();
+    // If app boot fails, do not strand the native or WebView splash forever.
+    window.setTimeout(() => void this.finishLaunchPresentation(), 7000);
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
@@ -191,6 +195,30 @@ class App {
         break;
       }
     }
+
+    await this.finishLaunchPresentation();
+  }
+
+  private async finishLaunchPresentation(): Promise<void> {
+    if (this.launchPresentationFinished) return;
+    this.launchPresentationFinished = true;
+
+    // Let the first actual screen paint behind the launch artwork before
+    // releasing Android's native splash, avoiding a blank WebView flash.
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+
+    try {
+      await SplashScreen.hide({ fadeOutDuration: 120 });
+    } catch {
+      // The plugin is a no-op on browser builds; the WebView overlay still exits.
+    }
+
+    const overlay = document.getElementById('launch-splash');
+    if (!overlay) return;
+    overlay.classList.add('is-exiting');
+    window.setTimeout(() => overlay.remove(), 240);
   }
 }
 

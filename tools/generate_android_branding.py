@@ -63,6 +63,9 @@ def main() -> None:
     BRAND.mkdir(parents=True, exist_ok=True)
     make_supplied_app_icon(512).save(BRAND / "ludo-arena-app-icon.png", optimize=True)
     make_supplied_app_icon(180).save(BRAND / "ludo-arena-touch-icon.png", optimize=True)
+    Image.open(ART).convert("RGB").save(
+        BRAND / "ludo-arena-launch.webp", format="WEBP", quality=87, method=6
+    )
 
     master = make_supplied_app_icon(1024)
     foreground = make_supplied_app_icon(432, transparent=True)

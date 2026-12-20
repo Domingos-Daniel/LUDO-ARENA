@@ -5,9 +5,9 @@
   "bundledWebRuntime": false,
   "plugins": {
     "SplashScreen": {
-      "launchShowDuration": 900,
-      "launchAutoHide": true,
-      "launchFadeOutDuration": 240,
+      "launchShowDuration": 5000,
+      "launchAutoHide": false,
+      "launchFadeOutDuration": 120,
       "backgroundColor": "#081326",
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
