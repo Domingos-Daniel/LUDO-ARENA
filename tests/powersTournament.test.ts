@@ -82,6 +82,79 @@ test('IMPULSE adds +2 steps to board pawns without bypassing base exit roll of 6
   engine.destroy();
 });
 
+test('IMPULSE captures at its final cell and still resolves that cell Power rune', async () => {
+  const config = getDefaultGameConfig('Power', 2);
+  const human = createPlayer('impulse-human', 'Humano', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX', ['IMPULSE', 'WALL', 'MIST_SHIELD']);
+  const bot = createPlayer('impulse-bot', 'Bot', PlayerColor.GREEN, 'BOT_NORMAL', 4, 'ONI', ['IMPULSE', 'WALL', 'SWAP']);
+
+  // Red Phoenix cell 4 is both the +2 IMPULSE destination and a BOOST rune.
+  human.pieces[0].state = PieceState.BOARD;
+  human.pieces[0].boardPosition = 0;
+  human.pieces[0].progress = 0;
+  bot.pieces[0].state = PieceState.BOARD;
+  bot.pieces[0].boardPosition = 4;
+  bot.pieces[0].progress = 43;
+
+  const engine = new GameEngine(config, [human, bot]);
+  engine.setSpeedMultiplier(3);
+  engine.setFatalityMode('REDUCED');
+  let terrainEvent: any;
+  let fatalityStarted = false;
+  engine.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (event) => { terrainEvent = event; });
+  engine.getEvents().on(GameEventType.FATALITY_STARTED, () => { fatalityStarted = true; });
+
+  engine.start();
+  RandomService.getInstance().forceNextRoll(2);
+  engine.rollDice();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(engine.getState().phase, TurnPhase.SELECTING_PIECE);
+  assert.equal(engine.usePower('IMPULSE'), true);
+  assert.equal(engine.movePiece(human.pieces[0].id), true);
+
+  const deadline = Date.now() + 2000;
+  while (!terrainEvent && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(bot.pieces[0].state, PieceState.BASE, 'the unprotected rival on the impulse destination is captured');
+  assert.equal(fatalityStarted, true, 'capture on the impulse destination starts its guardian Fatality');
+  assert.equal(terrainEvent?.effect, 'BOOST', 'the rune on the same final cell also activates after capture');
+  assert.equal(human.pieces[0].boardPosition, 6, 'the rune boost resolves after the impulse and capture');
+  engine.destroy();
+});
+
+test('pause freezes in flight engine timers and the turn clock until resume', async () => {
+  const config = getDefaultGameConfig('Blitz', 2);
+  config.extraTurnOnSix = false;
+  config.turnTimeLimitSeconds = 3;
+  const human = createPlayer('pause-human', 'Humano', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const bot = createPlayer('pause-bot', 'Bot', PlayerColor.GREEN, 'BOT_NORMAL', 4, 'ONI');
+  human.pieces[0].state = PieceState.BOARD;
+  human.pieces[0].boardPosition = 1;
+  human.pieces[0].progress = 1;
+
+  const engine = new GameEngine(config, [human, bot]);
+  engine.setSpeedMultiplier(3);
+  engine.start();
+  RandomService.getInstance().forceNextRoll(2);
+  engine.rollDice();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(engine.movePiece(human.pieces[0].id), true);
+  assert.equal(engine.getState().phase, TurnPhase.ANIMATING_MOVE);
+
+  const timeRemainingAtPause = engine.getState().turnTimeRemaining;
+  engine.pause();
+  await new Promise((resolve) => setTimeout(resolve, 1150));
+  assert.equal(engine.isPaused(), true);
+  assert.equal(engine.getState().phase, TurnPhase.ANIMATING_MOVE, 'landing and turn timers stay frozen while paused');
+  assert.equal(engine.getState().turnTimeRemaining, timeRemainingAtPause, 'Blitz clock does not tick while paused');
+  assert.equal(engine.rollDice(), null, 'game input is blocked while paused');
+
+  engine.resume();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(engine.isPaused(), false);
+  assert.notEqual(engine.getState().phase, TurnPhase.ANIMATING_MOVE, 'the pending turn resumes after unpausing');
+  engine.destroy();
+});
+
 test('WALL blocks opponent passage on a single piece, resists capture, and expires on owner next turn', () => {
   const config = getDefaultGameConfig('Power', 2);
   const validator = new MoveValidator(config);

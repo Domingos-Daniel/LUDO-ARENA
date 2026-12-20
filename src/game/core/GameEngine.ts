@@ -35,6 +35,14 @@ import {
 } from '../modes/PowerTerrain';
 import { RandomService } from '../../services/RandomService';
 
+interface ScheduledGameTimeout {
+  callback: () => void;
+  handle: ReturnType<typeof setTimeout> | null;
+  remainingMs: number;
+  deadline: number;
+  cancelled: boolean;
+}
+
 export class GameEngine {
   private events: GameEventBus;
   private config: GameConfig;
@@ -61,6 +69,8 @@ export class GameEngine {
   private terrainRound = 1;
   private activeTerrainMarkers: GuardianTerrainMarker[] = [];
   private pendingTerrainRespawns: Array<{ marker: GuardianTerrainMarker; respawnRound: number }> = [];
+  private paused = false;
+  private scheduledGameTimeouts = new Set<ScheduledGameTimeout>();
 
   constructor(
     config: GameConfig = getDefaultGameConfig(),
@@ -175,7 +185,68 @@ export class GameEngine {
   }
 
   public isInputBlocked(): boolean {
-    return this.fatalityDirector.isInputLocked();
+    return this.paused || this.fatalityDirector.isInputLocked();
+  }
+
+  public pause(): void {
+    if (this.paused || this.state.phase === TurnPhase.GAME_OVER) return;
+    this.paused = true;
+    this.fatalityDirector.pause();
+    const now = Date.now();
+    this.scheduledGameTimeouts.forEach((task) => {
+      if (task.handle !== null) {
+        globalThis.clearTimeout(task.handle);
+        task.handle = null;
+        task.remainingMs = Math.max(0, task.deadline - now);
+      }
+    });
+  }
+
+  public resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.fatalityDirector.resume();
+    this.scheduledGameTimeouts.forEach((task) => this.armGameTimeout(task));
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  private scheduleGameTimeout(callback: () => void, delayMs: number): ScheduledGameTimeout {
+    const task: ScheduledGameTimeout = {
+      callback,
+      handle: null,
+      remainingMs: Math.max(0, delayMs),
+      deadline: 0,
+      cancelled: false,
+    };
+    this.scheduledGameTimeouts.add(task);
+    if (!this.paused) this.armGameTimeout(task);
+    return task;
+  }
+
+  private armGameTimeout(task: ScheduledGameTimeout): void {
+    if (this.paused || task.cancelled || task.handle !== null) return;
+    task.deadline = Date.now() + task.remainingMs;
+    task.handle = globalThis.setTimeout(() => {
+      task.handle = null;
+      if (task.cancelled) return;
+      if (this.paused) {
+        task.remainingMs = 0;
+        return;
+      }
+      this.scheduledGameTimeouts.delete(task);
+      task.callback();
+    }, task.remainingMs);
+  }
+
+  private cancelGameTimeout(task: ScheduledGameTimeout | null | undefined): void {
+    if (!task || task.cancelled) return;
+    task.cancelled = true;
+    if (task.handle !== null) globalThis.clearTimeout(task.handle);
+    task.handle = null;
+    this.scheduledGameTimeouts.delete(task);
   }
 
   public setFatalityMode(mode: FatalityMode | null): void {
@@ -272,7 +343,7 @@ export class GameEngine {
 
     // If active player is a bot, optionally trigger pre-roll tactical power then roll
     if (activePlayer.type !== 'HUMAN') {
-      this.botTimeout = setTimeout(() => {
+      this.botTimeout = this.scheduleGameTimeout(() => {
         if (
           myToken !== this.turnToken ||
           this.state.phase !== TurnPhase.WAITING_FOR_ROLL ||
@@ -363,14 +434,14 @@ export class GameEngine {
     // 3 consecutive sixes penalty rule: resolve cleanly right after dice lands
     if (this.config.extraTurnOnSix && this.state.consecutiveSixes >= this.config.maxConsecutiveSixes) {
       this.state.consecutiveSixes = 0;
-      this.botTimeout = setTimeout(() => {
+      this.botTimeout = this.scheduleGameTimeout(() => {
         if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
         this.events.emit(GameEventType.NO_VALID_MOVES, {
           player: activePlayer,
           diceValue: value,
           reason: t('reasonThreeSixesLost'),
         });
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false, t('reasonThreeSixesPenalty'));
         }, Math.round(950 / this.speedMultiplier));
@@ -388,7 +459,7 @@ export class GameEngine {
     );
     this.state.validPieceIds = validPieces.map((p) => p.id);
 
-    this.botTimeout = setTimeout(() => {
+    this.botTimeout = this.scheduleGameTimeout(() => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
 
       // Bots may trigger a post-roll tactical power (e.g., IMPULSE, YARD_MAGNET, GUARDIAN_FURY)
@@ -451,7 +522,7 @@ export class GameEngine {
             player: activePlayer,
             reason: t('reasonRolledSix'),
           });
-          this.botTimeout = setTimeout(() => {
+          this.botTimeout = this.scheduleGameTimeout(() => {
             if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
               this.startTurn();
             }
@@ -459,7 +530,7 @@ export class GameEngine {
           return;
         }
 
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false);
         }, Math.round(850 / this.speedMultiplier));
@@ -480,7 +551,7 @@ export class GameEngine {
         !hasActivePawnOnTrack &&
         validPieces.find((piece) => piece.state === PieceState.BASE);
       if (mandatoryBaseExit) {
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (
             myToken === this.turnToken &&
             this.state.phase === TurnPhase.SELECTING_PIECE &&
@@ -500,7 +571,7 @@ export class GameEngine {
         (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
       ) {
         const solePiece = validPieces[0];
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (
             myToken === this.turnToken &&
             this.state.phase === TurnPhase.SELECTING_PIECE &&
@@ -513,7 +584,7 @@ export class GameEngine {
 
       // If bot, choose and execute move after dice result has settled
       if (activePlayer.type !== 'HUMAN') {
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase !== TurnPhase.SELECTING_PIECE) return;
           const eff = value + activePlayer.activeImpulseBonus;
           const chosen = this.botBrain.selectBestMove(
@@ -564,7 +635,7 @@ export class GameEngine {
     }
 
     if (this.botTimeout) {
-      clearTimeout(this.botTimeout);
+      this.cancelGameTimeout(this.botTimeout);
       this.botTimeout = null;
     }
 
@@ -609,12 +680,14 @@ export class GameEngine {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
       if (!terrainResolved) {
         terrainResolved = true;
+        // Resolve the destination rune after the ordinary landing capture. This lets
+        // IMPULSE land on a rival and still activate a rune at that same final cell.
         const terrainFatality = this.resolveGuardianTerrain(
           activePlayer,
           piece,
           evaluation.targetState,
           evaluation.targetBoardPosition,
-          !hasCaptureImpact
+          true
         );
         if (terrainFatality) {
           bonusTurn = true;
@@ -637,7 +710,7 @@ export class GameEngine {
           player: activePlayer,
           reason: baseDiceValue === 6 ? t('reasonRolledSix') : t('reasonCaptureOrFinish'),
         });
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
             this.startTurn();
           }
@@ -661,7 +734,7 @@ export class GameEngine {
       );
 
       if (captureResult.shieldBlocks.length > 0) {
-        this.captureTimeout = setTimeout(() => {
+        this.captureTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           captureResult.shieldBlocks.forEach((blk) => {
             this.events.emit(GameEventType.SHIELD_CONSUMED, {
@@ -688,7 +761,7 @@ export class GameEngine {
         const forcedByFury = Boolean(activePlayer.furyArmed);
         activePlayer.furyArmed = false;
 
-        this.captureTimeout = setTimeout(() => {
+        this.captureTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
 
           this.triggerCaptureSequence({
@@ -722,7 +795,7 @@ export class GameEngine {
       if (this.winManager.checkPlayerWin(activePlayer)) {
         const animFinishDelay = hopLandMs + Math.round(180 / this.speedMultiplier);
         this.clearTurnTimer();
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.handlePlayerCompletedMatch(activePlayer);
         }, animFinishDelay);
@@ -733,7 +806,7 @@ export class GameEngine {
     // If no capture occurred, resolve turn normally right after piece landing
     if (!hasCaptureImpact) {
       const animDuration = hopLandMs + Math.round(240 / this.speedMultiplier);
-      this.botTimeout = setTimeout(finalizeMoveTurn, animDuration);
+      this.botTimeout = this.scheduleGameTimeout(finalizeMoveTurn, animDuration);
     }
 
     return true;
@@ -926,7 +999,7 @@ export class GameEngine {
         this.state.players.find((p) => p.id === this.state.finishRankings[0]) || winner;
       this.waitingForWinnerChoice = false;
       this.state.phase = TurnPhase.TURN_END;
-      this.concludeTimeout = setTimeout(() => {
+      this.concludeTimeout = this.scheduleGameTimeout(() => {
         this.concludeTimeout = null;
         this.concludeGame(champion);
       }, 1700);
@@ -1119,7 +1192,7 @@ export class GameEngine {
 
       const next = this.pendingPostFatalityAction;
       this.pendingPostFatalityAction = null;
-      this.botTimeout = setTimeout(() => {
+      this.botTimeout = this.scheduleGameTimeout(() => {
         if (next && this.state.phase !== TurnPhase.GAME_OVER) {
           next();
         }
@@ -1164,7 +1237,7 @@ export class GameEngine {
     if (completedTableRound) this.advanceGuardianTerrainRound();
 
     // Tracked inter-turn pause so fast actions or debug triggers never leave orphan turn timers
-    this.endTurnTimeout = setTimeout(() => {
+    this.endTurnTimeout = this.scheduleGameTimeout(() => {
       this.endTurnTimeout = null;
       if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
         this.startTurn();
@@ -1253,6 +1326,7 @@ export class GameEngine {
   private startTurnTimer(): void {
     this.clearTurnTimer();
     this.timerInterval = setInterval(() => {
+      if (this.paused) return;
       this.state.turnTimeRemaining--;
       this.events.emit(GameEventType.TIMER_TICK, {
         secondsLeft: this.state.turnTimeRemaining,
@@ -1293,23 +1367,23 @@ export class GameEngine {
       this.timerInterval = null;
     }
     if (this.botTimeout) {
-      clearTimeout(this.botTimeout);
+      this.cancelGameTimeout(this.botTimeout);
       this.botTimeout = null;
     }
     if (this.captureTimeout) {
-      clearTimeout(this.captureTimeout);
+      this.cancelGameTimeout(this.captureTimeout);
       this.captureTimeout = null;
     }
     if (this.endTurnTimeout) {
-      clearTimeout(this.endTurnTimeout);
+      this.cancelGameTimeout(this.endTurnTimeout);
       this.endTurnTimeout = null;
     }
     if (this.debugForceKillTimeout) {
-      clearTimeout(this.debugForceKillTimeout);
+      this.cancelGameTimeout(this.debugForceKillTimeout);
       this.debugForceKillTimeout = null;
     }
     if (this.concludeTimeout) {
-      clearTimeout(this.concludeTimeout);
+      this.cancelGameTimeout(this.concludeTimeout);
       this.concludeTimeout = null;
     }
   }
@@ -1538,7 +1612,7 @@ export class GameEngine {
 
     // Emit position sync via VALID_MOVES_UPDATED? Better: let BoardScene sync cleanly via TURN_STARTED only after completion;
     // here we move attacker directly along its 2 steps without emitting a bogus TURN_ENDED mid-flight.
-    this.debugForceKillTimeout = setTimeout(() => {
+    this.debugForceKillTimeout = this.scheduleGameTimeout(() => {
       this.debugForceKillTimeout = null;
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
 
@@ -1557,7 +1631,7 @@ export class GameEngine {
         targetHomeProgress: -1,
       });
 
-      this.captureTimeout = setTimeout(() => {
+      this.captureTimeout = this.scheduleGameTimeout(() => {
         if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
         const captureResult = this.captureManager.executeCapture(
           targetBoardPos,
@@ -1772,7 +1846,7 @@ export class GameEngine {
     if (!slot) return false;
 
     if (this.state.phase === TurnPhase.SELECTING_PIECE && this.botTimeout) {
-      clearTimeout(this.botTimeout);
+      this.cancelGameTimeout(this.botTimeout);
       this.botTimeout = null;
     }
 
@@ -1891,7 +1965,7 @@ export class GameEngine {
       if (activePlayer.type === 'HUMAN' && validPieces.length === 1) {
         const myToken = this.turnToken;
         const solePiece = validPieces[0];
-        this.botTimeout = setTimeout(() => {
+        this.botTimeout = this.scheduleGameTimeout(() => {
           if (
             myToken === this.turnToken &&
             this.state.phase === TurnPhase.SELECTING_PIECE &&
@@ -1936,7 +2010,7 @@ export class GameEngine {
 
     // Cancel any pending auto-move timer so rerolling never collides with a scheduled move
     if (this.botTimeout) {
-      clearTimeout(this.botTimeout);
+      this.cancelGameTimeout(this.botTimeout);
       this.botTimeout = null;
     }
     const myToken = this.turnToken;
@@ -1971,7 +2045,7 @@ export class GameEngine {
         player: activePlayer,
         diceValue: effective,
       });
-      this.botTimeout = setTimeout(() => {
+      this.botTimeout = this.scheduleGameTimeout(() => {
         if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
           this.endTurn(false);
         }
@@ -1981,7 +2055,7 @@ export class GameEngine {
       (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
     ) {
       const solePiece = validPieces[0];
-      this.botTimeout = setTimeout(() => {
+      this.botTimeout = this.scheduleGameTimeout(() => {
         if (
           myToken === this.turnToken &&
           this.state.phase === TurnPhase.SELECTING_PIECE &&
@@ -2008,7 +2082,7 @@ export class GameEngine {
     if (newVal === this.state.lastDiceValue) return false;
 
     if (this.botTimeout) {
-      clearTimeout(this.botTimeout);
+      this.cancelGameTimeout(this.botTimeout);
       this.botTimeout = null;
     }
     const myToken = this.turnToken;
@@ -2042,7 +2116,7 @@ export class GameEngine {
         player: activePlayer,
         diceValue: effective,
       });
-      this.botTimeout = setTimeout(() => {
+      this.botTimeout = this.scheduleGameTimeout(() => {
         if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
           this.endTurn(false);
         }
@@ -2052,7 +2126,7 @@ export class GameEngine {
       (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
     ) {
       const solePiece = validPieces[0];
-      this.botTimeout = setTimeout(() => {
+      this.botTimeout = this.scheduleGameTimeout(() => {
         if (
           myToken === this.turnToken &&
           this.state.phase === TurnPhase.SELECTING_PIECE &&
@@ -2068,6 +2142,8 @@ export class GameEngine {
   public destroy(): void {
     this.turnToken++;
     this.clearTurnTimer();
+    [...this.scheduledGameTimeouts].forEach((task) => this.cancelGameTimeout(task));
+    this.paused = false;
     this.pendingPostFatalityAction = null;
     this.fatalityDirector.destroy();
     this.events.clear();

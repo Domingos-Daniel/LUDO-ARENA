@@ -545,6 +545,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
   let phaserGame: Phaser.Game | null = null;
   let resultsNavTimer: ReturnType<typeof setTimeout> | null = null;
+  let powerCellHelpTimer: ReturnType<typeof setTimeout> | null = null;
   const phaserInitTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
     const boardContainer = container.querySelector('#game-board-container') as HTMLElement;
     if (!boardContainer) return;
@@ -576,6 +577,10 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
   const cleanupGame = () => {
     clearTimeout(phaserInitTimer);
+    if (powerCellHelpTimer) {
+      clearTimeout(powerCellHelpTimer);
+      powerCellHelpTimer = null;
+    }
     if (resultsNavTimer) {
       clearTimeout(resultsNavTimer);
       resultsNavTimer = null;
@@ -598,7 +603,13 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   const powerCellHelp = container.querySelector('#power-cell-help') as HTMLElement | null;
   const powerCellHelpTitle = container.querySelector('#power-cell-help-title') as HTMLElement | null;
   const powerCellHelpText = container.querySelector('#power-cell-help-text') as HTMLElement | null;
-  const closePowerCellHelp = () => { if (powerCellHelp) powerCellHelp.hidden = true; };
+  const closePowerCellHelp = () => {
+    if (powerCellHelpTimer) {
+      clearTimeout(powerCellHelpTimer);
+      powerCellHelpTimer = null;
+    }
+    if (powerCellHelp) powerCellHelp.hidden = true;
+  };
   container.querySelector('#power-cell-help-close')?.addEventListener('click', closePowerCellHelp);
   events.on(GameEventType.POWER_TERRAIN_INSPECTED, (data: { guardian: string; effect: string }) => {
     if (!powerCellHelp || !powerCellHelpTitle || !powerCellHelpText) return;
@@ -607,6 +618,8 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     powerCellHelpTitle.textContent = `${data.guardian} · ${effectName}`;
     powerCellHelpText.textContent = description;
     powerCellHelp.hidden = false;
+    if (powerCellHelpTimer) clearTimeout(powerCellHelpTimer);
+    powerCellHelpTimer = setTimeout(closePowerCellHelp, 4200);
   });
 
   events.on(GameEventType.TIMER_TICK, (data: { secondsLeft: number }) => {
@@ -1170,6 +1183,9 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   container.querySelector('#btn-pause-game')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
+    closePowerCellHelp();
+    engine.pause();
+    phaserGame?.scene.pause('BoardScene');
     document.body.dataset.state = 'paused';
     pauseModal.classList.add('open');
   });
@@ -1177,6 +1193,8 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   container.querySelector('#btn-resume-game')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
+    engine.resume();
+    phaserGame?.scene.resume('BoardScene');
     document.body.dataset.state = 'playing';
     pauseModal.classList.remove('open');
   });

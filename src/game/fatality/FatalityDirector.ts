@@ -70,6 +70,14 @@ export interface ResolvedFrameResult {
   missingAssetKey?: string;
 }
 
+interface FatalityTimerTask {
+  callback: () => void;
+  handle: ReturnType<typeof setTimeout> | null;
+  remainingMs: number;
+  deadline: number;
+  cancelled: boolean;
+}
+
 /**
  * Minimal sprite-frame timeline runner with graceful fallback when a frame texture is missing.
  */
@@ -135,7 +143,9 @@ export class SpriteSequenceRunner {
 export class FatalityDirector {
   private callbacks: FatalityDirectorCallbacks;
   private activeSequence: ActiveFatalitySequence | null = null;
-  private timers: Array<ReturnType<typeof setTimeout>> = [];
+  private timers: FatalityTimerTask[] = [];
+  private paused = false;
+  private pausedAtMs: number | null = null;
   private nextSequenceId = 1;
   private runner = new SpriteSequenceRunner();
 
@@ -231,26 +241,75 @@ export class FatalityDirector {
     this.callbacks.onStart?.(sequence);
     this.callbacks.onStageChange?.(sequence);
 
-    const tChoreo = setTimeout(() => {
+    this.scheduleTimer(() => {
       if (!this.activeSequence || this.activeSequence.sequenceId !== sequence.sequenceId) return;
       sequence.stage = 'CHOREOGRAPHY';
       this.callbacks.onStageChange?.(sequence);
     }, hitstopMs);
 
-    const tClimax = setTimeout(() => {
+    this.scheduleTimer(() => {
       if (!this.activeSequence || this.activeSequence.sequenceId !== sequence.sequenceId) return;
       sequence.stage = 'CLIMAX';
       this.ensureClimaxExecuted(sequence);
       this.callbacks.onStageChange?.(sequence);
     }, climaxMs);
 
-    const tDone = setTimeout(() => {
+    this.scheduleTimer(() => {
       if (!this.activeSequence || this.activeSequence.sequenceId !== sequence.sequenceId) return;
       this.finishSequence('COMPLETED');
     }, totalDurationMs);
 
-    this.timers.push(tChoreo, tClimax, tDone);
     return sequence;
+  }
+
+  public pause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    const now = Date.now();
+    this.pausedAtMs = now;
+    this.timers.forEach((task) => {
+      if (task.handle === null) return;
+      globalThis.clearTimeout(task.handle);
+      task.handle = null;
+      task.remainingMs = Math.max(0, task.deadline - now);
+    });
+  }
+
+  public resume(): void {
+    if (!this.paused) return;
+    if (this.activeSequence && this.pausedAtMs !== null) {
+      this.activeSequence.startedAtMs += Date.now() - this.pausedAtMs;
+    }
+    this.pausedAtMs = null;
+    this.paused = false;
+    this.timers.forEach((task) => this.armTimer(task));
+  }
+
+  private scheduleTimer(callback: () => void, delayMs: number): void {
+    const task: FatalityTimerTask = {
+      callback,
+      handle: null,
+      remainingMs: Math.max(0, delayMs),
+      deadline: 0,
+      cancelled: false,
+    };
+    this.timers.push(task);
+    if (!this.paused) this.armTimer(task);
+  }
+
+  private armTimer(task: FatalityTimerTask): void {
+    if (this.paused || task.cancelled || task.handle !== null) return;
+    task.deadline = Date.now() + task.remainingMs;
+    task.handle = globalThis.setTimeout(() => {
+      task.handle = null;
+      if (task.cancelled) return;
+      if (this.paused) {
+        task.remainingMs = 0;
+        return;
+      }
+      this.timers = this.timers.filter((scheduled) => scheduled !== task);
+      task.callback();
+    }, task.remainingMs);
   }
 
   public skip(): boolean {
@@ -285,7 +344,10 @@ export class FatalityDirector {
   }
 
   private clearTimers(): void {
-    this.timers.forEach((t) => clearTimeout(t));
+    this.timers.forEach((task) => {
+      task.cancelled = true;
+      if (task.handle !== null) globalThis.clearTimeout(task.handle);
+    });
     this.timers = [];
   }
 
