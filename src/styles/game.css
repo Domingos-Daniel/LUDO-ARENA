@@ -129,8 +129,7 @@
   justify-content: center;
   gap: 12px;
   color: #fff7dc;
-  background: radial-gradient(ellipse at center, rgba(14, 24, 48, 0.8), rgba(5, 10, 24, 0.92));
-  backdrop-filter: blur(5px);
+  background: radial-gradient(ellipse at center, rgba(12, 22, 44, 0.92), rgba(4, 9, 20, 0.97));
   transition: opacity 180ms ease;
 }
 
@@ -200,6 +199,8 @@
   border-radius: 10px;
   background: linear-gradient(165deg, rgba(14, 24, 42, 0.94) 0%, rgba(8, 15, 28, 0.96) 100%);
   border: 1.5px solid rgba(199, 156, 60, 0.56);
+  position: relative;
+  z-index: 30;
   box-shadow:
     0 10px 26px rgba(0, 0, 0, 0.64),
     inset 0 0 0 1px rgba(253, 230, 138, 0.12),
@@ -391,6 +392,7 @@
   border-radius: 12px;
   background: linear-gradient(168deg, rgba(14, 24, 42, 0.95) 0%, rgba(8, 15, 28, 0.97) 100%);
   border: 1.5px solid rgba(199, 156, 60, 0.58);
+  contain: layout style paint;
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.66),
     inset 0 0 0 1px rgba(253, 230, 138, 0.12),
@@ -646,6 +648,8 @@
   z-index: calc(var(--z-modal) + 14);
   width: min(76vw, 290px);
   pointer-events: none;
+  contain: layout style;
+  will-change: transform, opacity;
 }
 
 @media (min-width: 900px) {
@@ -771,6 +775,7 @@
   object-fit: cover;
   object-position: center 22%;
   transform: scale(1.16);
+  will-change: transform;
   animation: fatalitySinisterZoom 1800ms ease-in-out infinite;
 }
 
@@ -778,6 +783,7 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  will-change: transform, opacity;
   animation: fatalityGleamSweep 1400ms ease-out infinite;
   pointer-events: none;
 }

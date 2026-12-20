@@ -14,7 +14,6 @@ import {
   FatalityBeat,
   GUARDIANS_MANIFEST,
   GUARDIAN_FATALITY_BEATS,
-  GUARDIAN_IDS,
   GUARDIAN_LOCOMOTION,
   GUARDIAN_SPRITE_METRICS,
   GuardianConfig,
@@ -48,8 +47,8 @@ interface PieceVisual {
   container: Phaser.GameObjects.Container;
   pawnBody: Phaser.GameObjects.Container;
   pawnSprite: Phaser.GameObjects.Sprite;
-  teamBase: Phaser.GameObjects.Graphics;
-  shadow: Phaser.GameObjects.Ellipse;
+  teamBase: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Image;
   glowRing: Phaser.GameObjects.Arc;
   restX: number;
   restY: number;
@@ -63,9 +62,11 @@ interface PieceVisual {
   pieceIndex: number;
   badge?: Phaser.GameObjects.Container;
   badgeText?: Phaser.GameObjects.Text;
-  shieldGraphic?: Phaser.GameObjects.Graphics;
+  shieldGraphic?: Phaser.GameObjects.Image;
   powerRingGraphic?: Phaser.GameObjects.Graphics;
   statusGraphic?: Phaser.GameObjects.Graphics;
+  lastPowerRingKey?: string;
+  lastStatusKey?: string;
 }
 
 interface ActiveFatalityDecal {
@@ -81,6 +82,7 @@ export class BoardScene extends Phaser.Scene {
   private piecesLayer!: Phaser.GameObjects.Container;
   private fatalityVignetteLayer!: Phaser.GameObjects.Container;
   private fatalityStageLayer!: Phaser.GameObjects.Container;
+  private staticBoardRT?: Phaser.GameObjects.RenderTexture;
   private pieceVisuals: Map<string, PieceVisual> = new Map();
   private terrainMarkerVisuals = new Map<string, { container: Phaser.GameObjects.Container; cellIndex: number }>();
   private previewDots: Phaser.GameObjects.GameObject[] = [];
@@ -147,15 +149,29 @@ export class BoardScene extends Phaser.Scene {
     this.fatalityStageLayer = this.add.container(0, 0).setDepth(50);
 
     this.ensureProceduralTextures();
-    this.drawBoardBackground();
-    this.drawBases();
-    this.drawMainPathCells();
-    this.drawHomeColumns();
-    this.drawCenterVictoryTriangle();
+
+    const staticBoardContainer = this.add.container(0, 0);
+    this.drawBoardBackground(staticBoardContainer);
+    this.drawBases(staticBoardContainer, this.boardLayer);
+    this.drawMainPathCells(staticBoardContainer);
+    this.drawHomeColumns(staticBoardContainer);
+    this.drawCenterVictoryTriangle(staticBoardContainer, this.boardLayer);
+    this.createGuardianArenaAmbience(staticBoardContainer, this.boardLayer);
+
+    // Bake all static board geometry, tiles, courtyards, text numerals, and aura rings
+    // into a single GPU texture so idle & gameplay frames render 1 quad instead of 60+ Graphics/Text paths.
+    const rtPad = 20;
+    const rtSpan = this.boardSize + rtPad * 2;
+    const staticRt = this.add.renderTexture(this.boardSize / 2, this.boardSize / 2, rtSpan, rtSpan);
+    staticRt.draw(staticBoardContainer, rtPad, rtPad);
+    staticRt.render();
+    this.boardLayer.addAt(staticRt, 0);
+    this.staticBoardRT = staticRt;
+    staticBoardContainer.destroy(true);
+
     // Add markers after the painted board cells, otherwise their backing tiles
     // cover them on first render. Keep them below pieces and gameplay VFX.
     this.syncPowerTerrainMarkers();
-    this.createGuardianArenaAmbience();
 
     this.registerGuardianAnimations();
     this.createPieces();
@@ -169,7 +185,16 @@ export class BoardScene extends Phaser.Scene {
     }
 
     this.scale.on('resize', this.handleResize, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleSceneShutdown, this);
     this.handleResize();
+  }
+
+  private handleSceneShutdown(): void {
+    this.scale.off('resize', this.handleResize, this);
+    if (this.staticBoardRT) {
+      this.staticBoardRT.destroy();
+      this.staticBoardRT = undefined;
+    }
   }
 
   private getSeatPalette(color: PlayerColor): GuardianHomePalette {
@@ -202,7 +227,117 @@ export class BoardScene extends Phaser.Scene {
   private ensureProceduralTextures(): void {
     this.createAstralBedTexture();
     this.createCenterVortexTexture();
-    GUARDIAN_IDS.forEach((gid) => this.createRealmCourtyardTextureForGuardian(gid));
+    this.createPieceOverlayTextures();
+    const usedGuardianIds = [...new Set(this.engine.getState().players.map((p) => normalizeGuardianId(p.pieceStyle)))];
+    usedGuardianIds.forEach((gid) => this.createRealmCourtyardTextureForGuardian(gid));
+  }
+
+  private createPieceOverlayTextures(): void {
+    if (!this.textures.exists('ludo-piece-shadow')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0x000000, 1);
+      g.fillEllipse(24, 9, 44, 14);
+      g.generateTexture('ludo-piece-shadow', 48, 18);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-badge-bg')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0x0c172b, 0.96);
+      g.fillRoundedRect(2, 2, 20, 16, 5);
+      g.lineStyle(1.4, 0xeab308, 1);
+      g.strokeRoundedRect(2, 2, 20, 16, 5);
+      g.generateTexture('ludo-badge-bg', 24, 20);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-piece-shield')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xeab308, 1);
+      g.fillRoundedRect(2, 2, 11, 12, 3);
+      g.lineStyle(1.2, 0x0c172b, 0.95);
+      g.strokeRoundedRect(2, 2, 11, 12, 3);
+      g.generateTexture('ludo-piece-shield', 15, 16);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-center-crown')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      const ox = 22;
+      const oy = 22;
+      g.fillStyle(0x040914, 0.72);
+      g.fillCircle(ox, oy + 2, 19.5);
+      g.lineStyle(1.2, 0xd4af37, 0.62);
+      g.strokeCircle(ox, oy, 19);
+      const crownBack = [
+        new Phaser.Math.Vector2(ox - 12.5, oy + 8.2),
+        new Phaser.Math.Vector2(ox - 14.5, oy - 5.2),
+        new Phaser.Math.Vector2(ox - 6.2, oy + 0.2),
+        new Phaser.Math.Vector2(ox, oy - 11.5),
+        new Phaser.Math.Vector2(ox + 6.2, oy + 0.2),
+        new Phaser.Math.Vector2(ox + 14.5, oy - 5.2),
+        new Phaser.Math.Vector2(ox + 12.5, oy + 8.2),
+      ];
+      g.fillStyle(0x92400e, 1);
+      g.fillPoints(crownBack, true);
+      const crownFront = [
+        new Phaser.Math.Vector2(ox - 11.2, oy + 7.2),
+        new Phaser.Math.Vector2(ox - 12.8, oy - 4.4),
+        new Phaser.Math.Vector2(ox - 5.5, oy + 1.2),
+        new Phaser.Math.Vector2(ox, oy - 9.8),
+        new Phaser.Math.Vector2(ox + 5.5, oy + 1.2),
+        new Phaser.Math.Vector2(ox + 12.8, oy - 4.4),
+        new Phaser.Math.Vector2(ox + 11.2, oy + 7.2),
+      ];
+      g.fillStyle(0xfde047, 1);
+      g.fillPoints(crownFront, true);
+      g.lineStyle(1.4, 0x713f12, 1);
+      g.strokePoints(crownFront, true);
+      g.fillStyle(0xd97706, 1);
+      g.fillRoundedRect(ox - 11.2, oy + 4.4, 22.4, 4.2, 2);
+      g.fillStyle(0xfef9c3, 1);
+      g.fillCircle(ox, oy + 6.5, 1.4);
+      g.fillStyle(0x38bdf8, 1);
+      g.fillCircle(ox, oy - 9.8, 2.2);
+      g.fillStyle(0xf43f5e, 1);
+      g.fillCircle(ox - 12.8, oy - 4.4, 1.8);
+      g.fillCircle(ox + 12.8, oy - 4.4, 1.8);
+      g.generateTexture('ludo-center-crown', 44, 44);
+      g.destroy();
+    }
+
+    this.engine.getState().players.forEach((player) => {
+      const seatPal = this.getSeatPalette(player.color);
+      const key = `ludo-team-base-${player.color}`;
+      if (this.textures.exists(key)) this.textures.remove(key);
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(seatPal.darkHex, 0.36);
+      g.fillEllipse(26, 11, 42, 14);
+      g.lineStyle(2.6, seatPal.accentHex, 0.96);
+      g.strokeEllipse(26, 11, 42, 14);
+      g.lineStyle(1.2, 0xfde68a, 0.62);
+      g.strokeEllipse(26, 11, 45, 16);
+      g.generateTexture(key, 52, 22);
+      g.destroy();
+    });
+
+    if (!this.textures.exists('ludo-fx-spark')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 0.35);
+      g.fillCircle(8, 8, 7.5);
+      g.fillStyle(0xffffff, 0.95);
+      g.fillCircle(8, 8, 4.5);
+      g.generateTexture('ludo-fx-spark', 16, 16);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-fx-ring')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.lineStyle(3.2, 0xffffff, 0.95);
+      g.strokeCircle(24, 24, 20);
+      g.generateTexture('ludo-fx-ring', 48, 48);
+      g.destroy();
+    }
   }
 
   private createAstralBedTexture(): void {
@@ -886,7 +1021,8 @@ export class BoardScene extends Phaser.Scene {
 
     const isYard = animState === 'offArena';
     const isCenter = animState === 'victoryCenter';
-    visual.teamBase.setAlpha(isYard || isCenter ? 0 : 0.92);
+    const teamBaseVisible = !isYard && !isCenter;
+    visual.teamBase.setVisible(teamBaseVisible).setAlpha(teamBaseVisible ? 0.92 : 0);
     visual.glowRing.setScale(isYard ? 1.24 : 1.06);
 
     const isRestingLoop =
@@ -988,7 +1124,7 @@ export class BoardScene extends Phaser.Scene {
   /**
    * Exotic Realms carved antique bronze-gold outer frame with engraved runic border & diamond amethyst clasps
    */
-  private drawBoardBackground(): void {
+  private drawBoardBackground(targetLayer: Phaser.GameObjects.Container): void {
     const g = this.add.graphics();
     const pad = 13;
 
@@ -1029,12 +1165,12 @@ export class BoardScene extends Phaser.Scene {
     g.lineStyle(2.2, 0xd4af37, 0.96);
     g.strokeRoundedRect(-1.5, -1.5, this.boardSize + 3, this.boardSize + 3, 7);
 
-    this.boardLayer.add(g);
+    targetLayer.add(g);
 
     // Sculpted obsidian-slate stone bed beneath all cells
     const bedImage = this.add.image(this.boardSize / 2, this.boardSize / 2, 'ludo-astral-bed');
     bedImage.setDisplaySize(this.boardSize, this.boardSize);
-    this.boardLayer.add(bedImage);
+    targetLayer.add(bedImage);
 
     // 4 Corner + 4 Midpoint Diamond Amethyst & Gold Clasps
     const clasps = this.add.graphics();
@@ -1072,7 +1208,7 @@ export class BoardScene extends Phaser.Scene {
       clasps.fillStyle(0x7dd3fc, 0.94);
       clasps.fillPoints(innerGem, true);
     });
-    this.boardLayer.add(clasps);
+    targetLayer.add(clasps);
 
     function ctxDrawDiamondTick(gr: Phaser.GameObjects.Graphics, dx: number, dy: number, s: number): void {
       gr.strokeRect(dx - s, dy - s, s * 2, s * 2);
@@ -1082,7 +1218,10 @@ export class BoardScene extends Phaser.Scene {
   /**
    * 4 Elemental Guardian Courtyards with bespoke realm terrain & clean single sunken stone pedestals (zero double discs!)
    */
-  private drawBases(): void {
+  private drawBases(
+    staticTarget: Phaser.GameObjects.Container,
+    dynamicTarget: Phaser.GameObjects.Container
+  ): void {
     const players = this.engine.getState().players;
     const quadrants: Array<{
       color: PlayerColor;
@@ -1123,7 +1262,7 @@ export class BoardScene extends Phaser.Scene {
       // Recessed inner stone moat
       g.fillStyle(0x070d18, 1);
       g.fillRoundedRect(q.x + wallPad - 2, q.y + wallPad - 2, baseW - (wallPad - 2) * 2, baseH - (wallPad - 2) * 2, 8);
-      this.boardLayer.add(g);
+      staticTarget.add(g);
 
       // Bespoke Guardian elemental courtyard terrain
       const innerSize = baseW - wallPad * 2;
@@ -1133,7 +1272,7 @@ export class BoardScene extends Phaser.Scene {
         this.textures.exists(courtyardKey) ? courtyardKey : 'ludo-astral-bed'
       );
       courtyard.setDisplaySize(innerSize, innerSize);
-      this.boardLayer.add(courtyard);
+      staticTarget.add(courtyard);
 
       // Antique bronze-gold mitered border inside courtyard
       const trim = this.add.graphics();
@@ -1141,15 +1280,15 @@ export class BoardScene extends Phaser.Scene {
       trim.strokeRoundedRect(q.x + wallPad, q.y + wallPad, innerSize, innerSize, 7);
       trim.lineStyle(1, q.lightHex, 0.35);
       trim.strokeRoundedRect(q.x + wallPad + 3, q.y + wallPad + 3, innerSize - 6, innerSize - 6, 5);
-      this.boardLayer.add(trim);
+      staticTarget.add(trim);
 
       // 4 Clean Single Sunken Stone Pedestals (wider for heroic mobile visibility, zero double medallions!)
       const pathInfo = COLOR_PATHS[q.color];
+      const pod = this.add.graphics();
       pathInfo.baseCoords.forEach((coord) => {
         const px = (coord.gridX + 0.5) * this.cellSize;
         const py = (coord.gridY + 0.5) * this.cellSize;
 
-        const pod = this.add.graphics();
         // Ground contact ambient recess
         pod.fillStyle(0x040812, 0.72);
         pod.fillCircle(px, py + 3, 36.5);
@@ -1167,9 +1306,8 @@ export class BoardScene extends Phaser.Scene {
         pod.fillCircle(px, py, 29);
         pod.lineStyle(1.4, 0xfde68a, 0.5);
         pod.strokeCircle(px, py, 31);
-
-        this.boardLayer.add(pod);
       });
+      staticTarget.add(pod);
 
       // Dynamic active-turn & dice-rolling highlight overlay framing this player's courtyard
       const glow = this.add.graphics();
@@ -1179,8 +1317,8 @@ export class BoardScene extends Phaser.Scene {
       glow.strokeRoundedRect(q.x + outerPad + 1, q.y + outerPad + 1, baseW - (outerPad + 1) * 2, baseH - (outerPad + 1) * 2, 10);
       glow.lineStyle(4, 0xffffff, 0.92);
       glow.strokeRoundedRect(q.x + outerPad + 2, q.y + outerPad + 2, baseW - (outerPad + 2) * 2, baseH - (outerPad + 2) * 2, 9);
-      glow.setAlpha(0);
-      this.boardLayer.add(glow);
+      glow.setAlpha(0).setVisible(false);
+      dynamicTarget.add(glow);
       this.courtyardGlowGraphics.set(q.color, glow);
     });
   }
@@ -1188,9 +1326,9 @@ export class BoardScene extends Phaser.Scene {
   /**
    * 52-Cell Main Track with light 3D isometric stone relief, sculpted golden safe stars, and recessed enamel start tiles
    */
-  private drawMainPathCells(): void {
+  private drawMainPathCells(targetLayer: Phaser.GameObjects.Container): void {
     const g = this.add.graphics();
-    this.boardLayer.add(g);
+    targetLayer.add(g);
 
     MAIN_PATH_GRID_COORDS.forEach((coord, index) => {
       const cx = coord.gridX * this.cellSize;
@@ -1270,33 +1408,29 @@ export class BoardScene extends Phaser.Scene {
       if (index % 13 === 0) {
         const centerX = (coord.gridX + 0.5) * this.cellSize;
         const centerY = (coord.gridY + 0.5) * this.cellSize - 1;
-        const arrow = this.add.graphics();
-        arrow.fillStyle(0xfdf7e7, 0.96);
-        arrow.lineStyle(1.2, 0x160f08, 0.72);
+        g.fillStyle(0xfdf7e7, 0.96);
+        g.lineStyle(1.2, 0x160f08, 0.72);
         if (index === 0) {
-          arrow.fillTriangle(centerX + 9, centerY, centerX - 5, centerY - 7, centerX - 5, centerY + 7);
+          g.fillTriangle(centerX + 9, centerY, centerX - 5, centerY - 7, centerX - 5, centerY + 7);
         } else if (index === 13) {
-          arrow.fillTriangle(centerX, centerY + 9, centerX - 7, centerY - 5, centerX + 7, centerY - 5);
+          g.fillTriangle(centerX, centerY + 9, centerX - 7, centerY - 5, centerX + 7, centerY - 5);
         } else if (index === 26) {
-          arrow.fillTriangle(centerX - 9, centerY, centerX + 5, centerY - 7, centerX + 5, centerY + 7);
+          g.fillTriangle(centerX - 9, centerY, centerX + 5, centerY - 7, centerX + 5, centerY + 7);
         } else if (index === 39) {
-          arrow.fillTriangle(centerX, centerY - 9, centerX - 7, centerY + 5, centerX + 7, centerY + 5);
+          g.fillTriangle(centerX, centerY - 9, centerX - 7, centerY + 5, centerX + 7, centerY + 5);
         }
-        this.boardLayer.add(arrow);
       }
 
       // Sculpted Metallic-Gold Star on Safe Cells
       if (isSafe && index % 13 !== 0) {
         const sx = (coord.gridX + 0.5) * this.cellSize;
         const sy = (coord.gridY + 0.5) * this.cellSize - 1;
-        const starG = this.add.graphics();
-        starG.fillStyle(0x140e1f, 0.65);
-        starG.fillCircle(sx, sy + 0.5, 16);
-        starG.lineStyle(1.2, 0xc79c3c, 0.8);
-        starG.strokeCircle(sx, sy, 15.5);
-        this.drawVectorStar(starG, sx, sy + 1.2, 5, 12.2, 5.4, 0x78350f, 0x451a03);
-        this.drawVectorStar(starG, sx, sy, 5, 11.8, 5.2, 0xfde047, 0xb45309);
-        this.boardLayer.add(starG);
+        g.fillStyle(0x140e1f, 0.65);
+        g.fillCircle(sx, sy + 0.5, 16);
+        g.lineStyle(1.2, 0xc79c3c, 0.8);
+        g.strokeCircle(sx, sy, 15.5);
+        this.drawVectorStar(g, sx, sy + 1.2, 5, 12.2, 5.4, 0x78350f, 0x451a03);
+        this.drawVectorStar(g, sx, sy, 5, 11.8, 5.2, 0xfde047, 0xb45309);
       }
 
     });
@@ -1491,7 +1625,7 @@ export class BoardScene extends Phaser.Scene {
   /**
    * Extruded Elemental Home Columns with antique gold borders & crisp stone numerals
    */
-  private drawHomeColumns(): void {
+  private drawHomeColumns(targetLayer: Phaser.GameObjects.Container): void {
     const colors: PlayerColor[] = [
       PlayerColor.RED,
       PlayerColor.GREEN,
@@ -1500,7 +1634,7 @@ export class BoardScene extends Phaser.Scene {
     ];
 
     const g = this.add.graphics();
-    this.boardLayer.add(g);
+    targetLayer.add(g);
 
     colors.forEach((color) => {
       const seatPal = this.getSeatPalette(color);
@@ -1543,7 +1677,7 @@ export class BoardScene extends Phaser.Scene {
           stroke: '#0b1220',
           strokeThickness: 3,
         }).setOrigin(0.5).setAlpha(0.95);
-        this.boardLayer.add(stepText);
+        targetLayer.add(stepText);
       });
     });
   }
@@ -1553,7 +1687,10 @@ export class BoardScene extends Phaser.Scene {
    * compact sculpted antique-gold astrolabe dais & embossed 3D Crown — maximizing room and
    * clarity for finished champions on both mobile and desktop!
    */
-  private drawCenterVictoryTriangle(): void {
+  private drawCenterVictoryTriangle(
+    staticTarget: Phaser.GameObjects.Container,
+    dynamicTarget: Phaser.GameObjects.Container
+  ): void {
     const cx = 7.5 * this.cellSize;
     const cy = 7.5 * this.cellSize;
     const half = 1.5 * this.cellSize; // 72px
@@ -1663,7 +1800,7 @@ export class BoardScene extends Phaser.Scene {
       g.fillStyle(0xfde68a, 1);
       g.fillCircle(rx, ry, 2.6);
     });
-    this.boardLayer.add(g);
+    staticTarget.add(g);
 
     // Compact Sculpted Central Astrolabe Dais (radius 29px — keeps all 4 alcoves wide & clear!)
     const daisRadius = 29;
@@ -1678,34 +1815,7 @@ export class BoardScene extends Phaser.Scene {
     housing.fillCircle(cx, cy, daisRadius - 3.2);
     housing.lineStyle(1.2, 0xd4af37, 0.65);
     housing.strokeCircle(cx, cy, daisRadius - 3.8);
-    this.boardLayer.add(housing);
-
-    // Slowly rotating engraved astrolabe compass ring inside the dais
-    const vortex = this.add.image(cx, cy, 'ludo-center-vortex');
-    vortex.setDisplaySize((daisRadius - 2) * 2, (daisRadius - 2) * 2);
-    vortex.setAlpha(0.95);
-    this.boardLayer.add(vortex);
-    this.tweens.add({
-      targets: vortex,
-      angle: 360,
-      duration: 24000,
-      repeat: -1,
-      ease: 'Linear',
-    });
-
-    // Ambient pulse ring behind the crown (flares up on piece finish)
-    this.centerSanctumPulse = this.add.circle(cx, cy, daisRadius + 3, 0xfde68a, 0.08);
-    this.centerSanctumPulse.setStrokeStyle(1.6, 0xfde68a, 0.35);
-    this.boardLayer.add(this.centerSanctumPulse);
-    this.tweens.add({
-      targets: this.centerSanctumPulse,
-      alpha: 0.22,
-      scale: 1.12,
-      yoyo: true,
-      repeat: -1,
-      duration: 2000,
-      ease: 'Sine.easeInOut',
-    });
+    staticTarget.add(housing);
 
     // 4 Cardinal Guardian-Tinted Gem Studs anchored on the astrolabe bezel
     const ringOverlay = this.add.graphics();
@@ -1723,57 +1833,40 @@ export class BoardScene extends Phaser.Scene {
       ringOverlay.fillStyle(0xffffff, 0.72);
       ringOverlay.fillCircle(gem.x - 0.9, gem.y - 0.9, 1);
     });
-    this.boardLayer.add(ringOverlay);
+    staticTarget.add(ringOverlay);
 
-    // Sculpted 3D Royal Golden Crown Centerpiece
+    // Slowly rotating engraved astrolabe compass ring inside the dais
+    const vortex = this.add.image(cx, cy, 'ludo-center-vortex');
+    vortex.setDisplaySize((daisRadius - 2) * 2, (daisRadius - 2) * 2);
+    vortex.setAlpha(0.95);
+    dynamicTarget.add(vortex);
+    this.tweens.add({
+      targets: vortex,
+      angle: 360,
+      duration: 24000,
+      repeat: -1,
+      ease: 'Linear',
+    });
+
+    // Ambient pulse ring behind the crown (flares up on piece finish)
+    this.centerSanctumPulse = this.add.circle(cx, cy, daisRadius + 3, 0xfde68a, 0.08);
+    this.centerSanctumPulse.setStrokeStyle(1.6, 0xfde68a, 0.35);
+    dynamicTarget.add(this.centerSanctumPulse);
+    this.tweens.add({
+      targets: this.centerSanctumPulse,
+      alpha: 0.22,
+      scale: 1.12,
+      yoyo: true,
+      repeat: -1,
+      duration: 2000,
+      ease: 'Sine.easeInOut',
+    });
+
+    // Sculpted 3D Royal Golden Crown Centerpiece (baked texture)
     const crownGroup = this.add.container(cx, cy);
-    const crownG = this.add.graphics();
-
-    // Inner bevel shadow
-    crownG.fillStyle(0x040914, 0.72);
-    crownG.fillCircle(0, 2, 19.5);
-    crownG.lineStyle(1.2, 0xd4af37, 0.62);
-    crownG.strokeCircle(0, 0, 19);
-
-    const crownBack = [
-      new Phaser.Math.Vector2(-12.5, 8.2),
-      new Phaser.Math.Vector2(-14.5, -5.2),
-      new Phaser.Math.Vector2(-6.2, 0.2),
-      new Phaser.Math.Vector2(0, -11.5),
-      new Phaser.Math.Vector2(6.2, 0.2),
-      new Phaser.Math.Vector2(14.5, -5.2),
-      new Phaser.Math.Vector2(12.5, 8.2),
-    ];
-    crownG.fillStyle(0x92400e, 1);
-    crownG.fillPoints(crownBack, true);
-
-    const crownFront = [
-      new Phaser.Math.Vector2(-11.2, 7.2),
-      new Phaser.Math.Vector2(-12.8, -4.4),
-      new Phaser.Math.Vector2(-5.5, 1.2),
-      new Phaser.Math.Vector2(0, -9.8),
-      new Phaser.Math.Vector2(5.5, 1.2),
-      new Phaser.Math.Vector2(12.8, -4.4),
-      new Phaser.Math.Vector2(11.2, 7.2),
-    ];
-    crownG.fillStyle(0xfde047, 1);
-    crownG.fillPoints(crownFront, true);
-    crownG.lineStyle(1.4, 0x713f12, 1);
-    crownG.strokePoints(crownFront, true);
-
-    // Crown jeweled headband
-    crownG.fillStyle(0xd97706, 1);
-    crownG.fillRoundedRect(-11.2, 4.4, 22.4, 4.2, 2);
-    crownG.fillStyle(0xfef9c3, 1);
-    crownG.fillCircle(0, 6.5, 1.4);
-    crownG.fillStyle(0x38bdf8, 1);
-    crownG.fillCircle(0, -9.8, 2.2);
-    crownG.fillStyle(0xf43f5e, 1);
-    crownG.fillCircle(-12.8, -4.4, 1.8);
-    crownG.fillCircle(12.8, -4.4, 1.8);
-
-    crownGroup.add(crownG);
-    this.boardLayer.add(crownGroup);
+    const crownImage = this.add.image(0, 0, 'ludo-center-crown');
+    crownGroup.add(crownImage);
+    dynamicTarget.add(crownGroup);
     this.centerCrownGroup = crownGroup;
     this.tweens.add({
       targets: crownGroup,
@@ -1789,23 +1882,26 @@ export class BoardScene extends Phaser.Scene {
   /**
    * Connects the active Guardian selected in MainMenu to the Arena lighting, border aura, and ambient motes
    */
-  private createGuardianArenaAmbience(): void {
+  private createGuardianArenaAmbience(
+    staticTarget: Phaser.GameObjects.Container,
+    dynamicTarget: Phaser.GameObjects.Container
+  ): void {
     const activeStyle = StorageService.getInstance().getPieceStyle();
     const guardian = getGuardianConfig(activeStyle);
     const cx = this.boardSize / 2;
     const cy = this.boardSize / 2;
 
-    // Subtle guardian realm aura ring around the board perimeter & center sanctum
+    // Subtle guardian realm aura ring around the board perimeter & center sanctum (baked into static board)
     const aura = this.add.graphics();
     aura.lineStyle(2.5, guardian.corPrimariaHex, 0.34);
     aura.strokeRoundedRect(-10, -10, this.boardSize + 20, this.boardSize + 20, 12);
     aura.lineStyle(2.2, guardian.corPrimariaHex, 0.46);
     aura.strokeCircle(cx, cy, 42);
-    this.boardLayer.add(aura);
+    staticTarget.add(aura);
 
     // Gentle pulsing center sanctum glow in the Guardian's primary elemental color
     const sanctumGlow = this.add.circle(cx, cy, 38, guardian.corPrimariaHex, 0.16);
-    this.boardLayer.add(sanctumGlow);
+    dynamicTarget.add(sanctumGlow);
     this.tweens.add({
       targets: sanctumGlow,
       alpha: 0.28,
@@ -1831,7 +1927,7 @@ export class BoardScene extends Phaser.Scene {
     perimeterSpots.forEach((spot, idx) => {
       const color = idx % 2 === 0 ? guardian.corPrimariaHex : guardian.corSecundariaHex;
       const mote = this.add.circle(spot.x, spot.y, idx % 2 === 0 ? 3.2 : 2.4, color, 0.65);
-      this.boardLayer.add(mote);
+      dynamicTarget.add(mote);
       this.tweens.add({
         targets: mote,
         y: spot.y - 12,
@@ -1860,20 +1956,15 @@ export class BoardScene extends Phaser.Scene {
         // Selection golden halo directly on the ground plane under feet
         const glowRing = this.add.arc(0, 1, 28, 0, 360, false, seatPal.accentHex, 0.34);
         glowRing.setStrokeStyle(4, 0xfde68a, 0);
-        glowRing.setAlpha(0);
+        glowRing.setAlpha(0).setVisible(false);
 
-        // Soft sculpted ground contact shadow directly beneath feet
-        const shadow = this.add.ellipse(0, 4, 44, 14, 0x000000, 0.56);
+        // Soft sculpted ground contact shadow directly beneath feet (shared cached texture)
+        const shadow = this.add.image(0, 4, 'ludo-piece-shadow').setAlpha(0.56);
 
-        // Crisp subtle guardian-tinted team rim ring (visible ONLY on shared board/home track, hidden in yard/throne to avoid double medallions)
-        const teamBase = this.add.graphics();
-        teamBase.fillStyle(seatPal.darkHex, 0.36);
-        teamBase.fillEllipse(0, 2, 42, 14);
-        teamBase.lineStyle(2.6, seatPal.accentHex, 0.96);
-        teamBase.strokeEllipse(0, 2, 42, 14);
-        teamBase.lineStyle(1.2, 0xfde68a, 0.62);
-        teamBase.strokeEllipse(0, 2, 45, 16);
-        teamBase.setAlpha(piece.state === PieceState.BASE || piece.state === PieceState.FINISHED ? 0 : 0.92);
+        // Crisp subtle guardian-tinted team rim ring (shared texture per team color, hidden in yard/throne)
+        const teamBaseVisible = piece.state !== PieceState.BASE && piece.state !== PieceState.FINISHED;
+        const teamBase = this.add.image(0, 2, `ludo-team-base-${piece.color}`);
+        teamBase.setAlpha(teamBaseVisible ? 0.92 : 0).setVisible(teamBaseVisible);
 
         // Animated Guardian sprite anchored by its feet inside pawnBody for smooth 60fps squash/hop/jubilee/fatality
         const pawnBody = this.add.container(0, 0);
@@ -1885,13 +1976,9 @@ export class BoardScene extends Phaser.Scene {
         const pawnSprite = this.add.sprite(0, 6, baseAtlasKey, initialFrame);
         pawnBody.add(pawnSprite);
 
-        // Multi-piece stack badge (sapphire-obsidian & antique gold)
+        // Multi-piece stack badge (shared cached frame + text)
         const badge = this.add.container(22, -46);
-        const badgeBg = this.add.graphics();
-        badgeBg.fillStyle(0x0c172b, 0.96);
-        badgeBg.fillRoundedRect(-10, -8, 20, 16, 5);
-        badgeBg.lineStyle(1.4, 0xeab308, 1);
-        badgeBg.strokeRoundedRect(-10, -8, 20, 16, 5);
+        const badgeBg = this.add.image(0, 0, 'ludo-badge-bg');
         const badgeText = this.add.text(0, 0, 'x2', {
           fontSize: '10px',
           fontFamily: 'Plus Jakarta Sans, sans-serif',
@@ -1899,21 +1986,17 @@ export class BoardScene extends Phaser.Scene {
           color: '#fde68a',
         }).setOrigin(0.5);
         badge.add([badgeBg, badgeText]);
-        badge.setAlpha(0);
+        badge.setAlpha(0).setVisible(false);
 
-        // Subtle gold shield indicator on safe cells
-        const shieldGraphic = this.add.graphics();
-        shieldGraphic.fillStyle(0xeab308, 1);
-        shieldGraphic.fillRoundedRect(-26, -48, 11, 12, 3);
-        shieldGraphic.lineStyle(1.2, 0x0c172b, 0.95);
-        shieldGraphic.strokeRoundedRect(-26, -48, 11, 12, 3);
-        shieldGraphic.setAlpha(0);
+        // Subtle gold shield indicator on safe cells (shared cached texture)
+        const shieldGraphic = this.add.image(-20.5, -42, 'ludo-piece-shield');
+        shieldGraphic.setAlpha(0).setVisible(false);
 
         const powerRingGraphic = this.add.graphics();
-        powerRingGraphic.setAlpha(0);
+        powerRingGraphic.setAlpha(0).setVisible(false);
 
         const statusGraphic = this.add.graphics();
-        statusGraphic.setAlpha(0);
+        statusGraphic.setAlpha(0).setVisible(false);
 
         container.add([glowRing, shadow, teamBase, powerRingGraphic, pawnBody, badge, shieldGraphic, statusGraphic]);
         container.setSize(76, 84);
@@ -2021,7 +2104,8 @@ export class BoardScene extends Phaser.Scene {
     }
 
     this.courtyardGlowGraphics.forEach((glow, col) => {
-      glow.setAlpha(col === color ? (isRolling ? 0.95 : 0.48) : 0);
+      const isTarget = col === color;
+      glow.setVisible(isTarget).setAlpha(isTarget ? (isRolling ? 0.95 : 0.48) : 0);
     });
 
     const activeGlow = this.courtyardGlowGraphics.get(color);
@@ -2525,7 +2609,7 @@ export class BoardScene extends Phaser.Scene {
         visual.container.setScale(natural.scale);
 
         this.piecesLayer.bringToTop(visual.container);
-        visual.glowRing.setAlpha(1);
+        visual.glowRing.setVisible(true).setAlpha(1);
         visual.glowRing.setStrokeStyle(3.8, 0xfde68a, 1);
         const gid = normalizeGuardianId(visual.styleId);
         const targetHeight = this.getTargetHeightForState(gid, piece.state);
@@ -2585,7 +2669,7 @@ export class BoardScene extends Phaser.Scene {
     this.clearReachableMarkers();
     const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
     this.pieceVisuals.forEach((visual) => {
-      visual.glowRing.setAlpha(0);
+      visual.glowRing.setAlpha(0).setVisible(false);
       this.tweens.killTweensOf(visual.container);
       visual.container.setPosition(visual.restX, visual.restY);
       visual.container.setScale(visual.restScale);
@@ -2757,7 +2841,7 @@ export class BoardScene extends Phaser.Scene {
 
     this.reparentToLayer(visual.container, this.piecesLayer);
     visual.container.setScale(Math.max(visual.restScale, 1.0));
-    visual.teamBase.setAlpha(0.92);
+    visual.teamBase.setVisible(true).setAlpha(0.92);
 
     // Keep full moveTile strip active continuously throughout the path
     this.setPieceAnimationState(visual, 'moveTile', moveHeight, true, {
@@ -2856,12 +2940,12 @@ export class BoardScene extends Phaser.Scene {
 
             if (elapsed - lastTrailAt >= 150) {
               lastTrailAt = elapsed;
-              const trail = this.add.circle(curX, curY + 7, Phaser.Math.Between(3, 5), loco.trailColor, 0.38);
+              const trail = this.add.image(curX, curY + 7, 'ludo-fx-spark').setTint(loco.trailColor).setScale(0.7).setAlpha(0.45);
               this.effectsLayer.add(trail);
               this.tweens.add({
                 targets: trail,
                 alpha: 0,
-                scale: 0.2,
+                scale: 0.18,
                 duration: Math.round(280 / speed),
                 onComplete: () => trail.destroy(),
               });
@@ -2878,12 +2962,11 @@ export class BoardScene extends Phaser.Scene {
 
             if (elapsed - lastTrailAt >= 180) {
               lastTrailAt = elapsed;
-              const ripple = this.add.circle(curX, curY + 6, 8, loco.trailColor, 0.2);
-              ripple.setStrokeStyle(1.6, 0xbae6fd, 0.7);
+              const ripple = this.add.image(curX, curY + 6, 'ludo-fx-ring').setTint(0xbae6fd).setScale(0.38).setAlpha(0.7);
               this.effectsLayer.add(ripple);
               this.tweens.add({
                 targets: ripple,
-                scale: 2.2,
+                scale: 0.85,
                 alpha: 0,
                 duration: Math.round(320 / speed),
                 onComplete: () => ripple.destroy(),
@@ -3007,7 +3090,7 @@ export class BoardScene extends Phaser.Scene {
     haptic.success();
 
     this.reparentToLayer(visual.container, this.piecesLayer);
-    visual.teamBase.setAlpha(0);
+    visual.teamBase.setAlpha(0).setVisible(false);
 
     // Expanding luminous golden & guardian-tinted Throne shockwave rings
     [0xfde047, seatPal.accentHex, 0xffffff].forEach((colHex, idx) => {
@@ -3182,15 +3265,21 @@ export class BoardScene extends Phaser.Scene {
       visual.restY = targetPos.y;
       visual.restScale = targetPos.scale;
 
-      this.tweens.add({
-        targets: visual.container,
-        x: targetPos.x,
-        y: targetPos.y,
-        scaleX: targetPos.scale,
-        scaleY: targetPos.scale,
-        duration: 180,
-        ease: 'Cubic.easeOut',
-      });
+      if (
+        Math.abs(visual.container.x - targetPos.x) > 0.4 ||
+        Math.abs(visual.container.y - targetPos.y) > 0.4 ||
+        Math.abs(visual.container.scaleX - targetPos.scale) > 0.005
+      ) {
+        this.tweens.add({
+          targets: visual.container,
+          x: targetPos.x,
+          y: targetPos.y,
+          scaleX: targetPos.scale,
+          scaleY: targetPos.scale,
+          duration: 180,
+          ease: 'Cubic.easeOut',
+        });
+      }
 
       const gid = normalizeGuardianId(visual.styleId);
       const metrics = GUARDIAN_SPRITE_METRICS[gid];
@@ -3235,66 +3324,79 @@ export class BoardScene extends Phaser.Scene {
             (badgeOffsetX - (targetPos.x - cellOrigin.x)) * invScale,
             (badgeOffsetY - (targetPos.y - cellOrigin.y)) * invScale
           );
-          visual.badge.setAlpha(1);
+          visual.badge.setVisible(true).setAlpha(1);
           this.piecesLayer.bringToTop(visual.container);
         } else if (visual.badge) {
-          visual.badge.setAlpha(0);
+          visual.badge.setAlpha(0).setVisible(false);
         }
 
         const isSafe = SAFE_CELL_INDICES.includes(piece.boardPosition);
         if (visual.shieldGraphic) {
-          visual.shieldGraphic.setAlpha(isSafe && group.length === 1 ? 0.95 : 0);
+          const showSafeShield = isSafe && group.length === 1;
+          visual.shieldGraphic.setVisible(showSafeShield).setAlpha(showSafeShield ? 0.95 : 0);
         }
         this.syncPieceStatusIndicator(visual, piece, targetPos.scale);
 
         if (visual.powerRingGraphic) {
-          visual.powerRingGraphic.clear();
           const activePlayer = this.engine.getActivePlayer();
           const hasImpulse =
-            activePlayer &&
-            activePlayer.id === piece.playerId &&
-            activePlayer.activeImpulseBonus > 0;
+            Boolean(activePlayer && activePlayer.id === piece.playerId && activePlayer.activeImpulseBonus > 0);
+          const powerKey = piece.isWall
+            ? 'W'
+            : piece.shielded
+              ? 'S'
+              : piece.frozen
+                ? 'F'
+                : hasImpulse
+                  ? 'I'
+                  : '0';
 
-          if (piece.isWall) {
-            visual.powerRingGraphic.fillStyle(0x78350f, 0.36);
-            visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
-            visual.powerRingGraphic.lineStyle(3.2, 0xf59e0b, 0.96);
-            visual.powerRingGraphic.strokeEllipse(0, 2, 52, 20);
-            visual.powerRingGraphic.lineStyle(1.6, 0xfef3c7, 0.9);
-            visual.powerRingGraphic.strokeEllipse(0, 2, 58, 24);
-            visual.powerRingGraphic.setAlpha(1);
-          } else if (piece.shielded) {
-            visual.powerRingGraphic.fillStyle(0x0284c7, 0.24);
-            visual.powerRingGraphic.fillEllipse(0, 2, 50, 19);
-            visual.powerRingGraphic.lineStyle(2.8, 0x38bdf8, 0.96);
-            visual.powerRingGraphic.strokeEllipse(0, 2, 50, 19);
-            visual.powerRingGraphic.lineStyle(1.5, 0xe0f2fe, 0.92);
-            visual.powerRingGraphic.strokeEllipse(0, 2, 56, 23);
-            visual.powerRingGraphic.setAlpha(1);
-          } else if (piece.frozen) {
-            visual.powerRingGraphic.fillStyle(0x155e75, 0.34);
-            visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
-            visual.powerRingGraphic.lineStyle(2.8, 0x67e8f9, 0.96);
-            visual.powerRingGraphic.strokeEllipse(0, 2, 54, 21);
-            visual.powerRingGraphic.setAlpha(1);
-          } else if (hasImpulse) {
-            visual.powerRingGraphic.lineStyle(2.4, 0xfacc15, 0.9);
-            visual.powerRingGraphic.strokeEllipse(0, 2, 48, 18);
-            visual.powerRingGraphic.setAlpha(0.9);
-          } else {
-            visual.powerRingGraphic.setAlpha(0);
+          if (visual.lastPowerRingKey !== powerKey) {
+            visual.lastPowerRingKey = powerKey;
+            visual.powerRingGraphic.clear();
+            if (powerKey === 'W') {
+              visual.powerRingGraphic.fillStyle(0x78350f, 0.36);
+              visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
+              visual.powerRingGraphic.lineStyle(3.2, 0xf59e0b, 0.96);
+              visual.powerRingGraphic.strokeEllipse(0, 2, 52, 20);
+              visual.powerRingGraphic.lineStyle(1.6, 0xfef3c7, 0.9);
+              visual.powerRingGraphic.strokeEllipse(0, 2, 58, 24);
+              visual.powerRingGraphic.setVisible(true).setAlpha(1);
+            } else if (powerKey === 'S') {
+              visual.powerRingGraphic.fillStyle(0x0284c7, 0.24);
+              visual.powerRingGraphic.fillEllipse(0, 2, 50, 19);
+              visual.powerRingGraphic.lineStyle(2.8, 0x38bdf8, 0.96);
+              visual.powerRingGraphic.strokeEllipse(0, 2, 50, 19);
+              visual.powerRingGraphic.lineStyle(1.5, 0xe0f2fe, 0.92);
+              visual.powerRingGraphic.strokeEllipse(0, 2, 56, 23);
+              visual.powerRingGraphic.setVisible(true).setAlpha(1);
+            } else if (powerKey === 'F') {
+              visual.powerRingGraphic.fillStyle(0x155e75, 0.34);
+              visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
+              visual.powerRingGraphic.lineStyle(2.8, 0x67e8f9, 0.96);
+              visual.powerRingGraphic.strokeEllipse(0, 2, 54, 21);
+              visual.powerRingGraphic.setVisible(true).setAlpha(1);
+            } else if (powerKey === 'I') {
+              visual.powerRingGraphic.lineStyle(2.4, 0xfacc15, 0.9);
+              visual.powerRingGraphic.strokeEllipse(0, 2, 48, 18);
+              visual.powerRingGraphic.setVisible(true).setAlpha(0.9);
+            } else {
+              visual.powerRingGraphic.setAlpha(0).setVisible(false);
+            }
           }
         }
       } else {
-        if (visual.badge) visual.badge.setAlpha(0);
-        if (visual.shieldGraphic) visual.shieldGraphic.setAlpha(0);
-        if (visual.powerRingGraphic) {
+        if (visual.badge) visual.badge.setAlpha(0).setVisible(false);
+        if (visual.shieldGraphic) visual.shieldGraphic.setAlpha(0).setVisible(false);
+        if (visual.powerRingGraphic && visual.lastPowerRingKey !== '0') {
+          visual.lastPowerRingKey = '0';
           visual.powerRingGraphic.clear();
-          visual.powerRingGraphic.setAlpha(0);
+          visual.powerRingGraphic.setAlpha(0).setVisible(false);
         }
-        if (visual.statusGraphic) {
+        if (visual.statusGraphic && visual.lastStatusKey !== '0') {
+          visual.lastStatusKey = '0';
           visual.statusGraphic.clear();
-          visual.statusGraphic.setAlpha(0);
+          visual.statusGraphic.setAlpha(0).setVisible(false);
         }
       }
     });
@@ -3303,6 +3405,10 @@ export class BoardScene extends Phaser.Scene {
   private syncPieceStatusIndicator(visual: PieceVisual, piece: PieceModel, targetScale: number): void {
     const graphic = visual.statusGraphic;
     if (!graphic) return;
+    const statusKey = `${piece.shielded ? 1 : 0}${piece.frozen ? 1 : 0}${piece.isWall ? 1 : 0}:${targetScale.toFixed(2)}`;
+    if (visual.lastStatusKey === statusKey) return;
+    visual.lastStatusKey = statusKey;
+
     graphic.clear();
     const statuses = [
       ...(piece.shielded ? [{ kind: 'shield', color: 0x38bdf8 }] : []),
@@ -3310,7 +3416,7 @@ export class BoardScene extends Phaser.Scene {
       ...(piece.isWall ? [{ kind: 'wall', color: 0xf59e0b }] : []),
     ];
     if (statuses.length === 0) {
-      graphic.setAlpha(0);
+      graphic.setAlpha(0).setVisible(false);
       return;
     }
 
@@ -3320,7 +3426,7 @@ export class BoardScene extends Phaser.Scene {
     const radius = 13;
     const spacing = 27;
     const badgeY = -Math.max(50, this.cellSize * 1.05);
-    graphic.setPosition(0, 0).setScale(inverseScale).setAlpha(1);
+    graphic.setPosition(0, 0).setScale(inverseScale).setVisible(true).setAlpha(1);
     statuses.forEach((status, index) => {
       const cx = (index - (statuses.length - 1) / 2) * spacing;
       const cy = badgeY;
@@ -4143,12 +4249,11 @@ export class BoardScene extends Phaser.Scene {
   }
 
   private spawnShockwaveRing(x: number, y: number, color: number, maxRadius: number, speed: number): void {
-    const ring = this.trackFatalityNode(this.add.circle(x, y, 14, color, 0));
-    ring.setStrokeStyle(5, color, 0.95);
+    const ring = this.trackFatalityNode(this.add.image(x, y, 'ludo-fx-ring').setTint(color).setScale(0.6).setAlpha(0.95));
     this.fatalityStageLayer.add(ring);
     this.tweens.add({
       targets: ring,
-      radius: maxRadius,
+      scale: Math.max(1.2, maxRadius / 20),
       alpha: 0,
       duration: Math.round(460 / speed),
       ease: 'Cubic.easeOut',
@@ -4166,11 +4271,13 @@ export class BoardScene extends Phaser.Scene {
     const targetLayer = this.fatalityStageLayer;
     const mobile = window.matchMedia('(max-width: 699px)').matches;
     const detailScale = mobile ? 0.58 : 1;
-    const flash = this.trackFatalityNode(this.add.circle(x, y - 10, 12, 0xffffff, mobile ? 0.34 : 0.46));
+    const flash = this.trackFatalityNode(
+      this.add.image(x, y - 10, 'ludo-fx-spark').setTint(0xffffff).setScale(2).setAlpha(mobile ? 0.42 : 0.55)
+    );
     targetLayer.add(flash);
     this.tweens.add({
       targets: flash,
-      radius: reduced ? 30 : mobile ? 40 : 52,
+      scale: reduced ? 5 : mobile ? 7 : 9,
       alpha: 0,
       duration: Math.round(200 / speed),
       ease: 'Quad.easeOut',
@@ -4230,12 +4337,11 @@ export class BoardScene extends Phaser.Scene {
       this.spawnRadialBurst(x, y, Math.ceil(30 * detailScale), [0x2dd4bf, 0xa5f3fc, 0x0e7490, 0x0f172a], 155, speed, targetLayer);
     } else if (id === 'solar-phoenix') {
       [0xf97316, 0xfacc15].forEach((cHex, idx) => {
-        const ring = this.trackFatalityNode(this.add.circle(x, y, 18, cHex, 0.24));
-        ring.setStrokeStyle(5.5 - idx * 1.5, cHex, 1);
+        const ring = this.trackFatalityNode(this.add.image(x, y, 'ludo-fx-ring').setTint(cHex).setScale(0.9).setAlpha(0.96));
         targetLayer.add(ring);
         this.tweens.add({
           targets: ring,
-          scale: 5.5 + idx * 1.3,
+          scale: 4.8 + idx * 1.1,
           alpha: 0,
           duration: Math.round((500 + idx * 130) / speed),
           ease: 'Cubic.easeOut',
@@ -4243,7 +4349,10 @@ export class BoardScene extends Phaser.Scene {
       });
       for (let i = 0; i < Math.ceil(20 * detailScale); i++) {
         const ember = this.trackFatalityNode(
-          this.add.circle(x + Phaser.Math.Between(-40, 40), y + 8, Phaser.Math.Between(3, 6.5), i % 2 === 0 ? 0xf97316 : 0xfde047)
+          this.add
+            .image(x + Phaser.Math.Between(-40, 40), y + 8, 'ludo-fx-spark')
+            .setTint(i % 2 === 0 ? 0xf97316 : 0xfde047)
+            .setScale(Phaser.Math.FloatBetween(0.65, 1.3))
         );
         targetLayer.add(ember);
         this.tweens.add({
@@ -4527,12 +4636,10 @@ export class BoardScene extends Phaser.Scene {
     const mobile = window.matchMedia('(max-width: 699px)').matches;
     const particleCount = mobile && targetLayer === this.fatalityStageLayer ? Math.max(6, Math.ceil(count * 0.55)) : count;
     for (let i = 0; i < particleCount; i++) {
-      const spark = this.add.circle(
-        x,
-        y,
-        Phaser.Math.Between(3, 6.5),
-        Phaser.Utils.Array.GetRandom(colors)
-      );
+      const spark = this.add
+        .image(x, y, 'ludo-fx-spark')
+        .setTint(Phaser.Utils.Array.GetRandom(colors))
+        .setScale(Phaser.Math.FloatBetween(0.65, 1.35));
       if (targetLayer === this.fatalityStageLayer) spark.setDepth(-1);
       targetLayer.add(spark);
       const rad = Phaser.Math.DegToRad(Phaser.Math.Between(0, 360));

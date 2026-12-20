@@ -18,8 +18,6 @@ interface LoadedGuardianAssets {
   heroImg: HTMLImageElement;
   baseImg: HTMLImageElement;
   baseFrames: Record<string, AtlasFrame>;
-  fatalityImg: HTMLImageElement;
-  fatalityFrames: Record<string, AtlasFrame>;
 }
 
 const assetCache = new Map<GuardianId, Promise<LoadedGuardianAssets>>();
@@ -27,6 +25,7 @@ const assetCache = new Map<GuardianId, Promise<LoadedGuardianAssets>>();
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve) => {
     const img = new Image();
+    img.decoding = 'async';
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => resolve(img);
@@ -63,14 +62,10 @@ export function loadGuardianRenderAssets(guardianId: GuardianId): Promise<Loaded
     loadImage(heroPath),
     loadImage(manifest.assets.baseAtlas),
     loadAtlasFrames(getAtlasJsonPath(manifest.assets.baseAtlas)),
-    loadImage(manifest.assets.fatalitySheet),
-    loadAtlasFrames(getAtlasJsonPath(manifest.assets.fatalitySheet)),
-  ]).then(([heroImg, baseImg, baseFrames, fatalityImg, fatalityFrames]) => ({
+  ]).then(([heroImg, baseImg, baseFrames]) => ({
     heroImg,
     baseImg,
     baseFrames,
-    fatalityImg,
-    fatalityFrames,
   }));
 
   assetCache.set(guardianId, promise);

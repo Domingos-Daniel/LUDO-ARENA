@@ -11,6 +11,7 @@ import {
   getGuardianConfig,
   GUARDIAN_FATALITY_PORTRAIT_PATHS,
   GuardianConfig,
+  normalizeGuardianId,
 } from '../../game/board/guardians.config';
 import { POWER_CATALOG, PowerId, createBotPowerHand } from '../../game/modes/PowerCatalog';
 import {
@@ -26,7 +27,7 @@ import { StorageService } from '../../services/StorageService';
 import { formatOrdinalRank, getLocalizedGuardian, getLocalizedModeName, t } from '../../services/I18nService';
 import { createDebugPanel } from '../components/DebugPanel';
 import { Dice3D } from '../components/Dice3D';
-import { FatalityScreenFx } from '../components/FatalityScreenFx';
+import { FatalityScreenFx, warmFatalityScreenFx } from '../components/FatalityScreenFx';
 import { preloadFatalityAssets } from '../components/FatalityPreviewCanvas';
 import type { SavedMatchSnapshot } from '../../game/core/SavedMatch';
 
@@ -362,10 +363,12 @@ export function createGameScreen(
   const activeArenaGuardian = getGuardianConfig(storage.getPieceStyle());
   container.style.setProperty('--arena-guardian-glow', activeArenaGuardian.corPrimaria);
 
-  // Warm fatality portraits & pedestal-free Phoenix strip during idle so the 1st fatality never hitches
+  // Warm only the active match's guardian portraits & screen FX caches during idle so 1st fatality never hitches
   const warmFatalityTimer = window.setTimeout(() => {
-    preloadFatalityAssets(activeArenaGuardian.id);
-  }, 260);
+    const matchGuardians = [...new Set(engine.getState().players.map((p) => normalizeGuardianId(p.pieceStyle)))];
+    preloadFatalityAssets(activeArenaGuardian.id, matchGuardians);
+    warmFatalityScreenFx(matchGuardians);
+  }, 550);
 
   const turnBannerEl = container.querySelector('#hud-turn-banner') as HTMLElement;
   const trayPlayerEl = container.querySelector('#tray-turn-player') as HTMLElement;
@@ -610,38 +613,40 @@ export function createGameScreen(
   let phaserGame: Phaser.Game | null = null;
   let resultsNavTimer: ReturnType<typeof setTimeout> | null = null;
   let powerCellHelpTimer: ReturnType<typeof setTimeout> | null = null;
-  const phaserInitTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
-    const boardContainer = container.querySelector('#game-board-container') as HTMLElement;
-    if (!boardContainer) return;
+  let phaserInitRaf = requestAnimationFrame(() => {
+    phaserInitRaf = requestAnimationFrame(() => {
+      const boardContainer = container.querySelector('#game-board-container') as HTMLElement;
+      if (!boardContainer) return;
 
-    const width = boardContainer.clientWidth || 360;
-    const height = boardContainer.clientHeight || 360;
+      const width = boardContainer.clientWidth || 360;
+      const height = boardContainer.clientHeight || 360;
 
-    phaserGame = new Phaser.Game({
-      type: Phaser.AUTO,
-      parent: boardContainer,
-      width,
-      height,
-      transparent: true,
-      render: {
-        antialias: true,
-        roundPixels: true,
-        powerPreference: 'high-performance',
-      },
-      scene: [BoardScene],
-      scale: {
-        mode: Phaser.Scale.RESIZE,
-        autoCenter: Phaser.Scale.CENTER_BOTH,
-      },
+      phaserGame = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: boardContainer,
+        width,
+        height,
+        transparent: true,
+        render: {
+          antialias: false,
+          roundPixels: true,
+          powerPreference: 'high-performance',
+        },
+        scene: [BoardScene],
+        scale: {
+          mode: Phaser.Scale.RESIZE,
+          autoCenter: Phaser.Scale.CENTER_BOTH,
+        },
+      });
+
+      phaserGame.scene.start('BoardScene', { engine });
+      if (resumeSnapshot) {
+        engine.startResumed();
+      } else {
+        engine.start();
+      }
     });
-
-    phaserGame.scene.start('BoardScene', { engine });
-    if (resumeSnapshot) {
-      engine.startResumed();
-    } else {
-      engine.start();
-    }
-  }, 80);
+  });
 
   let matchFinished = false;
   let lastSaveAt = 0;
@@ -665,7 +670,7 @@ export function createGameScreen(
   window.addEventListener('pagehide', handlePageHideSave);
 
   const cleanupGame = () => {
-    clearTimeout(phaserInitTimer);
+    cancelAnimationFrame(phaserInitRaf);
     clearTimeout(warmFatalityTimer);
     if (powerCellHelpTimer) {
       clearTimeout(powerCellHelpTimer);

@@ -10,7 +10,7 @@ import {
   getCreatureHeroPath,
   normalizePieceStyleId,
 } from '../../game/board/PieceCatalog';
-import { getGuardianConfig } from '../../game/board/guardians.config';
+import { getGuardianConfig, normalizeGuardianId } from '../../game/board/guardians.config';
 import { createGuardianShowcaseCanvas, GuardianShowcaseController } from '../components/GuardianShowcaseCanvas';
 import type { FatalityPreviewController } from '../components/FatalityPreviewCanvas';
 import { formatMatchDuration } from '../../game/core/SavedMatch';
@@ -434,12 +434,21 @@ export function createMainMenu(): HTMLElement {
   bindGuardianListeners();
   mountShowcaseCanvas();
 
-  // Warm fatality portraits and pedestal-free Phoenix strip during idle time
-  window.setTimeout(() => {
+  // Warm only the active guardian's portrait in idle time so cold boot stays responsive
+  const scheduleIdle =
+    typeof window !== 'undefined' && 'requestIdleCallback' in window
+      ? (cb: () => void) =>
+          (window as unknown as { requestIdleCallback: (fn: () => void, opts?: { timeout: number }) => void })
+            .requestIdleCallback(cb, { timeout: 1400 })
+      : (cb: () => void) => window.setTimeout(cb, 900);
+
+  scheduleIdle(() => {
+    if (!container.isConnected) return;
+    const gid = normalizeGuardianId(selectedStyle);
     void import('../components/FatalityPreviewCanvas')
-      .then((mod) => mod.preloadFatalityAssets(selectedStyle))
+      .then((mod) => mod.preloadFatalityAssets(selectedStyle, [gid]))
       .catch(() => undefined);
-  }, 350);
+  });
 
   const resumeModal = container.querySelector('#resume-match-modal') as HTMLElement | null;
   if (resumeModal && savedMatch) {

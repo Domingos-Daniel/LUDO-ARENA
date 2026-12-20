@@ -58,7 +58,14 @@ function easeInOutQuad(t: number): number {
 
 const phoenixStripImg = new Image();
 phoenixStripImg.decoding = 'async';
-phoenixStripImg.src = PHOENIX_NOBASE_STRIP_PATH;
+let phoenixStripRequested = false;
+function ensurePhoenixStripLoaded(): HTMLImageElement {
+  if (!phoenixStripRequested) {
+    phoenixStripRequested = true;
+    phoenixStripImg.src = PHOENIX_NOBASE_STRIP_PATH;
+  }
+  return phoenixStripImg;
+}
 
 const portraitCache = new Map<GuardianId, HTMLImageElement>();
 function getPortraitImg(id: GuardianId): HTMLImageElement {
@@ -72,11 +79,8 @@ function getPortraitImg(id: GuardianId): HTMLImageElement {
   return img;
 }
 
-let prewarmStarted = false;
-export function preloadFatalityAssets(preferredGuardianId?: string): void {
-  if (prewarmStarted && !preferredGuardianId) return;
-  prewarmStarted = true;
-
+const prewarmedPortraits = new Set<GuardianId>();
+export function preloadFatalityAssets(preferredGuardianId?: string, guardianIds?: GuardianId[]): void {
   const decodeSafe = (img: HTMLImageElement) => {
     if (img.complete && img.naturalWidth > 0 && typeof img.decode === 'function') {
       void img.decode().catch(() => {});
@@ -87,14 +91,33 @@ export function preloadFatalityAssets(preferredGuardianId?: string): void {
     }
   };
 
-  decodeSafe(phoenixStripImg);
+  const normalizedPref = preferredGuardianId ? normalizeGuardianId(preferredGuardianId) : undefined;
+  const targets: GuardianId[] =
+    guardianIds && guardianIds.length > 0
+      ? guardianIds
+      : (Object.keys(GUARDIAN_FATALITY_PORTRAIT_PATHS) as GuardianId[]);
 
-  (Object.keys(GUARDIAN_FATALITY_PORTRAIT_PATHS) as GuardianId[]).forEach((gid) => {
-    decodeSafe(getPortraitImg(gid));
+  if (!guardianIds || targets.includes('solar-phoenix') || normalizedPref === 'solar-phoenix') {
+    decodeSafe(ensurePhoenixStripLoaded());
+  }
+
+  const scheduleDecode = (gid: GuardianId, delayMs: number) => {
+    if (prewarmedPortraits.has(gid)) return;
+    prewarmedPortraits.add(gid);
+    const run = () => decodeSafe(getPortraitImg(gid));
+    if (delayMs <= 0) {
+      run();
+    } else {
+      window.setTimeout(run, delayMs);
+    }
+  };
+
+  targets.forEach((gid, idx) => {
+    scheduleDecode(gid, idx * 90);
   });
 
-  if (preferredGuardianId) {
-    void loadGuardianRenderAssets(normalizeGuardianId(preferredGuardianId));
+  if (normalizedPref) {
+    void loadGuardianRenderAssets(normalizedPref);
   }
 }
 
@@ -643,6 +666,9 @@ export function createFatalityPreviewCanvas(
     acidDrips = createAcidDrips();
     elementalParticles = seedParticlesForGuardian(guardianId, canvas.clientWidth || 420, canvas.clientHeight || 256);
     getPortraitImg(guardianId);
+    if (guardianId === 'solar-phoenix') {
+      ensurePhoenixStripLoaded();
+    }
     playing = true;
 
     const target = guardianId;
