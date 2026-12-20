@@ -19,7 +19,13 @@ test('a six automatically deploys a reserve pawn when the player has no active p
   RandomService.getInstance().forceNextRoll(6);
 
   assert.equal(engine.rollDice(), 6);
-  await new Promise((resolve) => setTimeout(resolve, 850));
+  const deploymentDeadline = Date.now() + 3000;
+  while (
+    (human.pieces[0].state !== PieceState.BOARD || engine.getState().phase !== TurnPhase.WAITING_FOR_ROLL) &&
+    Date.now() < deploymentDeadline
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
 
   assert.equal(human.pieces[0].state, PieceState.BOARD);
   assert.equal(engine.getActivePlayer().id, human.id, 'a six also keeps the player turn');
@@ -44,7 +50,13 @@ test('a six keeps the turn when an exact-finish rule leaves no legal move', asyn
   RandomService.getInstance().forceNextRoll(6);
 
   assert.equal(engine.rollDice(), 6);
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  const bonusTurnDeadline = Date.now() + 3000;
+  while (
+    (turnStarts < 2 || engine.getState().phase !== TurnPhase.WAITING_FOR_ROLL) &&
+    Date.now() < bonusTurnDeadline
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
 
   assert.equal(engine.getActivePlayer().id, human.id);
   assert.equal(engine.getState().phase, TurnPhase.WAITING_FOR_ROLL);

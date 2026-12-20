@@ -31,6 +31,7 @@ import {
   GuardianTerrainMarker,
   getGuardianTerrainProfile,
   getPortalDestinationCell,
+  getTerrainBoostSteps,
 } from '../modes/PowerTerrain';
 import { RandomService } from '../../services/RandomService';
 
@@ -765,7 +766,7 @@ export class GameEngine {
       piece.progress = nextProgress;
       piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
     } else if (effect === 'BOOST') {
-      const nextProgress = Math.min(50, piece.progress + 2);
+      const nextProgress = piece.progress + getTerrainBoostSteps(piece.progress);
       stepDelta = nextProgress - piece.progress;
       piece.progress = nextProgress;
       piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
@@ -831,7 +832,7 @@ export class GameEngine {
           },
         };
       } else {
-        const nextProgress = Math.min(50, piece.progress + 2);
+        const nextProgress = piece.progress + getTerrainBoostSteps(piece.progress);
         stepDelta = nextProgress - piece.progress;
         if (stepDelta > 0) {
           effect = 'BOOST';

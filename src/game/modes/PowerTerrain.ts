@@ -74,6 +74,12 @@ export function getPortalDestinationCell(sourceCell: number, portalCells: number
   return sourceIndex < 0 ? null : ordered[(sourceIndex + 1) % ordered.length];
 }
 
+/** A terrain boost grants up to two track cells without exceeding the final cell. */
+export function getTerrainBoostSteps(progress: number): number {
+  const current = Math.max(0, Math.min(50, Math.floor(progress)));
+  return Math.max(0, Math.min(50, current + 2) - current);
+}
+
 export function isValidGuardianTerrainLayout(): boolean {
   const cells = Object.values(PlayerColor).flatMap(getGuardianTerrainCells);
   return cells.length === 12

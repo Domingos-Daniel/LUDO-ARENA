@@ -284,6 +284,10 @@ test('GUARDIAN_FURY forces Fatality on low-progress capture while respecting OFF
     RandomService.getInstance().forceNextRoll(3);
     engine.rollDice();
 
+    // The player still has unused powers after GUARDIAN_FURY, so a real human
+    // must choose the legal pawn instead of relying on the no-powers auto-move.
+    await new Promise((r) => setTimeout(r, 240));
+    assert.equal(engine.movePiece(p1.pieces[0].id), true);
     await new Promise((r) => setTimeout(r, 450));
     engine.skipFatality();
     await new Promise((r) => setTimeout(r, 120));

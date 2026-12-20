@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "android/app/src/main/res"
-ART = ROOT / "public/assets/arena/exotic_realms_arena.png"
+ART = ROOT / "tools/assets/ludo-arena-splash-source.webp"
 BRAND = ROOT / "public/assets/brand"
 
 NAVY = (5, 12, 27)
@@ -13,6 +13,27 @@ GOLD = (241, 193, 79)
 PALE_GOLD = (255, 232, 166)
 PURPLE = (112, 66, 189)
 COLORS = [(234, 63, 90), (49, 145, 249), (63, 196, 130), (250, 185, 52)]
+
+
+def draw_die(draw: ImageDraw.ImageDraw, cx: float, cy: float, unit: float, outline_width: int) -> None:
+    """Small jeweled 3D die that stays legible at Android splash-icon scale."""
+    x = unit * 0.44
+    top = [(cx, cy - unit * 0.43), (cx + x, cy - unit * 0.20), (cx, cy + unit * 0.04), (cx - x, cy - unit * 0.20)]
+    left = [(cx - x, cy - unit * 0.20), (cx, cy + unit * 0.04), (cx, cy + unit * 0.48), (cx - x, cy + unit * 0.24)]
+    right = [(cx, cy + unit * 0.04), (cx + x, cy - unit * 0.20), (cx + x, cy + unit * 0.24), (cx, cy + unit * 0.48)]
+    edge = (255, 232, 166, 255)
+    draw.polygon(left, fill=(20, 44, 75, 255), outline=edge, width=outline_width)
+    draw.polygon(right, fill=(10, 25, 49, 255), outline=edge, width=outline_width)
+    draw.polygon(top, fill=(68, 91, 126, 255), outline=edge, width=outline_width)
+    pip = max(3, int(unit * 0.055))
+    for rx, ry in [(-0.20, -0.20), (0.20, -0.20), (0, -0.08)]:
+        px, py = cx + unit * rx, cy + unit * ry
+        draw.ellipse((px-pip, py-pip, px+pip, py+pip), fill=(255, 211, 91, 255), outline=(255, 247, 211, 255), width=max(1, outline_width // 2))
+    for rx, ry in [(-0.30, -0.08), (-0.30, 0.12)]:
+        px, py = cx + unit * rx, cy + unit * ry
+        draw.ellipse((px-pip, py-pip, px+pip, py+pip), fill=(255, 211, 91, 255), outline=(255, 247, 211, 255), width=max(1, outline_width // 2))
+    px, py = cx + unit * 0.22, cy + unit * 0.02
+    draw.ellipse((px-pip, py-pip, px+pip, py+pip), fill=(255, 211, 91, 255), outline=(255, 247, 211, 255), width=max(1, outline_width // 2))
 
 
 def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -60,24 +81,7 @@ def make_mark(size: int, transparent: bool = False) -> Image.Image:
         draw.polygon(points, fill=(*color, 255), outline=PALE_GOLD)
         draw.line((x-jewel_r*0.38, y, x, y-jewel_r*0.38), fill=(255, 255, 255, 190), width=2*scale)
 
-    # Crown silhouette, with a strong central point and sculpted gold band.
-    crown_w = s * 0.37
-    crown_h = s * 0.25
-    left = c - crown_w / 2
-    top = c - crown_h * 0.24
-    points = [
-        (left, top + crown_h*0.14), (left+crown_w*0.22, top+crown_h*0.56),
-        (left+crown_w*0.31, top+crown_h*0.02), (c, top+crown_h*0.34),
-        (left+crown_w*0.69, top+crown_h*0.02), (left+crown_w*0.78, top+crown_h*0.56),
-        (left+crown_w, top+crown_h*0.14), (left+crown_w*0.89, top+crown_h),
-        (left+crown_w*0.11, top+crown_h),
-    ]
-    points = [(int(x), int(y)) for x, y in points]
-    draw.polygon(points, fill=(235, 181, 58, 255), outline=(255, 233, 173, 255))
-    draw.rounded_rectangle((left+crown_w*0.12, top+crown_h*0.75, left+crown_w*0.88, top+crown_h*0.96), radius=4*scale, fill=(255, 218, 114, 255), outline=(147, 93, 30, 255), width=2*scale)
-    for x, color in [(left+crown_w*0.12, COLORS[0]), (c, (188, 230, 255)), (left+crown_w*0.88, COLORS[3])]:
-        r = 5*scale
-        draw.ellipse((x-r, top+crown_h*0.89-r, x+r, top+crown_h*0.89+r), fill=(*color, 255), outline=(255, 242, 196, 255), width=2*scale)
+    draw_die(draw, c, c + s * 0.015, s * 0.54, 2 * scale)
 
     if not transparent:
         draw.arc((s*0.14, s*0.14, s*0.86, s*0.86), start=198, end=342, fill=(172, 201, 255, 150), width=2*scale)
@@ -123,6 +127,16 @@ def save_splash(width: int, height: int, folder: Path) -> None:
     centered(title, int(height*0.36), title_font, (255, 235, 190, 255))
     centered("BATALHA DOS SEIS GUARDIÕES", int(height*0.425), sub_font, (205, 218, 241, 235))
     draw.rounded_rectangle((width*0.29, height*0.455, width*0.71, height*0.458), radius=4, fill=(*GOLD, 210))
+    die_size = min(width * 0.32, height * 0.185)
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow, "RGBA")
+    glow_r = die_size * 0.72
+    gd.ellipse((width/2-glow_r, height*0.705-glow_r, width/2+glow_r, height*0.705+glow_r), fill=(67, 130, 255, 75))
+    glow = glow.filter(ImageFilter.GaussianBlur(max(8, int(width * 0.035))))
+    image = Image.alpha_composite(image, glow)
+    die_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw_die(ImageDraw.Draw(die_layer, "RGBA"), width / 2, height * 0.70, die_size, max(2, width // 260))
+    image = Image.alpha_composite(image, die_layer)
 
     folder.mkdir(parents=True, exist_ok=True)
     image.convert("RGB").save(folder / "splash.png", optimize=True)
@@ -135,10 +149,21 @@ def ImageEnhanceBrightness(image: Image.Image, factor: float) -> Image.Image:
 
 def main() -> None:
     BRAND.mkdir(parents=True, exist_ok=True)
-    (BRAND / "ludo-arena-mark.svg").write_text('''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><radialGradient id="b"><stop stop-color="#172f53"/><stop offset="1" stop-color="#071326"/></radialGradient><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fff0b4"/><stop offset=".5" stop-color="#e9b94e"/><stop offset="1" stop-color="#99621e"/></linearGradient></defs><circle cx="64" cy="64" r="60" fill="url(#b)" stroke="#f1c14f" stroke-width="3"/><circle cx="64" cy="64" r="48" fill="none" stroke="#d7b977" stroke-opacity=".8"/><g stroke="#fff0b4" stroke-width="1.5"><path fill="#ea3f5a" d="m64 14 8 12-8 12-8-12z"/><path fill="#318ff9" d="m114 64-12 8-12-8 12-8z"/><path fill="#3fc482" d="m64 114-8-12 8-12 8 12z"/><path fill="#fab934" d="m14 64 12-8 12 8-12 8z"/></g><path fill="url(#g)" stroke="#fff0b4" stroke-width="2" d="m43 68 4-22 12 11 5-23 7 23 12-11 4 22-5 18H48z"/><path fill="#fce29a" d="M48 76h32v8H48z"/><circle cx="64" cy="57" r="3" fill="#7ed6ff"/></svg>''', encoding="utf-8")
+    (BRAND / "ludo-arena-mark.svg").write_text('''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><radialGradient id="b"><stop stop-color="#172f53"/><stop offset="1" stop-color="#071326"/></radialGradient><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fff0b4"/><stop offset=".5" stop-color="#e9b94e"/><stop offset="1" stop-color="#99621e"/></linearGradient></defs><circle cx="64" cy="64" r="60" fill="url(#b)" stroke="#f1c14f" stroke-width="3"/><circle cx="64" cy="64" r="48" fill="none" stroke="#d7b977" stroke-opacity=".8"/><g stroke="#fff0b4" stroke-width="1.5"><path fill="#ea3f5a" d="m64 14 8 12-8 12-8-12z"/><path fill="#318ff9" d="m114 64-12 8-12-8 12-8z"/><path fill="#3fc482" d="m64 114-8-12 8-12 8 12z"/><path fill="#fab934" d="m14 64 12-8 12 8-12 8z"/></g><path fill="#263d5f" stroke="#fff0b4" stroke-width="2" d="m64 39 24 13v29L64 94 40 81V52z"/><path fill="#526b91" stroke="#fff0b4" stroke-width="1.5" d="m64 39 24 13-24 13-24-13z"/><path fill="#172b49" stroke="#fff0b4" stroke-width="1.5" d="m64 65 24-13v29L64 94z"/><g fill="#ffd35b"><circle cx="64" cy="48" r="3"/><circle cx="53" cy="55" r="3"/><circle cx="75" cy="55" r="3"/><circle cx="54" cy="66" r="3"/><circle cx="54" cy="78" r="3"/><circle cx="75" cy="69" r="3"/></g></svg>''', encoding="utf-8")
 
     master = make_mark(1024)
     foreground = make_mark(432, transparent=True)
+    drawable_nodpi = RES / "drawable-nodpi"
+    drawable_nodpi.mkdir(parents=True, exist_ok=True)
+    make_mark(512).save(drawable_nodpi / "splash_icon.png", optimize=True)
+    branding = Image.new("RGBA", (720, 140), (0, 0, 0, 0))
+    brand_draw = ImageDraw.Draw(branding, "RGBA")
+    brand_font = font(64, True)
+    brand_text = "LUDO  ARENA"
+    brand_box = brand_draw.textbbox((0, 0), brand_text, font=brand_font, stroke_width=0)
+    brand_draw.text(((720 - (brand_box[2]-brand_box[0]))/2, 28), brand_text, font=brand_font, fill=(255, 235, 190, 255), stroke_width=2, stroke_fill=(4, 10, 24, 255))
+    brand_draw.rounded_rectangle((220, 112, 500, 118), radius=4, fill=(*GOLD, 230))
+    branding.save(drawable_nodpi / "splash_branding.png", optimize=True)
     for density, pixel_size in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:
         directory = RES / f"mipmap-{density}"
         directory.mkdir(parents=True, exist_ok=True)

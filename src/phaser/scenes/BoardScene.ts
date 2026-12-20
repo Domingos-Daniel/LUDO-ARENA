@@ -1894,6 +1894,21 @@ export class BoardScene extends Phaser.Scene {
     events.on(GameEventType.PIECE_MOVED, (data: any) => {
       this.clearHighlights();
       this.clearPreviewDots();
+      const impulseSteps = Number(data.diceValue) - Number(data.baseDiceValue);
+      if (impulseSteps > 0 && data.steps?.length) {
+        const destination = data.steps[data.steps.length - 1];
+        this.spawnPowerCallout(
+          destination.x,
+          destination.y,
+          t('powerImpulseMoveCue', {
+            rolled: Number(data.baseDiceValue),
+            extra: impulseSteps,
+            total: Number(data.diceValue),
+          }),
+          '#fbbf24',
+          1180
+        );
+      }
       const landedOnSafeTile =
         data.targetState === PieceState.BOARD &&
         typeof data.targetPosition === 'number' &&
@@ -1918,9 +1933,13 @@ export class BoardScene extends Phaser.Scene {
       const y = (coord.gridY + 0.5) * this.cellSize;
       const profile = getGuardianTerrainProfile(data.owner.pieceStyle, data.runeIndex);
       const guardianName = getLocalizedGuardian(data.owner.pieceStyle).name;
-      const callout = t(`powerTerrainCallout${data.effect}` as Parameters<typeof t>[0], {
+      const boostSteps = Math.abs(Number(data.stepDelta) || 0);
+      const calloutKey = data.effect === 'BOOST'
+        ? (boostSteps === 1 ? 'powerTerrainCalloutBOOST_ONE' : 'powerTerrainCalloutBOOST_MANY')
+        : `powerTerrainCallout${data.effect}`;
+      const callout = t(calloutKey as Parameters<typeof t>[0], {
         guardian: guardianName,
-        steps: Math.abs(data.stepDelta) || profile.trapSteps,
+        steps: boostSteps || profile.trapSteps,
       });
 
       AudioService.getInstance().playSfx(data.effect === 'TRAP' || data.effect === 'POISON' ? 'powerShieldBlock' : 'powerUse');
@@ -1965,6 +1984,10 @@ export class BoardScene extends Phaser.Scene {
         const origin = MAIN_PATH_GRID_COORDS[data.fromPosition];
         const visual = this.pieceVisuals.get(data.piece.id);
         if (origin && visual) visual.container.setPosition((origin.gridX + 0.5) * this.cellSize, (origin.gridY + 0.5) * this.cellSize);
+        if (data.effect === 'BOOST' && steps.length > 0) {
+          const destination = steps[steps.length - 1];
+          this.spawnPowerRingPulse(destination.x, destination.y, profile.accent);
+        }
         void this.moveStepByStep(data.piece.id, steps, false, false, false, false);
       } else {
         this.updateAllPiecePositions();
@@ -2206,30 +2229,38 @@ export class BoardScene extends Phaser.Scene {
     this.tweens.add({ targets: graphic, angle: 45, scale: 2.1 * scale, alpha: 0, duration: 720, ease: 'Back.easeOut', onComplete: () => graphic.destroy() });
   }
 
-  private spawnPowerCallout(x: number, y: number, text: string, colorCss: string): void {
+  private spawnPowerCallout(x: number, y: number, text: string, colorCss: string, holdMs: number = 980): void {
     const clampedX = Math.max(72, Math.min(this.boardSize - 72, x));
     const clampedY = Math.max(36, y - 24);
     const label = this.add
       .text(clampedX, clampedY, text, {
-        fontSize: '12px',
+        fontSize: `${Math.max(12, Math.min(15, this.cellSize * 0.54))}px`,
         fontFamily: 'Cinzel, Georgia, serif',
         fontStyle: 'bold',
-        color: colorCss,
+        color: '#fff4ca',
         stroke: '#090d16',
-        strokeThickness: 4,
+        strokeThickness: 5,
       })
-      .setOrigin(0.5);
-    this.effectsLayer.add(label);
+      .setOrigin(0.5)
+      .setPadding(10, 6)
+      .setShadow(0, 2, '#000000', 5, true, true);
+    const accent = Number.parseInt(colorCss.replace('#', ''), 16) || 0xfbbf24;
+    const badge = this.add.graphics();
+    badge.fillStyle(0x071326, 0.96);
+    badge.lineStyle(1.7, accent, 0.98);
+    badge.fillRoundedRect(-label.width / 2 - 5, -label.height / 2 - 3, label.width + 10, label.height + 6, 12);
+    badge.strokeRoundedRect(-label.width / 2 - 5, -label.height / 2 - 3, label.width + 10, label.height + 6, 12);
+    const callout = this.add.container(clampedX, clampedY, [badge, label]).setDepth(12000);
+    this.effectsLayer.add(callout);
 
     this.tweens.add({
-      targets: label,
-      y: clampedY - 28,
+      targets: callout,
+      y: clampedY - 30,
       alpha: 0,
-      scaleX: 1.12,
-      scaleY: 1.12,
-      duration: 820,
+      scale: 1.04,
+      duration: holdMs,
       ease: 'Cubic.easeOut',
-      onComplete: () => label.destroy(),
+      onComplete: () => callout.destroy(),
     });
   }
 
@@ -2531,7 +2562,9 @@ export class BoardScene extends Phaser.Scene {
           }
         }
       }
-      haptic.light();
+      // One landing pulse keeps the mobile feedback clean instead of vibrating
+      // once for every cell crossed during a continuous move.
+      if (isLastStep && !isBaseExit) haptic.light();
     };
 
     await new Promise<void>((resolve) => {

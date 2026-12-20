@@ -6,7 +6,7 @@ import { GameEngine } from '../src/game/core/GameEngine';
 import { GameEventType } from '../src/game/core/GameEvents';
 import { getDefaultGameConfig } from '../src/game/core/GameConfig';
 import { createPlayer } from '../src/game/players/Player';
-import { getGuardianTerrainCell, getGuardianTerrainCells, getGuardianTerrainProfile, getPortalDestinationCell, isValidGuardianTerrainLayout } from '../src/game/modes/PowerTerrain';
+import { getGuardianTerrainCell, getGuardianTerrainCells, getGuardianTerrainProfile, getPortalDestinationCell, getTerrainBoostSteps, isValidGuardianTerrainLayout } from '../src/game/modes/PowerTerrain';
 import { RandomService } from '../src/services/RandomService';
 
 test('each Power sector has three rune cells without replacing safe Ludo squares', () => {
@@ -21,6 +21,12 @@ test('each Power sector has three rune cells without replacing safe Ludo squares
   assert.deepEqual([0, 1, 2].map((index) => getGuardianTerrainProfile('ONI', index).effect), ['WALL', 'TRAP', 'FATALITY']);
   assert.equal(getPortalDestinationCell(10, [10, 32]), 32);
   assert.equal(getPortalDestinationCell(10, [10]), null);
+});
+
+test('terrain boost reports the exact number of remaining cells at the end of the track', () => {
+  assert.equal(getTerrainBoostSteps(48), 2);
+  assert.equal(getTerrainBoostSteps(49), 1);
+  assert.equal(getTerrainBoostSteps(50), 0);
 });
 
 test('Power terrain effects are distinct, consumable, lethal, and respawn after three rounds', async () => {
@@ -50,7 +56,10 @@ test('Power terrain effects are distinct, consumable, lethal, and respawn after 
     engine.setFatalityMode('REDUCED');
     RandomService.getInstance().forceNextRoll(dice);
     engine.rollDice();
-    await new Promise((resolve) => setTimeout(resolve, 650));
+    const landingDeadline = Date.now() + 3000;
+    while (!terrain && Date.now() < landingDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     const result = { position: piece.boardPosition, progress: piece.progress, state: piece.state, shielded: piece.shielded, isWall: piece.isWall, frozen: piece.frozen, victimState: victim.state, victimPosition: victim.boardPosition, captured: human.stats.piecesCaptured, fatalityStarted, terrain, engine };
     return result;
   };

@@ -180,15 +180,15 @@ export class Dice3D {
     // stacked-dice look at phone scale, so vary direction rather than count.
     const dirX = Math.random() > 0.25 ? 1 : -1;
     const dirY = Math.random() > 0.5 ? 1 : -1;
-    const dirZ = Math.random() > 0.5 ? 1 : -1;
 
     const revX = 360;
     const revY = 360;
-    const revZ = 360;
 
     const endX = Math.round(startX / 360) * 360 + dirX * revX + target.x;
     const endY = Math.round(startY / 360) * 360 + dirY * revY + target.y;
-    const endZ = Math.round(startZ / 360) * 360 + dirZ * revZ;
+    // A die settles with a roll and a cross-axis tumble. A third full-axis
+    // spin made the small mobile die look blurred and toy-like at launch.
+    const endZ = Math.round(startZ / 360) * 360;
 
     const safeSpeed = Number.isFinite(speedMultiplier) ? Math.max(0.75, Math.min(1.5, speedMultiplier)) : 1;
     const totalDuration = Math.round(980 / safeSpeed);
@@ -244,20 +244,24 @@ export class Dice3D {
         const b = (t - impactRatio) / (1 - impactRatio);
         if (b < 0.24) {
           // Cushioned felt impact compression
-          const c = Math.sin((b / 0.24) * Math.PI);
+          const impactPhase = b / 0.24;
+          const c = Math.sin(impactPhase * Math.PI);
           scaleXZ = 1 + 0.08 * c;
           scaleY = 1 - 0.1 * c;
           liftY = 2 * c;
-          curX = endX + dirX * 9 * (1 - b / 0.24);
-          curY = endY - dirY * 6 * (1 - b / 0.24);
+          // A soft, zero-velocity impact wobble avoids a sudden direction flip.
+          const impactWobble = Math.sin(impactPhase * Math.PI) ** 2;
+          curX = endX + dirX * 5 * impactWobble;
+          curY = endY - dirY * 4 * impactWobble;
         } else {
-          // Secondary bounce & damped rolling settle wobble
+          // Secondary bounce & damped rolling settle with zero-velocity joins.
           const h = (b - 0.24) / 0.76;
           liftY = -4 * reboundHeight * h * (1 - h);
-          const wobble = Math.sin(h * Math.PI * 2.2) * 11 * Math.pow(1 - h, 1.6);
+          const settleEnvelope = Math.sin((h * Math.PI) / 2) * Math.pow(1 - h, 2);
+          const wobble = Math.sin(h * Math.PI * 2.2) * 11 * settleEnvelope;
           curX = endX + dirX * wobble;
           curY = endY + dirY * wobble * 0.55;
-          curZ = endZ + dirZ * wobble * 0.45;
+          curZ = endZ + Math.sin(h * Math.PI * 2.2) * 3 * settleEnvelope;
         }
       }
 
