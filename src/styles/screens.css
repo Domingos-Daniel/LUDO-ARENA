@@ -1044,7 +1044,7 @@
     0 8px 20px rgba(0, 0, 0, 0.62),
     inset 0 0 0 1px rgba(253, 230, 138, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms ease, background 200ms ease;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 280ms ease, box-shadow 280ms ease, background 280ms ease;
   min-width: 0;
 }
 
@@ -1265,18 +1265,13 @@
   flex-shrink: 0;
 }
 
-/* Player cards carry only turn and finish progress; secondary stats stay in Profile. */
-.player-corner-hud { min-height: 54px; padding: 4px 6px; gap: 6px; }
+/* Player cards display turn status, finished pawns, kills, and deaths cleanly on mobile & desktop. */
+.player-corner-hud { min-height: 50px; padding: 4px 6px; gap: 6px; }
 .hud-avatar-medallion { width: 30px; height: 30px; }
 .hud-creature-portrait { width: 25px; height: 25px; }
 .hud-player-pct { display: none; }
-.hud-captures-chip { display: none; }
-.hud-progress-track { height: 2px; }
-.hud-stats-inline { font-size: .58rem; }
-.player-corner-hud.active .hud-overdrive-row { gap: 4px; margin-top: 1px; padding-top: 2px; }
-.hud-overdrive-label { font-size: .5rem; }
-.hud-overdrive-track { height: 3px; }
-.hud-overdrive-pct { font-size: .56rem; }
+.hud-progress-track { height: 2.5px; }
+.hud-stats-inline { font-size: .62rem; gap: 5px; }
 
 @media (min-width: 900px) {
   .hud-player-name { font-size: 0.88rem; }
@@ -1323,24 +1318,20 @@
   gap: 2px;
   white-space: nowrap;
   flex-shrink: 0;
+  color: var(--text-secondary);
 }
 
-/* Discrete Fatality / Overdrive Bar (Prominently displayed on active player card) */
+.hud-captures-chip {
+  color: #fde68a;
+}
+
+.hud-deaths-chip {
+  color: #fca5a5;
+}
+
+/* Fatality/Overdrive bar intentionally omitted from Arena HUD for cleaner combat visibility */
 .hud-overdrive-row {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
-  padding-top: 3px;
-  border-top: 1px solid rgba(212, 175, 55, 0.18);
-}
-
-.player-corner-hud.active .hud-overdrive-row {
-  display: flex;
-}
-
-.player-corner-hud.is-right .hud-overdrive-row {
-  flex-direction: row-reverse;
+  display: none !important;
 }
 
 /* Mobile-first play flow: guardian, mode, then launch without a long menu scroll. */
@@ -1711,7 +1702,6 @@
   height: 100%;
   transform-style: preserve-3d;
   transform: rotateX(-24deg) rotateY(28deg);
-  transition: transform 180ms ease;
 }
 
 .dice-3d-wrapper.can-roll:hover .dice-3d-scene {
@@ -1724,6 +1714,34 @@
 
 .dice-3d-wrapper.rolling .dice-3d-tilt {
   transform: rotateX(-16deg) rotateY(18deg);
+}
+
+@keyframes diceLandPop {
+  0% { transform: scale(1.1); }
+  55% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+
+.dice-3d-wrapper.landed .dice-3d-scene {
+  animation: diceLandPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes diceExtraTurnPulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.12) translateY(-4px); }
+  100% { transform: scale(1); }
+}
+
+.dice-3d-wrapper.extra-turn .dice-3d-scene {
+  animation: diceExtraTurnPulse 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dice-3d-wrapper.extra-turn .dice-face-3d {
+  border-color: #fde047;
+  box-shadow:
+    inset 0 1px 4px rgba(255, 250, 220, 0.8),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.72),
+    0 0 18px rgba(253, 224, 71, 0.85);
 }
 
 .dice-3d-cube {
@@ -1761,6 +1779,7 @@
   box-sizing: border-box;
   align-items: center;
   justify-items: center;
+  transition: border-color 260ms ease, box-shadow 260ms ease;
 }
 
 .dice-3d-wrapper.can-roll .dice-face-3d {
@@ -2130,8 +2149,14 @@
 
 .match-stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .match-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .stat-metric-card {
@@ -2620,9 +2645,9 @@
   .player-corner-hud { min-height: 62px; padding: 6px 8px; gap: 7px; }
   .hud-avatar-medallion { width: 33px; height: 33px; }
   .hud-creature-portrait { width: 27px; height: 27px; }
-  .hud-player-pct, .hud-captures-chip { display: none; }
+  .hud-player-pct { display: none; }
   .hud-progress-track { height: 3px; }
-  .hud-stats-inline { font-size: .62rem; }
+  .hud-stats-inline { font-size: .64rem; gap: 5px; }
 }
 
 .results-footer [hidden],
@@ -2630,4 +2655,467 @@
 .tourney-duel-readout[hidden] {
   display: none !important;
 }
+
+/* ==========================================================================
+   Auto-Save Resume Match Modal (MainMenu)
+   ========================================================================== */
+
+.modal-card.resume-match-card {
+  max-width: 380px;
+  text-align: left;
+  padding: 20px 18px;
+  background:
+    radial-gradient(circle at 12% 0%, rgba(250, 204, 21, 0.16) 0%, transparent 52%),
+    linear-gradient(165deg, #162846 0%, #091222 100%);
+  border: 1.5px solid rgba(253, 224, 71, 0.65);
+}
+
+.resume-match-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.resume-guardian-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 45%, rgba(250, 204, 21, 0.2), rgba(9, 17, 34, 0.92));
+  border: 1.5px solid rgba(253, 224, 71, 0.58);
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.resume-guardian-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.resume-match-head-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.resume-match-head-copy .modal-title {
+  margin-bottom: 0;
+  font-size: 1.2rem;
+}
+
+.resume-mode-tag {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resume-modal-desc {
+  margin-bottom: 14px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.resume-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.resume-stat-cell {
+  background: rgba(5, 11, 22, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-sm);
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.resume-stat-val {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ivory);
+}
+
+.resume-stat-lbl {
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+}
+
+.resume-modal-actions .btn-primary,
+.resume-modal-actions .btn-secondary {
+  min-height: 46px;
+  width: 100%;
+}
+
+/* ==========================================================================
+   Results Detailed Stats (Dice Histogram & Guardian Win-Rate)
+   ========================================================================== */
+
+.stat-num-kills {
+  color: #fde68a;
+}
+
+.stat-num-deaths {
+  color: #fca5a5;
+}
+
+.results-detail-card {
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.results-detail-card .ranking-title {
+  margin-bottom: 0;
+}
+
+.results-detail-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dice-summary-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dice-hist-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.dice-hist-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.dice-hist-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ivory);
+}
+
+.dice-hist-track {
+  width: 100%;
+  max-width: 34px;
+  height: 76px;
+  border-radius: 6px;
+  background: rgba(5, 11, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: flex-end;
+  padding: 2px;
+}
+
+.dice-hist-bar {
+  width: 100%;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #93c5fd 0%, #3b82f6 100%);
+  transition: height 280ms ease;
+}
+
+.dice-hist-col.is-six .dice-hist-bar {
+  background: linear-gradient(180deg, #fef08a 0%, #d97706 100%);
+}
+
+.dice-hist-face {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--ivory);
+}
+
+.dice-hist-col.is-six .dice-hist-face {
+  background: rgba(234, 179, 8, 0.22);
+  border-color: rgba(253, 224, 71, 0.65);
+  color: #fef08a;
+}
+
+.dice-hist-pct {
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+}
+
+.guardian-mastery-empty {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.guardian-mastery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guardian-mastery-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.guardian-mastery-row.is-current {
+  background: rgba(234, 179, 8, 0.1);
+  border-color: rgba(253, 224, 71, 0.42);
+}
+
+.guardian-mastery-icon {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.guardian-mastery-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guardian-mastery-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guardian-mastery-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ivory);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guardian-mastery-pct {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.guardian-mastery-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(5, 11, 22, 0.78);
+  overflow: hidden;
+}
+
+.guardian-mastery-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #eab308 0%, #fde047 100%);
+}
+
+.guardian-mastery-sub {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+/* Keep deaths chip compact & legible alongside kills on narrow mobile */
+.hud-deaths-chip {
+  color: #fca5a5;
+}
+
+.hud-captures-chip {
+  color: #fde68a;
+}
+
+.hud-stat-chip svg {
+  flex-shrink: 0;
+}
+
+.results-screen {
+  padding: calc(var(--safe-top) + 14px) 16px calc(var(--safe-bottom) + 12px);
+}
+
+.results-header {
+  flex-shrink: 0;
+}
+
+.results-header .trophy-badge {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+}
+
+.results-header .trophy-badge svg {
+  width: 26px;
+  height: 26px;
+}
+
+.results-header .results-headline {
+  font-size: 1.48rem;
+}
+
+.results-body {
+  min-height: 0;
+  gap: 10px;
+  margin: 12px 0;
+  padding-right: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.results-body .ranking-card {
+  padding: 12px;
+}
+
+.results-body .ranking-item {
+  padding: 8px 10px;
+  gap: 10px;
+}
+
+.results-body .ranking-player-type {
+  font-size: 0.7rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.results-body .ranking-stats-mini {
+  font-size: 0.74rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.results-body .stat-metric-card {
+  padding: 10px 8px;
+  flex-shrink: 0;
+}
+
+.results-body .stat-num {
+  font-size: 1.24rem;
+}
+
+.results-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 900px) {
+  .results-inner {
+    max-width: 1000px;
+  }
+
+  .results-header .trophy-badge {
+    width: 60px;
+    height: 60px;
+  }
+
+  .results-header .results-headline {
+    font-size: 1.75rem;
+  }
+
+  .results-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    grid-auto-rows: max-content;
+    align-items: start;
+    gap: 14px;
+    margin: 16px 0;
+  }
+
+  .results-body .tourney-second-chance-card {
+    grid-column: 1 / -1;
+  }
+
+  .results-body .ranking-card {
+    grid-column: 1;
+    grid-row: 1;
+    padding: 16px;
+  }
+
+  .results-body .match-stats-grid {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .results-body .results-detail-card:first-of-type {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .results-body .results-detail-card:last-of-type {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .results-footer {
+    flex-direction: row;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .results-footer .btn-primary,
+  .results-footer .btn-secondary {
+    width: auto !important;
+    min-width: 220px;
+  }
+}
+
+.results-body .stat-metric-card,
+.results-body .results-detail-card,
+.results-body .ranking-card {
+  flex-shrink: 0;
+}
+
+/* Prevent narrow mobile cards from collapsing stat tiles vertically inside flex-col scroll */
+.results-body .match-stats-grid {
+  flex-shrink: 0;
+}
+
+.results-body .dice-hist-track {
+  height: 66px;
+}
+
+.results-body .guardian-mastery-list {
+  gap: 6px;
+}
+
+
 

@@ -5,6 +5,7 @@ import { AudioService } from './services/AudioService';
 import type { ResultsScreenData } from './ui/screens/ResultsScreen';
 import { GameModeType, GameConfig } from './game/core/GameConfig';
 import { Player } from './game/players/Player';
+import type { SavedMatchSnapshot } from './game/core/SavedMatch';
 import { applyDocumentLanguage, t } from './services/I18nService';
 
 class App {
@@ -138,7 +139,8 @@ class App {
         if (token !== this.renderToken) return;
         const config = params?.config as GameConfig | undefined;
         const players = params?.players as Player[] | undefined;
-        const game = createGameScreen(config, players);
+        const resumeSnapshot = params?.resumeSnapshot as SavedMatchSnapshot | undefined;
+        const game = createGameScreen(config, players, resumeSnapshot);
         this.screensContainer.appendChild(game);
         this.currentScreenElement = game;
         break;

@@ -57,6 +57,11 @@ import {
   isValidTournamentState,
 } from '../game/modes/TournamentManager';
 import { PowerId, normalizePowerHand } from '../game/modes/PowerCatalog';
+import {
+  SavedMatchSnapshot,
+  SAVED_MATCH_SCHEMA_VERSION,
+  isValidSavedMatchSnapshot,
+} from '../game/core/SavedMatch';
 
 const STORAGE_KEYS = {
   SETTINGS: 'ludo_arena_settings',
@@ -67,6 +72,7 @@ const STORAGE_KEYS = {
   TUTORIAL_COMPLETED: 'ludo_arena_tutorial',
   TOURNAMENT: 'ludo_arena_tournament_v1',
   POWER_HAND: 'ludo_arena_power_hand_v1',
+  SAVED_MATCH: 'ludo_arena_saved_match_v1',
 };
 
 export class StorageService {
@@ -251,6 +257,44 @@ export class StorageService {
       this.setItem(STORAGE_KEYS.POWER_HAND, JSON.stringify(normalizePowerHand(hand)));
     } catch (err) {
       console.warn('StorageService: failed to save power hand', err);
+    }
+  }
+
+  public getSavedMatch(): SavedMatchSnapshot | null {
+    try {
+      const raw = this.getItem(STORAGE_KEYS.SAVED_MATCH);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!isValidSavedMatchSnapshot(parsed) || parsed.schemaVersion !== SAVED_MATCH_SCHEMA_VERSION) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  public saveMatch(snapshot: SavedMatchSnapshot): void {
+    try {
+      const payload: SavedMatchSnapshot = {
+        ...snapshot,
+        schemaVersion: SAVED_MATCH_SCHEMA_VERSION,
+        savedAt: Date.now(),
+      };
+      this.setItem(STORAGE_KEYS.SAVED_MATCH, JSON.stringify(payload));
+    } catch (err) {
+      console.warn('StorageService: failed to save match snapshot', err);
+    }
+  }
+
+  public clearSavedMatch(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(STORAGE_KEYS.SAVED_MATCH);
+      }
+      delete this.memoryFallback[STORAGE_KEYS.SAVED_MATCH];
+    } catch {
+      delete this.memoryFallback[STORAGE_KEYS.SAVED_MATCH];
     }
   }
 }

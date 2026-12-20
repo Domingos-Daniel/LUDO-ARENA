@@ -6,6 +6,7 @@ import { TurnPhase } from '../../game/core/GameState';
 import { Player, createPlayer } from '../../game/players/Player';
 import { PlayerColor } from '../../game/board/PieceState';
 import { getCreatureHeroPath } from '../../game/board/PieceCatalog';
+import { getGuardianHomePalette } from '../../game/board/guardianHomePalette';
 import {
   getGuardianConfig,
   GUARDIAN_FATALITY_PORTRAIT_PATHS,
@@ -26,6 +27,8 @@ import { formatOrdinalRank, getLocalizedGuardian, getLocalizedModeName, t } from
 import { createDebugPanel } from '../components/DebugPanel';
 import { Dice3D } from '../components/Dice3D';
 import { FatalityScreenFx } from '../components/FatalityScreenFx';
+import { preloadFatalityAssets } from '../components/FatalityPreviewCanvas';
+import type { SavedMatchSnapshot } from '../../game/core/SavedMatch';
 
 const SWORD_ICON_SVG = `
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -39,6 +42,16 @@ const FLAG_ICON_SVG = `
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>
     <line x1="4" y1="22" x2="4" y2="15"/>
+  </svg>
+`;
+
+const SKULL_ICON_SVG = `
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="9" cy="12" r="1"/>
+    <circle cx="15" cy="12" r="1"/>
+    <path d="M8 20v2h8v-2"/>
+    <path d="m12.5 17-.5-1-.5 1h1z"/>
+    <path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20"/>
   </svg>
 `;
 
@@ -59,12 +72,18 @@ const MUSIC_OFF_SVG = `
   </svg>
 `;
 
-export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLElement {
+export function createGameScreen(
+  config?: GameConfig,
+  players?: Player[],
+  resumeSnapshot?: SavedMatchSnapshot
+): HTMLElement {
   const container = document.createElement('div');
   container.className = 'screen-view game-screen active';
   container.id = 'screen-game';
 
-  const engine = new GameEngine(config, players);
+  const engine = resumeSnapshot
+    ? GameEngine.fromSnapshot(resumeSnapshot)
+    : new GameEngine(config, players);
   const currentConfig = engine.getState().config;
 
   const pRed = engine.getState().players.find((p) => p.color === PlayerColor.RED);
@@ -121,10 +140,11 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     const displayName = player.name || (isHuman ? t('you') : t('bot'));
     const creatureLoc = getLocalizedGuardian(player.pieceStyle);
     const heroPath = getCreatureHeroPath(player.pieceStyle);
+    const homePalette = getGuardianHomePalette(player.pieceStyle);
     const soloClass = isSoloRow ? 'is-solo-row' : '';
 
     return `
-      <div class="player-corner-hud ${slotClass} ${isRight ? 'is-right' : ''} ${soloClass}" id="corner-hud-${player.color}" data-color="${player.color}">
+      <div class="player-corner-hud ${slotClass} ${isRight ? 'is-right' : ''} ${soloClass}" id="corner-hud-${player.color}" data-color="${player.color}" style="--player-tint: ${homePalette.primary}; --player-glow: ${homePalette.accent};">
         <div class="hud-avatar-medallion" title="${creatureLoc.name} · ${creatureLoc.fatalityName}">
           <img class="hud-creature-portrait" src="${heroPath}" alt="${creatureLoc.name}" />
         </div>
@@ -145,14 +165,11 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
               ${SWORD_ICON_SVG}
               <span id="stat-kills-${player.color}">${player.stats.piecesCaptured}</span>
             </span>
+            <span class="hud-stat-chip hud-deaths-chip" title="${t('gameDeathsTitle')}">
+              ${SKULL_ICON_SVG}
+              <span id="stat-deaths-${player.color}">${player.stats.piecesLost ?? 0}</span>
+            </span>
             <span class="hud-turn-badge" id="turn-badge-${player.color}"></span>
-          </div>
-          <div class="hud-overdrive-row" id="overdrive-row-${player.color}" title="${t('gameOverdriveTitle')}">
-            <span class="hud-overdrive-label">${t('gameOverdriveLabel')}</span>
-            <div class="hud-overdrive-track">
-              <div class="hud-overdrive-fill" id="overdrive-bar-${player.color}" style="width: ${player.overdrive}%"></div>
-            </div>
-            <span class="hud-overdrive-pct tabular-nums" id="overdrive-pct-${player.color}">${player.overdrive}%</span>
           </div>
         </div>
       </div>
@@ -336,6 +353,11 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   const activeArenaGuardian = getGuardianConfig(storage.getPieceStyle());
   container.style.setProperty('--arena-guardian-glow', activeArenaGuardian.corPrimaria);
 
+  // Warm fatality portraits & pedestal-free Phoenix strip during idle so the 1st fatality never hitches
+  const warmFatalityTimer = window.setTimeout(() => {
+    preloadFatalityAssets(activeArenaGuardian.id);
+  }, 260);
+
   const turnBannerEl = container.querySelector('#hud-turn-banner') as HTMLElement;
   const trayPlayerEl = container.querySelector('#tray-turn-player') as HTMLElement;
   const trayCardEl = container.querySelector('#dice-tray-card') as HTMLElement;
@@ -403,7 +425,9 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   };
   window.addEventListener('keydown', handleKeyDown);
 
-  let currentSpeed = 1;
+  let currentSpeed = engine.getSpeedMultiplier() >= 2 ? 2 : 1;
+  if (speedLabelEl) speedLabelEl.textContent = `${currentSpeed}x`;
+  btnToggleSpeed?.classList.toggle('speed-active', currentSpeed === 2);
   btnToggleSpeed?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
@@ -411,6 +435,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     engine.setSpeedMultiplier(currentSpeed);
     if (speedLabelEl) speedLabelEl.textContent = `${currentSpeed}x`;
     btnToggleSpeed.classList.toggle('speed-active', currentSpeed === 2);
+    persistMatchSnapshot();
   });
 
   const btnToggleMusic = container.querySelector('#btn-toggle-music-game') as HTMLButtonElement | null;
@@ -425,24 +450,20 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   const updateStatsHud = () => {
     engine.getState().players.forEach((player) => {
       const kEl = container.querySelector(`#stat-kills-${player.color}`);
+      const dEl = container.querySelector(`#stat-deaths-${player.color}`);
       const fEl = container.querySelector(`#stat-finished-${player.color}`);
       const pctEl = container.querySelector(`#stat-pct-${player.color}`);
       const barEl = container.querySelector(`#stat-bar-${player.color}`) as HTMLElement | null;
-      const odBarEl = container.querySelector(`#overdrive-bar-${player.color}`) as HTMLElement | null;
-      const odPctEl = container.querySelector(`#overdrive-pct-${player.color}`);
-      const odRowEl = container.querySelector(`#overdrive-row-${player.color}`);
 
       const maxTotal = Math.max(1, player.pieces.length * 56);
       const currentProgress = player.pieces.reduce((sum, p) => sum + p.progress, 0);
       const pct = Math.min(100, Math.round((currentProgress / maxTotal) * 100));
 
       if (kEl) kEl.textContent = `${player.stats.piecesCaptured}`;
+      if (dEl) dEl.textContent = `${player.stats.piecesLost ?? 0}`;
       if (fEl) fEl.textContent = `P ${player.stats.piecesFinished}/${player.pieces.length}`;
       if (pctEl) pctEl.textContent = `${pct}%`;
       if (barEl) barEl.style.width = `${pct}%`;
-      if (odBarEl) odBarEl.style.width = `${player.overdrive}%`;
-      if (odPctEl) odPctEl.textContent = `${player.overdrive}%`;
-      if (odRowEl) odRowEl.classList.toggle('charged', player.overdrive >= 80);
     });
   };
 
@@ -487,7 +508,10 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     card?.classList.add('active', 'rolling');
     const badge = container.querySelector(`#turn-badge-${player.color}`);
     if (badge) badge.textContent = t('gameBadgeRolling');
+    const activePalette = getGuardianHomePalette(player.pieceStyle);
     trayCardEl?.setAttribute('data-active-color', player.color);
+    trayCardEl?.style.setProperty('--active-tray-tint', activePalette.accent);
+    dice3D.setPlayerTheme(player.color, activePalette.accent);
     trayCardEl?.classList.add('rolling');
   };
 
@@ -511,9 +535,11 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         activeBadge.textContent = active.type === 'HUMAN' ? t('gameBadgeYourTurn') : t('gameBadgeTurn');
       }
     }
+    const activePalette = getGuardianHomePalette(active.pieceStyle);
     trayCardEl?.classList.remove('rolling');
     trayCardEl?.setAttribute('data-active-color', active.color);
-    dice3D.setPlayerTheme(active.color);
+    trayCardEl?.style.setProperty('--active-tray-tint', activePalette.accent);
+    dice3D.setPlayerTheme(active.color, activePalette.accent);
 
     if (trayPlayerEl) {
       trayPlayerEl.textContent =
@@ -572,11 +598,37 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     });
 
     phaserGame.scene.start('BoardScene', { engine });
-    engine.start();
+    if (resumeSnapshot) {
+      engine.startResumed();
+    } else {
+      engine.start();
+    }
   }, 80);
+
+  let matchFinished = false;
+  let lastSaveAt = 0;
+  const persistMatchSnapshot = (force = false) => {
+    if (matchFinished || engine.getState().phase === TurnPhase.GAME_OVER) return;
+    const now = Date.now();
+    if (!force && now - lastSaveAt < 250) return;
+    lastSaveAt = now;
+    storage.saveMatch(engine.exportSnapshot());
+  };
+
+  const handleVisibilitySave = () => {
+    if (document.visibilityState === 'hidden') {
+      persistMatchSnapshot(true);
+    }
+  };
+  const handlePageHideSave = () => {
+    persistMatchSnapshot(true);
+  };
+  document.addEventListener('visibilitychange', handleVisibilitySave);
+  window.addEventListener('pagehide', handlePageHideSave);
 
   const cleanupGame = () => {
     clearTimeout(phaserInitTimer);
+    clearTimeout(warmFatalityTimer);
     if (powerCellHelpTimer) {
       clearTimeout(powerCellHelpTimer);
       powerCellHelpTimer = null;
@@ -586,6 +638,8 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
       resultsNavTimer = null;
     }
     window.removeEventListener('keydown', handleKeyDown);
+    document.removeEventListener('visibilitychange', handleVisibilitySave);
+    window.removeEventListener('pagehide', handlePageHideSave);
     fatalityScreenFx.destroy();
     if (phaserGame) {
       phaserGame.destroy(true);
@@ -598,6 +652,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
   events.on(GameEventType.TURN_STARTED, () => {
     updateHudTurn();
+    persistMatchSnapshot(true);
   });
 
   const powerCellHelp = container.querySelector('#power-cell-help') as HTMLElement | null;
@@ -642,12 +697,13 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
       data.value,
       () => {
         clearRollingIndicators();
-        if (data.player.type !== 'HUMAN') {
+        if (data.player.type !== 'HUMAN' && turnBannerEl.textContent === t('gameRollingDice')) {
           turnBannerEl.textContent = t('gameRolledValue', { value: data.value });
         }
       },
       engine.getSpeedMultiplier()
     );
+    persistMatchSnapshot();
   });
 
   const guardianDiceControlsEl = container.querySelector('#guardian-dice-controls') as HTMLElement;
@@ -967,10 +1023,15 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     });
   };
 
-  events.on(GameEventType.VALID_MOVES_UPDATED, (data: { player: Player; validPieceIds: string[]; diceValue: number }) => {
+  events.on(GameEventType.VALID_MOVES_UPDATED, (data: { player: Player; validPieceIds: string[]; diceValue: number; baseDiceValue?: number }) => {
     if (data.player.type === 'HUMAN') {
       const canPauseSingleMove = isPowersEnabled && engine.hasUnusedPower(data.player);
-      if (data.validPieceIds.length === 1 && !canPauseSingleMove) {
+      const hasActivePawnOnTrack = data.player.pieces.some(
+        (pc) => pc.state === 'BOARD' || pc.state === 'HOME_PATH'
+      );
+      const isMandatoryBaseExit =
+        (data.baseDiceValue ?? data.diceValue) === 6 && !hasActivePawnOnTrack && data.validPieceIds.length > 0;
+      if ((data.validPieceIds.length === 1 && !canPauseSingleMove) || isMandatoryBaseExit) {
         turnBannerEl.textContent = t('gameAutoMove', { value: data.diceValue });
       } else if (data.validPieceIds.length >= 1) {
         turnBannerEl.textContent = t('gameSelectPiece', { value: data.diceValue });
@@ -991,17 +1052,28 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     closePowerTargetStrip();
     updateStatsHud();
     updatePowerDockUI();
+    persistMatchSnapshot(true);
+  });
+
+  events.on(GameEventType.POWER_TERRAIN_CHANGED, () => {
+    persistMatchSnapshot();
   });
 
   events.on(GameEventType.EXTRA_TURN_AWARDED, (data: { reason: string }) => {
     audio.playSfx('boost');
     haptic.light();
     turnBannerEl.textContent = t('gameExtraTurn', { reason: data.reason });
+    dice3D.triggerExtraTurnGlow();
+    trayCardEl?.classList.remove('extra-turn-flash');
+    void trayCardEl?.offsetWidth;
+    trayCardEl?.classList.add('extra-turn-flash');
+    setTimeout(() => trayCardEl?.classList.remove('extra-turn-flash'), 680);
   });
 
   events.on(GameEventType.PIECE_MOVED, () => {
     updateStatsHud();
     updatePowerDockUI();
+    persistMatchSnapshot();
   });
 
   events.on(GameEventType.OVERDRIVE_UPDATED, () => {
@@ -1034,8 +1106,11 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         fatalityCardEl?.style.setProperty('--fatality-vfx', data.guardian.corVfx || data.guardian.corPrimaria);
         fatalityCardEl?.setAttribute('data-guardian', data.guardian.id);
         if (fatalityAvatarEl) {
-          fatalityAvatarEl.src =
+          const nextPortrait =
             GUARDIAN_FATALITY_PORTRAIT_PATHS[data.guardian.id] || data.guardian.estados.hero;
+          if (!fatalityAvatarEl.src.endsWith(nextPortrait)) {
+            fatalityAvatarEl.src = nextPortrait;
+          }
           fatalityAvatarEl.alt = `${loc.name} — Fatality`;
         }
         if (fatalityTagEl) {
@@ -1046,8 +1121,9 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         if (fatalityGuardianEl) fatalityGuardianEl.textContent = loc.name;
         if (fatalityMoveEl) fatalityMoveEl.textContent = loc.fatalityName;
         fatalityOverlayElRef.classList.remove('active');
-        void fatalityOverlayElRef.offsetWidth;
-        fatalityOverlayElRef.classList.add('active');
+        requestAnimationFrame(() => {
+          fatalityOverlayElRef.classList.add('active');
+        });
       }
     }
   );
@@ -1061,6 +1137,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
 
   events.on(GameEventType.PIECE_CAPTURED, () => {
     updateStatsHud();
+    persistMatchSnapshot(true);
   });
 
   const winnerModal = container.querySelector('#winner-modal') as HTMLElement;
@@ -1097,6 +1174,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
       haptic.success();
       updateStatsHud();
       syncWinnerCardBadges();
+      persistMatchSnapshot(true);
 
       dice3D.setCanRoll(false);
       rollBtnEl.disabled = true;
@@ -1133,6 +1211,9 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   );
 
   events.on(GameEventType.GAME_FINISHED, (data: any) => {
+    matchFinished = true;
+    storage.clearSavedMatch();
+
     const resolvedWinner: Player | undefined =
       data?.winner || data?.rankings?.[0] || engine.getState().players[0];
     const allPlayersList: Player[] = Array.isArray(data?.allPlayers)
@@ -1143,6 +1224,10 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
       : resolvedWinner
         ? [resolvedWinner]
         : [];
+    const elapsedMs = typeof data?.elapsedMs === 'number' ? data.elapsedMs : engine.getElapsedMs();
+    const diceRolls = Array.isArray(data?.diceRolls) && data.diceRolls.length === 6
+      ? data.diceRolls
+      : [...engine.getState().diceRolls];
 
     audio.playSfx('confettiPop');
     haptic.success();
@@ -1154,14 +1239,21 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     const humanPlayers = allPlayersList.filter((p) => p.type === 'HUMAN');
     const primaryHuman = humanPlayers[0];
     if (primaryHuman && resolvedWinner) {
+      const isHumanWin = resolvedWinner.id === primaryHuman.id;
       storage.saveStats({
         gamesPlayed: prevStats.gamesPlayed + 1,
-        gamesWon: prevStats.gamesWon + (resolvedWinner.id === primaryHuman.id ? 1 : 0),
-        gamesLost: prevStats.gamesLost + (resolvedWinner.id !== primaryHuman.id ? 1 : 0),
+        gamesWon: prevStats.gamesWon + (isHumanWin ? 1 : 0),
+        gamesLost: prevStats.gamesLost + (isHumanWin ? 0 : 1),
         captures: prevStats.captures + primaryHuman.stats.piecesCaptured,
         piecesFinished: prevStats.piecesFinished + primaryHuman.stats.piecesFinished,
         sixesRolled: prevStats.sixesRolled + primaryHuman.stats.sixesRolled,
+        totalPlayTime: (prevStats.totalPlayTime || 0) + Math.round(elapsedMs / 1000),
       });
+      storage.recordGuardianMatch(
+        primaryHuman.pieceStyle,
+        isHumanWin,
+        primaryHuman.stats.piecesCaptured
+      );
     }
 
     if (resultsNavTimer) clearTimeout(resultsNavTimer);
@@ -1174,6 +1266,8 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
         rankings: rankingsList,
         allPlayers: allPlayersList,
         totalTurns: data?.totalTurns ?? engine.getState().currentTurn,
+        elapsedMs,
+        diceRolls,
         config: currentConfig,
       });
     }, 1500);
@@ -1185,6 +1279,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
     haptic.light();
     closePowerCellHelp();
     engine.pause();
+    persistMatchSnapshot(true);
     phaserGame?.scene.pause('BoardScene');
     document.body.dataset.state = 'paused';
     pauseModal.classList.add('open');
@@ -1202,6 +1297,7 @@ export function createGameScreen(config?: GameConfig, players?: Player[]): HTMLE
   container.querySelector('#btn-surrender-game')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.medium();
+    persistMatchSnapshot(true);
     cleanupGame();
     nav.navigate('MAIN_MENU');
   });

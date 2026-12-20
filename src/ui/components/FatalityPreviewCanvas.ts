@@ -57,6 +57,7 @@ function easeInOutQuad(t: number): number {
 }
 
 const phoenixStripImg = new Image();
+phoenixStripImg.decoding = 'async';
 phoenixStripImg.src = PHOENIX_NOBASE_STRIP_PATH;
 
 const portraitCache = new Map<GuardianId, HTMLImageElement>();
@@ -64,10 +65,37 @@ function getPortraitImg(id: GuardianId): HTMLImageElement {
   let img = portraitCache.get(id);
   if (!img) {
     img = new Image();
+    img.decoding = 'async';
     img.src = GUARDIAN_FATALITY_PORTRAIT_PATHS[id];
     portraitCache.set(id, img);
   }
   return img;
+}
+
+let prewarmStarted = false;
+export function preloadFatalityAssets(preferredGuardianId?: string): void {
+  if (prewarmStarted && !preferredGuardianId) return;
+  prewarmStarted = true;
+
+  const decodeSafe = (img: HTMLImageElement) => {
+    if (img.complete && img.naturalWidth > 0 && typeof img.decode === 'function') {
+      void img.decode().catch(() => {});
+    } else if (typeof img.decode === 'function') {
+      img.addEventListener('load', () => {
+        void img.decode().catch(() => {});
+      }, { once: true });
+    }
+  };
+
+  decodeSafe(phoenixStripImg);
+
+  (Object.keys(GUARDIAN_FATALITY_PORTRAIT_PATHS) as GuardianId[]).forEach((gid) => {
+    decodeSafe(getPortraitImg(gid));
+  });
+
+  if (preferredGuardianId) {
+    void loadGuardianRenderAssets(normalizeGuardianId(preferredGuardianId));
+  }
 }
 
 /**

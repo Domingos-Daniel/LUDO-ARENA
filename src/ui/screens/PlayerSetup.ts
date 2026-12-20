@@ -6,6 +6,7 @@ import {
   getCreatureHeroPath,
   normalizePieceStyleId,
 } from '../../game/board/PieceCatalog';
+import { getGuardianHomePalette } from '../../game/board/guardianHomePalette';
 import { PlayerType, Player, createPlayer } from '../../game/players/Player';
 import { GameModeType, getDefaultGameConfig } from '../../game/core/GameConfig';
 import {
@@ -50,13 +51,20 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     return chosen;
   };
 
-  // Ordered for fair seatings: 2 players -> RED & YELLOW (opposite diagonal corners)
+  // Ordered for fair seatings: Human defaults to Bottom-Left (BLUE).
+  // 2 players -> BLUE (BL) & GREEN (TR) opposite diagonal corners.
   const slotConfigs: Record<PlayerColor, PlayerSlotConfig> = {
-    [PlayerColor.RED]: {
-      color: PlayerColor.RED,
+    [PlayerColor.BLUE]: {
+      color: PlayerColor.BLUE,
       name: savedName || t('you'),
       type: 'HUMAN',
       pieceStyle: savedStyle,
+    },
+    [PlayerColor.RED]: {
+      color: PlayerColor.RED,
+      name: 'Bot Maya',
+      type: 'BOT_NORMAL',
+      pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.RED]),
     },
     [PlayerColor.GREEN]: {
       color: PlayerColor.GREEN,
@@ -70,26 +78,16 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
       type: 'BOT_NORMAL',
       pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.YELLOW]),
     },
-    [PlayerColor.BLUE]: {
-      color: PlayerColor.BLUE,
-      name: 'Bot Maya',
-      type: 'BOT_NORMAL',
-      pieceStyle: pickSetupBot(DEFAULT_BOT_STYLES[PlayerColor.BLUE]),
-    },
   };
 
   const getActiveColorsForCount = (count: 2 | 3 | 4): PlayerColor[] => {
-    if (count === 2) return [PlayerColor.RED, PlayerColor.YELLOW];
-    if (count === 3) return [PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW];
-    return [PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE];
+    if (count === 2) return [PlayerColor.BLUE, PlayerColor.GREEN];
+    if (count === 3) return [PlayerColor.BLUE, PlayerColor.RED, PlayerColor.GREEN];
+    return [PlayerColor.BLUE, PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW];
   };
 
-  const colorHex: Record<PlayerColor, string> = {
-    [PlayerColor.RED]: '#c82333',
-    [PlayerColor.GREEN]: '#15803d',
-    [PlayerColor.YELLOW]: '#d97706',
-    [PlayerColor.BLUE]: '#1d4ed8',
-  };
+  const getSlotAccentHex = (slot: PlayerSlotConfig): string =>
+    getGuardianHomePalette(slot.pieceStyle).primary;
 
   const colorLabels: Record<PlayerColor, string> = {
     [PlayerColor.RED]: t('colorRed'),
@@ -189,7 +187,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     guardianGrid.querySelectorAll<HTMLButtonElement>('.guardian-choice-option').forEach((button) => {
       button.addEventListener('click', () => {
         slot.pieceStyle = normalizePieceStyleId(button.dataset.styleId);
-        if (slot.color === PlayerColor.RED && slot.type === 'HUMAN') {
+        if (slot.color === PlayerColor.BLUE && slot.type === 'HUMAN') {
           storage.savePieceStyle(slot.pieceStyle);
         }
         audio.playSfx('button');
@@ -227,12 +225,12 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
 
       slotCard.innerHTML = `
         <div class="slot-main-row">
-          <div class="slot-creature-hero-box" style="--team-color: ${colorHex[slot.color]};" title="${guardianLoc.name}">
+          <div class="slot-creature-hero-box" style="--team-color: ${getSlotAccentHex(slot)};" title="${guardianLoc.name}">
             <img class="slot-creature-hero-img" src="${getCreatureHeroPath(slot.pieceStyle)}" alt="${guardianLoc.name}" />
           </div>
           <div class="slot-details">
             <div class="slot-header-row">
-              <span class="slot-color-pip-mini" style="background: ${colorHex[slot.color]};"></span>
+              <span class="slot-color-pip-mini" style="background: ${getSlotAccentHex(slot)};"></span>
               <span class="slot-color-name">${colorLabels[slot.color]}</span>
             </div>
             <input type="text" class="slot-name-input" value="${slot.name}" maxlength="16" aria-label="${t('setupPlayerNameLabel')}" />

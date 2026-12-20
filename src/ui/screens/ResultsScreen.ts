@@ -17,6 +17,8 @@ import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
 import { RandomService } from '../../services/RandomService';
 import { formatOrdinalRank, getLocalizedGuardian, t } from '../../services/I18nService';
+import type { DiceRollHistogram } from '../../game/core/GameState';
+import { computeDiceRollStats, formatMatchDuration } from '../../game/core/SavedMatch';
 
 export interface ResultsScreenData {
   winner: Player;
@@ -24,6 +26,8 @@ export interface ResultsScreenData {
   allPlayers: Player[];
   totalTurns: number;
   config?: GameConfig;
+  elapsedMs?: number;
+  diceRolls?: DiceRollHistogram;
 }
 
 const CROWN_SVG = `
@@ -62,12 +66,27 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
   const winner: Player | undefined = data?.winner || rankings[0] || sortedPlayers[0];
   const isHumanWinner = winner ? winner.type === 'HUMAN' : false;
   const totalTurns = data?.totalTurns ?? 0;
-  const winnerCaptures = winner?.stats?.piecesCaptured ?? 0;
-  const winnerSixes = winner?.stats?.sixesRolled ?? 0;
+  const primaryHuman = sortedPlayers.find((p) => p.type === 'HUMAN') || sortedPlayers[0];
+  const humanCaptures = primaryHuman?.stats?.piecesCaptured ?? winner?.stats?.piecesCaptured ?? 0;
+  const humanDeaths = primaryHuman?.stats?.piecesLost ?? 0;
+  const elapsedMs = typeof data?.elapsedMs === 'number' ? data.elapsedMs : 0;
+  const rawDiceRolls: DiceRollHistogram =
+    Array.isArray(data?.diceRolls) && data.diceRolls.length === 6
+      ? (data.diceRolls as DiceRollHistogram)
+      : [0, 0, 0, 0, 0, sortedPlayers.reduce((sum, p) => sum + (p.stats?.sixesRolled ?? 0), 0)];
+  const diceStats = computeDiceRollStats(rawDiceRolls);
+  const masteryRecords = storage.getGuardianMastery().records || {};
+  const playedGuardians = Object.entries(masteryRecords)
+    .filter(([, rec]) => rec && rec.gamesPlayed > 0)
+    .sort((a, b) => {
+      const rateA = a[1].wins / Math.max(1, a[1].gamesPlayed);
+      const rateB = b[1].wins / Math.max(1, b[1].gamesPlayed);
+      if (rateB !== rateA) return rateB - rateA;
+      return b[1].gamesPlayed - a[1].gamesPlayed;
+    });
 
   const savedTourney = data?.config?.mode === 'Tournament' ? storage.getTournamentState() : null;
   let tourneyState: TournamentState | null = savedTourney;
-  const primaryHuman = sortedPlayers.find((p) => p.type === 'HUMAN') || sortedPlayers[0];
 
   if (tourneyState && tourneyState.status === 'IN_PROGRESS') {
     const resolved = resolveTournamentMatchResult(tourneyState, sortedPlayers, primaryHuman?.id);
@@ -196,18 +215,89 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
         <div class="match-stats-grid">
           <div class="stat-metric-card">
+            <span class="stat-num tabular-nums">${formatMatchDuration(elapsedMs)}</span>
+            <span class="stat-lbl">${t('resultsTime')}</span>
+          </div>
+          <div class="stat-metric-card">
             <span class="stat-num tabular-nums">${totalTurns}</span>
             <span class="stat-lbl">${t('resultsTurns')}</span>
           </div>
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums">${winnerCaptures}</span>
+            <span class="stat-num tabular-nums stat-num-kills">${humanCaptures}</span>
             <span class="stat-lbl">${t('resultsCaptures')}</span>
           </div>
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums">${winnerSixes}</span>
-            <span class="stat-lbl">${t('resultsSixes')}</span>
+            <span class="stat-num tabular-nums stat-num-deaths">${humanDeaths}</span>
+            <span class="stat-lbl">${t('resultsDeaths')}</span>
           </div>
         </div>
+
+        <section class="results-detail-card" aria-label="${t('resultsDiceTitle')}">
+          <div class="results-detail-header">
+            <h3 class="ranking-title">${t('resultsDiceTitle')}</h3>
+            <div class="dice-summary-pills tabular-nums">
+              <span>${t('resultsTotalRolls', { count: diceStats.total })}</span>
+              <span>${t('resultsAvgRoll', { avg: diceStats.average.toFixed(1) })}</span>
+              <span>${t('resultsSixesLabel', { count: diceStats.sixes })}</span>
+            </div>
+          </div>
+          <div class="dice-hist-grid" role="img" aria-label="${t('resultsDiceTitle')}">
+            ${diceStats.counts
+              .map((count, i) => {
+                const face = i + 1;
+                const pct = diceStats.total > 0 ? Math.round((count / diceStats.total) * 100) : 0;
+                const heightPct = diceStats.total > 0 ? Math.max(8, Math.round((count / diceStats.maxCount) * 100)) : 6;
+                return `
+                  <div class="dice-hist-col ${face === 6 ? 'is-six' : ''}">
+                    <span class="dice-hist-count tabular-nums">${count}</span>
+                    <div class="dice-hist-track">
+                      <div class="dice-hist-bar" style="height: ${heightPct}%;"></div>
+                    </div>
+                    <span class="dice-hist-face tabular-nums">${face}</span>
+                    <span class="dice-hist-pct tabular-nums">${pct}%</span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </section>
+
+        <section class="results-detail-card" aria-label="${t('resultsGuardianTitle')}">
+          <h3 class="ranking-title">${t('resultsGuardianTitle')}</h3>
+          ${
+            playedGuardians.length === 0
+              ? `<p class="guardian-mastery-empty">${t('resultsGuardianEmpty')}</p>`
+              : `
+            <div class="guardian-mastery-list">
+              ${playedGuardians
+                .map(([styleId, rec]) => {
+                  const pct = Math.round((rec.wins / Math.max(1, rec.gamesPlayed)) * 100);
+                  const loc = getLocalizedGuardian(styleId);
+                  const isCurrent = primaryHuman?.pieceStyle === styleId;
+                  return `
+                    <div class="guardian-mastery-row ${isCurrent ? 'is-current' : ''}">
+                      <img class="guardian-mastery-icon" src="${getCreatureHeroPath(styleId)}" alt="${loc.name}" />
+                      <div class="guardian-mastery-meta">
+                        <div class="guardian-mastery-top">
+                          <span class="guardian-mastery-name">${loc.name}</span>
+                          <span class="guardian-mastery-pct tabular-nums">${t('resultsWinRate', { pct })}</span>
+                        </div>
+                        <div class="guardian-mastery-bar-track">
+                          <div class="guardian-mastery-bar-fill" style="width: ${pct}%;"></div>
+                        </div>
+                        <span class="guardian-mastery-sub tabular-nums">${t('resultsRecordInline', {
+                          wins: rec.wins,
+                          matches: rec.gamesPlayed,
+                        })} · ${t('resultsCapturesShort', { count: rec.captures })}</span>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          `
+          }
+        </section>
       </main>
 
       <footer class="results-footer">

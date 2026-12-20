@@ -1,5 +1,5 @@
 import { GameEventBus, GameEventType } from './GameEvents';
-import { GameState, TurnPhase } from './GameState';
+import { DiceRollHistogram, GameState, TurnPhase } from './GameState';
 import { GameConfig, getDefaultGameConfig } from './GameConfig';
 import { Player, createPlayer } from '../players/Player';
 import { PlayerColor, PieceModel, PieceState } from '../board/PieceState';
@@ -34,6 +34,17 @@ import {
   getTerrainBoostSteps,
 } from '../modes/PowerTerrain';
 import { RandomService } from '../../services/RandomService';
+import {
+  getBotMoveDelayMs,
+  getBotPreRollDelayMs,
+  getDiceRollDurationMs,
+  getExtraTurnDelayMs,
+  getHumanAutoMoveDelayMs,
+  getInterTurnDelayMs,
+  getNoMovesDelayMs,
+  getPostMoveSettleMs,
+} from './diceTiming';
+import { SAVED_MATCH_SCHEMA_VERSION, SavedMatchSnapshot } from './SavedMatch';
 
 interface ScheduledGameTimeout {
   callback: () => void;
@@ -70,6 +81,7 @@ export class GameEngine {
   private activeTerrainMarkers: GuardianTerrainMarker[] = [];
   private pendingTerrainRespawns: Array<{ marker: GuardianTerrainMarker; respawnRound: number }> = [];
   private paused = false;
+  private activePlayStartedAt: number | null = null;
   private scheduledGameTimeouts = new Set<ScheduledGameTimeout>();
 
   constructor(
@@ -105,10 +117,10 @@ export class GameEngine {
         return chosen;
       };
       players = [
-        createPlayer('p1', t('defaultPlayerName'), PlayerColor.RED, 'HUMAN', config.piecesPerPlayer, humanStyle),
-        createPlayer('p2', 'Bot Luna', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM'), createBotPowerHand(0)),
-        createPlayer('p3', 'Bot Thor', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB'), createBotPowerHand(1)),
-        createPlayer('p4', 'Bot Maya', PlayerColor.BLUE, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('LEVIATHAN'), createBotPowerHand(2)),
+        createPlayer('p1', t('defaultPlayerName'), PlayerColor.BLUE, 'HUMAN', config.piecesPerPlayer, humanStyle),
+        createPlayer('p2', 'Bot Luna', PlayerColor.RED, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('ONI'), createBotPowerHand(0)),
+        createPlayer('p3', 'Bot Thor', PlayerColor.GREEN, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('WYRM'), createBotPowerHand(1)),
+        createPlayer('p4', 'Bot Maya', PlayerColor.YELLOW, 'BOT_NORMAL', config.piecesPerPlayer, pickBotStyle('SCARAB'), createBotPowerHand(2)),
       ];
     }
 
@@ -144,6 +156,8 @@ export class GameEngine {
       finishRankings: [],
       turnTimeRemaining: config.turnTimeLimitSeconds,
       history: [],
+      elapsedMs: 0,
+      diceRolls: [0, 0, 0, 0, 0, 0],
     };
     this.resetGuardianTerrain();
   }
@@ -188,8 +202,27 @@ export class GameEngine {
     return this.paused || this.fatalityDirector.isInputLocked();
   }
 
+  private flushElapsedMs(): void {
+    if (this.activePlayStartedAt !== null) {
+      const delta = Date.now() - this.activePlayStartedAt;
+      if (delta > 0) {
+        this.state.elapsedMs += delta;
+      }
+      this.activePlayStartedAt = Date.now();
+    }
+  }
+
+  public getElapsedMs(): number {
+    if (this.activePlayStartedAt !== null && !this.paused && this.state.phase !== TurnPhase.GAME_OVER) {
+      return this.state.elapsedMs + Math.max(0, Date.now() - this.activePlayStartedAt);
+    }
+    return this.state.elapsedMs;
+  }
+
   public pause(): void {
     if (this.paused || this.state.phase === TurnPhase.GAME_OVER) return;
+    this.flushElapsedMs();
+    this.activePlayStartedAt = null;
     this.paused = true;
     this.fatalityDirector.pause();
     const now = Date.now();
@@ -205,12 +238,193 @@ export class GameEngine {
   public resume(): void {
     if (!this.paused) return;
     this.paused = false;
+    if (this.state.phase !== TurnPhase.GAME_OVER) {
+      this.activePlayStartedAt = Date.now();
+    }
     this.fatalityDirector.resume();
     this.scheduledGameTimeouts.forEach((task) => this.armGameTimeout(task));
   }
 
   public isPaused(): boolean {
     return this.paused;
+  }
+
+  public exportSnapshot(): SavedMatchSnapshot {
+    const safeElapsed = this.getElapsedMs();
+    let recoveredPhase = this.state.phase;
+    let recoveredDice = this.state.lastDiceValue;
+    let recoveredValidIds = [...this.state.validPieceIds];
+
+    if (recoveredPhase === TurnPhase.ROLLING) {
+      recoveredPhase = TurnPhase.WAITING_FOR_ROLL;
+      recoveredDice = null;
+      recoveredValidIds = [];
+    } else if (recoveredPhase === TurnPhase.ANIMATING_MOVE) {
+      recoveredPhase = TurnPhase.TURN_END;
+    }
+
+    const cloneJson = <T>(val: T): T => JSON.parse(JSON.stringify(val));
+
+    return {
+      schemaVersion: SAVED_MATCH_SCHEMA_VERSION,
+      savedAt: Date.now(),
+      config: cloneJson(this.config),
+      players: cloneJson(this.state.players),
+      activePlayerIndex: this.state.activePlayerIndex,
+      currentTurn: this.state.currentTurn,
+      phase: recoveredPhase,
+      lastDiceValue: recoveredDice,
+      consecutiveSixes: this.state.consecutiveSixes,
+      validPieceIds: recoveredValidIds,
+      finishRankings: [...this.state.finishRankings],
+      turnTimeRemaining: this.state.turnTimeRemaining,
+      elapsedMs: safeElapsed,
+      diceRolls: [...this.state.diceRolls] as DiceRollHistogram,
+      speedMultiplier: this.speedMultiplier,
+      terrainRound: this.terrainRound,
+      activeTerrainMarkers: cloneJson(this.activeTerrainMarkers),
+      pendingTerrainRespawns: cloneJson(this.pendingTerrainRespawns),
+    };
+  }
+
+  public static fromSnapshot(
+    snapshot: SavedMatchSnapshot,
+    events: GameEventBus = new GameEventBus()
+  ): GameEngine {
+    const cloneJson = <T>(val: T): T => JSON.parse(JSON.stringify(val));
+    const config = cloneJson(snapshot.config);
+    const players = cloneJson(snapshot.players);
+    const engine = new GameEngine(config, players, events);
+    engine.state.players = players;
+    engine.state.activePlayerIndex = Math.max(0, Math.min(players.length - 1, snapshot.activePlayerIndex));
+    engine.state.currentTurn = Math.max(1, snapshot.currentTurn);
+    engine.state.phase =
+      snapshot.phase === TurnPhase.ROLLING
+        ? TurnPhase.WAITING_FOR_ROLL
+        : snapshot.phase === TurnPhase.ANIMATING_MOVE
+          ? TurnPhase.TURN_END
+          : snapshot.phase;
+    engine.state.lastDiceValue =
+      engine.state.phase === TurnPhase.WAITING_FOR_ROLL ? null : snapshot.lastDiceValue;
+    engine.state.consecutiveSixes = snapshot.consecutiveSixes || 0;
+    engine.state.validPieceIds =
+      engine.state.phase === TurnPhase.SELECTING_PIECE ? [...(snapshot.validPieceIds || [])] : [];
+    engine.state.finishRankings = [...(snapshot.finishRankings || [])];
+    engine.state.turnTimeRemaining =
+      typeof snapshot.turnTimeRemaining === 'number' && snapshot.turnTimeRemaining > 0
+        ? snapshot.turnTimeRemaining
+        : config.turnTimeLimitSeconds;
+    engine.state.elapsedMs = Math.max(0, snapshot.elapsedMs || 0);
+    engine.state.diceRolls = Array.isArray(snapshot.diceRolls) && snapshot.diceRolls.length === 6
+      ? ([...snapshot.diceRolls] as DiceRollHistogram)
+      : [0, 0, 0, 0, 0, 0];
+    engine.setSpeedMultiplier(snapshot.speedMultiplier || 1);
+    engine.terrainRound = Math.max(1, snapshot.terrainRound || 1);
+    engine.activeTerrainMarkers = cloneJson(snapshot.activeTerrainMarkers || []);
+    engine.pendingTerrainRespawns = cloneJson(snapshot.pendingTerrainRespawns || []);
+    return engine;
+  }
+
+  public startResumed(): void {
+    this.activePlayStartedAt = Date.now();
+    this.events.emit(GameEventType.GAME_STARTED, {
+      players: this.state.players,
+      config: this.config,
+      resumed: true,
+    });
+    this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
+
+    const activePlayer = this.getActivePlayer();
+    if (!activePlayer || this.state.phase === TurnPhase.GAME_OVER) return;
+
+    if (this.state.phase === TurnPhase.TURN_END) {
+      this.endTurn(false);
+      return;
+    }
+
+    const myToken = ++this.turnToken;
+    this.events.emit(GameEventType.TURN_STARTED, {
+      turn: this.state.currentTurn,
+      player: activePlayer,
+      activePlayerIndex: this.state.activePlayerIndex,
+      resumed: true,
+    });
+
+    if (this.config.timerEnabled) {
+      this.startTurnTimer();
+    }
+
+    if (this.state.phase === TurnPhase.SELECTING_PIECE && this.state.lastDiceValue !== null) {
+      const value = this.state.lastDiceValue;
+      const effective = value + activePlayer.activeImpulseBonus;
+      const validPieces = this.moveValidator.getValidMoves(
+        activePlayer,
+        effective,
+        this.state.players,
+        value
+      );
+      this.state.validPieceIds = validPieces.map((p) => p.id);
+      this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
+        player: activePlayer,
+        diceValue: effective,
+        baseDiceValue: value,
+        validPieces,
+        validPieceIds: this.state.validPieceIds,
+      });
+
+      if (validPieces.length === 0) {
+        if (activePlayer.type === 'HUMAN' && this.hasRescuePower(activePlayer, value)) {
+          return;
+        }
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+            this.endTurn(false);
+          }
+        }, getNoMovesDelayMs(this.speedMultiplier));
+        return;
+      }
+
+      if (activePlayer.type !== 'HUMAN') {
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (myToken !== this.turnToken || this.state.phase !== TurnPhase.SELECTING_PIECE) return;
+          const chosen = this.botBrain.selectBestMove(
+            activePlayer,
+            validPieces,
+            effective,
+            this.state.players,
+            value
+          );
+          if (chosen) this.movePiece(chosen.id);
+          else this.endTurn(false);
+        }, getBotMoveDelayMs(this.speedMultiplier));
+      } else if (
+        validPieces.length === 1 &&
+        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+      ) {
+        const sole = validPieces[0];
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (myToken === this.turnToken && this.state.phase === TurnPhase.SELECTING_PIECE) {
+            this.movePiece(sole.id);
+          }
+        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+      }
+      return;
+    }
+
+    // WAITING_FOR_ROLL
+    this.state.phase = TurnPhase.WAITING_FOR_ROLL;
+    if (activePlayer.type !== 'HUMAN') {
+      this.botTimeout = this.scheduleGameTimeout(() => {
+        if (
+          myToken !== this.turnToken ||
+          this.state.phase !== TurnPhase.WAITING_FOR_ROLL ||
+          this.isInputBlocked()
+        ) {
+          return;
+        }
+        this.rollDice();
+      }, getBotPreRollDelayMs(this.speedMultiplier));
+    }
   }
 
   private scheduleGameTimeout(callback: () => void, delayMs: number): ScheduledGameTimeout {
@@ -281,7 +495,10 @@ export class GameEngine {
     this.state.activePlayerIndex = 0;
     this.state.winnerPlayerId = null;
     this.state.finishRankings = [];
+    this.state.elapsedMs = 0;
+    this.state.diceRolls = [0, 0, 0, 0, 0, 0];
     this.waitingForWinnerChoice = false;
+    this.activePlayStartedAt = Date.now();
     this.resetGuardianTerrain();
 
     this.events.emit(GameEventType.GAME_STARTED, {
@@ -364,7 +581,7 @@ export class GameEngine {
         }
         if (myToken !== this.turnToken || this.state.phase !== TurnPhase.WAITING_FOR_ROLL) return;
         this.rollDice();
-      }, Math.round(1300 / this.speedMultiplier));
+      }, getBotPreRollDelayMs(this.speedMultiplier));
     }
   }
 
@@ -412,6 +629,9 @@ export class GameEngine {
     }
 
     this.state.lastDiceValue = value;
+    if (value >= 1 && value <= 6) {
+      this.state.diceRolls[value - 1] = (this.state.diceRolls[value - 1] || 0) + 1;
+    }
 
     if (value === 6) {
       activePlayer.stats.sixesRolled++;
@@ -429,7 +649,7 @@ export class GameEngine {
     });
 
     const myToken = this.turnToken;
-    const rollSettleMs = Math.round(580 / this.speedMultiplier);
+    const rollSettleMs = getDiceRollDurationMs(this.speedMultiplier);
 
     // 3 consecutive sixes penalty rule: resolve cleanly right after dice lands
     if (this.config.extraTurnOnSix && this.state.consecutiveSixes >= this.config.maxConsecutiveSixes) {
@@ -444,7 +664,7 @@ export class GameEngine {
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false, t('reasonThreeSixesPenalty'));
-        }, Math.round(950 / this.speedMultiplier));
+        }, getNoMovesDelayMs(this.speedMultiplier));
       }, rollSettleMs);
       return value;
     }
@@ -526,14 +746,14 @@ export class GameEngine {
             if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
               this.startTurn();
             }
-          }, Math.round(380 / this.speedMultiplier));
+          }, getExtraTurnDelayMs(this.speedMultiplier));
           return;
         }
 
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false);
-        }, Math.round(850 / this.speedMultiplier));
+        }, getNoMovesDelayMs(this.speedMultiplier));
         return;
       }
 
@@ -559,7 +779,7 @@ export class GameEngine {
           ) {
             this.movePiece(mandatoryBaseExit.id);
           }
-        }, Math.round(280 / this.speedMultiplier));
+        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
         return;
       }
 
@@ -579,7 +799,7 @@ export class GameEngine {
           ) {
             this.movePiece(solePiece.id);
           }
-        }, Math.round(280 / this.speedMultiplier));
+        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
       }
 
       // If bot, choose and execute move after dice result has settled
@@ -599,7 +819,7 @@ export class GameEngine {
           } else {
             this.endTurn(false);
           }
-        }, Math.round(420 / this.speedMultiplier));
+        }, getBotMoveDelayMs(this.speedMultiplier));
       }
     }, rollSettleMs);
 
@@ -714,7 +934,7 @@ export class GameEngine {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
             this.startTurn();
           }
-        }, Math.round(380 / this.speedMultiplier));
+        }, getExtraTurnDelayMs(this.speedMultiplier));
       } else {
         this.endTurn(false);
       }
@@ -805,7 +1025,7 @@ export class GameEngine {
 
     // If no capture occurred, resolve turn normally right after piece landing
     if (!hasCaptureImpact) {
-      const animDuration = hopLandMs + Math.round(240 / this.speedMultiplier);
+      const animDuration = hopLandMs + getPostMoveSettleMs(this.speedMultiplier);
       this.botTimeout = this.scheduleGameTimeout(finalizeMoveTurn, animDuration);
     }
 
@@ -1242,7 +1462,7 @@ export class GameEngine {
       if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
         this.startTurn();
       }
-    }, Math.round(700 / this.speedMultiplier));
+    }, getInterTurnDelayMs(this.speedMultiplier));
   }
 
   private advanceGuardianTerrainRound(): void {
@@ -1302,6 +1522,8 @@ export class GameEngine {
   }
 
   private concludeGame(winner?: Player): void {
+    this.flushElapsedMs();
+    this.activePlayStartedAt = null;
     this.clearTurnTimer();
     this.state.phase = TurnPhase.GAME_OVER;
     const resolvedWinner =
@@ -1320,6 +1542,8 @@ export class GameEngine {
       rankings: rankings.length > 0 ? rankings : [resolvedWinner],
       allPlayers: this.state.players,
       totalTurns: this.state.currentTurn,
+      elapsedMs: this.state.elapsedMs,
+      diceRolls: [...this.state.diceRolls] as DiceRollHistogram,
     });
   }
 
@@ -2018,6 +2242,10 @@ export class GameEngine {
     activePlayer.guardianDiceCharges--;
     const newValue = this.diceManager.roll();
     this.state.lastDiceValue = newValue;
+    if (newValue >= 1 && newValue <= 6) {
+      this.state.diceRolls[newValue - 1] = (this.state.diceRolls[newValue - 1] || 0) + 1;
+    }
+    this.state.phase = TurnPhase.ROLLING;
     const effective = newValue + activePlayer.activeImpulseBonus;
     const validPieces = this.moveValidator.getValidMoves(
       activePlayer,
@@ -2032,39 +2260,45 @@ export class GameEngine {
       value: newValue,
       consecutiveSixes: this.state.consecutiveSixes,
     });
-    this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
-      player: activePlayer,
-      diceValue: effective,
-      baseDiceValue: newValue,
-      validPieces,
-      validPieceIds: this.state.validPieceIds,
-    });
 
-    if (validPieces.length === 0) {
-      this.events.emit(GameEventType.NO_VALID_MOVES, {
+    const rollSettleMs = getDiceRollDurationMs(this.speedMultiplier);
+    this.botTimeout = this.scheduleGameTimeout(() => {
+      if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+      this.state.phase = TurnPhase.SELECTING_PIECE;
+      this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
         player: activePlayer,
         diceValue: effective,
+        baseDiceValue: newValue,
+        validPieces,
+        validPieceIds: this.state.validPieceIds,
       });
-      this.botTimeout = this.scheduleGameTimeout(() => {
-        if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
-          this.endTurn(false);
-        }
-      }, Math.round(700 / this.speedMultiplier));
-    } else if (
-      validPieces.length === 1 &&
-      (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
-    ) {
-      const solePiece = validPieces[0];
-      this.botTimeout = this.scheduleGameTimeout(() => {
-        if (
-          myToken === this.turnToken &&
-          this.state.phase === TurnPhase.SELECTING_PIECE &&
-          this.getActivePlayer().id === activePlayer.id
-        ) {
-          this.movePiece(solePiece.id);
-        }
-      }, Math.round(320 / this.speedMultiplier));
-    }
+
+      if (validPieces.length === 0) {
+        this.events.emit(GameEventType.NO_VALID_MOVES, {
+          player: activePlayer,
+          diceValue: effective,
+        });
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+            this.endTurn(false);
+          }
+        }, getNoMovesDelayMs(this.speedMultiplier));
+      } else if (
+        validPieces.length === 1 &&
+        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+      ) {
+        const solePiece = validPieces[0];
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (
+            myToken === this.turnToken &&
+            this.state.phase === TurnPhase.SELECTING_PIECE &&
+            this.getActivePlayer().id === activePlayer.id
+          ) {
+            this.movePiece(solePiece.id);
+          }
+        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+      }
+    }, rollSettleMs);
     return true;
   }
 
@@ -2089,6 +2323,7 @@ export class GameEngine {
 
     activePlayer.guardianDiceCharges--;
     this.state.lastDiceValue = newVal;
+    this.state.phase = TurnPhase.ROLLING;
     const effective = newVal + activePlayer.activeImpulseBonus;
     const validPieces = this.moveValidator.getValidMoves(
       activePlayer,
@@ -2103,43 +2338,51 @@ export class GameEngine {
       value: newVal,
       consecutiveSixes: this.state.consecutiveSixes,
     });
-    this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
-      player: activePlayer,
-      diceValue: effective,
-      baseDiceValue: newVal,
-      validPieces,
-      validPieceIds: this.state.validPieceIds,
-    });
 
-    if (validPieces.length === 0) {
-      this.events.emit(GameEventType.NO_VALID_MOVES, {
+    const rollSettleMs = getDiceRollDurationMs(this.speedMultiplier);
+    this.botTimeout = this.scheduleGameTimeout(() => {
+      if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+      this.state.phase = TurnPhase.SELECTING_PIECE;
+      this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
         player: activePlayer,
         diceValue: effective,
+        baseDiceValue: newVal,
+        validPieces,
+        validPieceIds: this.state.validPieceIds,
       });
-      this.botTimeout = this.scheduleGameTimeout(() => {
-        if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
-          this.endTurn(false);
-        }
-      }, Math.round(700 / this.speedMultiplier));
-    } else if (
-      validPieces.length === 1 &&
-      (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
-    ) {
-      const solePiece = validPieces[0];
-      this.botTimeout = this.scheduleGameTimeout(() => {
-        if (
-          myToken === this.turnToken &&
-          this.state.phase === TurnPhase.SELECTING_PIECE &&
-          this.getActivePlayer().id === activePlayer.id
-        ) {
-          this.movePiece(solePiece.id);
-        }
-      }, Math.round(320 / this.speedMultiplier));
-    }
+
+      if (validPieces.length === 0) {
+        this.events.emit(GameEventType.NO_VALID_MOVES, {
+          player: activePlayer,
+          diceValue: effective,
+        });
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+            this.endTurn(false);
+          }
+        }, getNoMovesDelayMs(this.speedMultiplier));
+      } else if (
+        validPieces.length === 1 &&
+        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+      ) {
+        const solePiece = validPieces[0];
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (
+            myToken === this.turnToken &&
+            this.state.phase === TurnPhase.SELECTING_PIECE &&
+            this.getActivePlayer().id === activePlayer.id
+          ) {
+            this.movePiece(solePiece.id);
+          }
+        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+      }
+    }, rollSettleMs);
     return true;
   }
 
   public destroy(): void {
+    this.flushElapsedMs();
+    this.activePlayStartedAt = null;
     this.turnToken++;
     this.clearTurnTimer();
     [...this.scheduledGameTimeouts].forEach((task) => this.cancelGameTimeout(task));

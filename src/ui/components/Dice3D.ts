@@ -1,6 +1,7 @@
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { t as tr } from '../../services/I18nService';
+import { DICE_IMPACT_RATIO, getDiceRollDurationMs } from '../../game/core/diceTiming';
 
 export interface Dice3DOptions {
   onRollClick?: () => void;
@@ -10,7 +11,7 @@ export interface Dice3DOptions {
 /**
  * True 3D CSS Obsidian & Brushed Gold Cube Die.
  * Opposite faces strictly sum to 7 (1-6, 2-5, 3-4) — impossible to render duplicate faces.
- * Smooth continuous multi-axis physics toss with gravity arc, air hang, felt compression & bounce.
+ * Smooth continuous multi-axis physics toss synchronized tightly with GameEngine settle timing.
  */
 export class Dice3D {
   private container: HTMLElement;
@@ -23,6 +24,8 @@ export class Dice3D {
   private currentValue = 1;
   private onRollClick?: () => void;
   private rafId: number | null = null;
+  private safetyTimer: ReturnType<typeof setTimeout> | null = null;
+  private landPulseTimer: ReturnType<typeof setTimeout> | null = null;
   private visibilityResumeHandler: (() => void) | null = null;
 
   // Cumulative 3D Euler angles so every roll tumbles forward naturally from its resting pose
@@ -98,7 +101,6 @@ export class Dice3D {
     this.cubeEl = this.container.querySelector('#dice-cube') as HTMLElement;
     this.shadowEl = this.container.querySelector('#dice-shadow') as HTMLElement;
 
-    // Rest slightly angled showing 1 (front), 5 (top), and 3 (right) — all distinct valid faces!
     this.applyRotation(0, 0, 0);
 
     this.wrapperEl.setAttribute('role', 'button');
@@ -112,37 +114,60 @@ export class Dice3D {
 
   public setCanRoll(can: boolean): void {
     this.canRoll = can;
-    if (can) {
-      this.wrapperEl?.classList.add('can-roll');
-    } else {
-      this.wrapperEl?.classList.remove('can-roll');
+    this.wrapperEl?.classList.toggle('can-roll', can);
+  }
+
+  public setPlayerTheme(color: string, accentGlow?: string): void {
+    if (this.cubeEl) {
+      this.cubeEl.className = `dice-3d-cube theme-${color.toUpperCase()}`;
+      if (accentGlow) {
+        this.cubeEl.style.setProperty('--dice-rim-glow', accentGlow);
+      } else {
+        this.cubeEl.style.removeProperty('--dice-rim-glow');
+      }
     }
   }
 
-  public setPlayerTheme(color: string): void {
-    if (this.cubeEl) {
-      this.cubeEl.className = `dice-3d-cube theme-${color.toUpperCase()}`;
-    }
+  public triggerExtraTurnGlow(): void {
+    if (!this.wrapperEl) return;
+    this.wrapperEl.classList.remove('extra-turn');
+    void this.wrapperEl.offsetWidth;
+    this.wrapperEl.classList.add('extra-turn');
+    setTimeout(() => {
+      this.wrapperEl?.classList.remove('extra-turn');
+    }, 640);
   }
 
   public getCurrentValue(): number {
     return this.currentValue;
   }
 
-  /**
-   * True 3D gravity-arc toss: continuous organic multi-axis spin across X/Y/Z
-   * landing squarely on `targetValue` with cushioned felt squash and natural wobble settle.
-   */
-  public rollTo(targetValue: number, onComplete?: () => void, speedMultiplier: number = 1): void {
+  private clearPendingRoll(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this.safetyTimer !== null) {
+      clearTimeout(this.safetyTimer);
+      this.safetyTimer = null;
+    }
+    if (this.landPulseTimer !== null) {
+      clearTimeout(this.landPulseTimer);
+      this.landPulseTimer = null;
     }
     if (this.visibilityResumeHandler) {
       document.removeEventListener('visibilitychange', this.visibilityResumeHandler);
       this.visibilityResumeHandler = null;
     }
-    this.wrapperEl?.classList.remove('rolling');
+    this.wrapperEl?.classList.remove('rolling', 'landed');
+  }
+
+  /**
+   * True 3D gravity-arc toss synchronized with GameEngine via getDiceRollDurationMs().
+   * Includes a wall-clock safety deadline so a single slow GPU frame never strands the die mid-air.
+   */
+  public rollTo(targetValue: number, onComplete?: () => void, speedMultiplier: number = 1): void {
+    this.clearPendingRoll();
     this.sceneEl.style.transform = '';
     this.sceneEl.style.transition = '';
     this.shadowEl.style.transform = '';
@@ -176,41 +201,72 @@ export class Dice3D {
     const startY = this.rotY;
     const startZ = this.rotZ;
 
-    // A readable full tumble on both axes. Extra revolutions created a blurry
-    // stacked-dice look at phone scale, so vary direction rather than count.
     const dirX = Math.random() > 0.25 ? 1 : -1;
     const dirY = Math.random() > 0.5 ? 1 : -1;
 
-    const revX = 360;
-    const revY = 360;
-
-    const endX = Math.round(startX / 360) * 360 + dirX * revX + target.x;
-    const endY = Math.round(startY / 360) * 360 + dirY * revY + target.y;
-    // A die settles with a roll and a cross-axis tumble. A third full-axis
-    // spin made the small mobile die look blurred and toy-like at launch.
+    const endX = Math.round(startX / 360) * 360 + dirX * 360 + target.x;
+    const endY = Math.round(startY / 360) * 360 + dirY * 360 + target.y;
     const endZ = Math.round(startZ / 360) * 360;
 
-    const safeSpeed = Number.isFinite(speedMultiplier) ? Math.max(0.75, Math.min(1.5, speedMultiplier)) : 1;
-    const totalDuration = Math.round(980 / safeSpeed);
-    const impactRatio = 0.72;
+    const totalDuration = getDiceRollDurationMs(speedMultiplier);
+    const impactRatio = DICE_IMPACT_RATIO;
     const isNarrow = typeof window !== 'undefined' && window.innerWidth < 900;
-    const peakHeight = isNarrow ? 18 : 28;
-    const reboundHeight = isNarrow ? 5 : 8;
+    const peakHeight = isNarrow ? 16 : 26;
+    const reboundHeight = isNarrow ? 4 : 6;
     let impactTriggered = false;
+    let completed = false;
+
+    const finishRoll = () => {
+      if (completed) return;
+      completed = true;
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      if (this.safetyTimer !== null) {
+        clearTimeout(this.safetyTimer);
+        this.safetyTimer = null;
+      }
+      if (this.visibilityResumeHandler) {
+        document.removeEventListener('visibilitychange', this.visibilityResumeHandler);
+        this.visibilityResumeHandler = null;
+      }
+      if (!impactTriggered) {
+        impactTriggered = true;
+        audio.playSfx('diceResult');
+        haptic.medium();
+      }
+      this.wrapperEl?.classList.remove('rolling');
+      this.applyRotation(endX, endY, endZ);
+      this.sceneEl.style.transform = '';
+      this.sceneEl.style.transition = '';
+      this.shadowEl.style.transform = '';
+      this.shadowEl.style.opacity = '';
+      this.isRolling = false;
+      this.wrapperEl?.setAttribute('aria-label', tr('diceFaceAria', { value: finalValue }));
+      this.wrapperEl?.classList.add('landed');
+      this.landPulseTimer = setTimeout(() => {
+        this.landPulseTimer = null;
+        this.wrapperEl?.classList.remove('landed');
+      }, 220);
+      if (onComplete) onComplete();
+    };
 
     const startTime = performance.now();
     const finishAfterBackgroundPause = () => {
-      if (document.visibilityState !== 'visible' || this.rafId === null) return;
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-      tick(performance.now());
+      if (document.visibilityState !== 'visible' || completed) return;
+      finishRoll();
     };
     this.visibilityResumeHandler = finishAfterBackgroundPause;
     this.sceneEl.style.transition = 'none';
     this.cubeEl.style.transition = 'none';
 
+    // Wall-clock guarantee: never leave the cube spinning past its scheduled landing moment
+    this.safetyTimer = setTimeout(finishRoll, totalDuration + 40);
+
     const tick = (now: number) => {
-      const elapsed = now - startTime;
+      if (completed) return;
+      const elapsed = Math.max(0, now - startTime);
       const t = Math.min(1, elapsed / totalDuration);
 
       let liftY = 0;
@@ -222,16 +278,16 @@ export class Dice3D {
 
       if (t < impactRatio) {
         const u = t / impactRatio;
-        // Parabolic gravity curve: explosive upward launch, brief apex hang, fast drop
-        liftY = -4 * peakHeight * u * (1 - u);
-
-        // Quartic ease-out angular velocity feels weighted & natural instead of robotic
-        const spinEase = 1 - Math.pow(1 - u, 2.7);
+        // Smooth parabolic arc peaking slightly earlier for weighty gravity feel
+        const arcU = Math.pow(u, 0.92);
+        liftY = -4 * peakHeight * arcU * (1 - arcU);
+        // Fast explosive release gliding silky-smooth into exact landing face
+        const spinEase = 1 - Math.pow(1 - u, 4);
         curX = startX + (endX - startX) * spinEase;
         curY = startY + (endY - startY) * spinEase;
-        curZ = startZ + (endZ - startZ) * spinEase;
+        curZ = startZ + (endZ - startZ) * spinEase + Math.sin(u * Math.PI) * (dirX * 14);
 
-        const airScale = 1 + 0.18 * Math.sin(u * Math.PI);
+        const airScale = 1 + 0.13 * Math.sin(u * Math.PI);
         scaleXZ = airScale;
         scaleY = airScale;
       } else {
@@ -242,34 +298,33 @@ export class Dice3D {
         }
 
         const b = (t - impactRatio) / (1 - impactRatio);
-        if (b < 0.24) {
+        if (b < 0.34) {
           // Cushioned felt impact compression
-          const impactPhase = b / 0.24;
-          const c = Math.sin(impactPhase * Math.PI);
+          const c = Math.sin((b / 0.34) * Math.PI);
           scaleXZ = 1 + 0.08 * c;
           scaleY = 1 - 0.1 * c;
-          liftY = 2 * c;
-          // A soft, zero-velocity impact wobble avoids a sudden direction flip.
-          const impactWobble = Math.sin(impactPhase * Math.PI) ** 2;
-          curX = endX + dirX * 5 * impactWobble;
-          curY = endY - dirY * 4 * impactWobble;
+          liftY = 1.4 * c;
+          const wobble = c * c;
+          curX = endX + dirX * 3.2 * wobble;
+          curY = endY - dirY * 2.2 * wobble;
+          curZ = endZ;
         } else {
-          // Secondary bounce & damped rolling settle with zero-velocity joins.
-          const h = (b - 0.24) / 0.76;
-          liftY = -4 * reboundHeight * h * (1 - h);
-          const settleEnvelope = Math.sin((h * Math.PI) / 2) * Math.pow(1 - h, 2);
-          const wobble = Math.sin(h * Math.PI * 2.2) * 11 * settleEnvelope;
-          curX = endX + dirX * wobble;
-          curY = endY + dirY * wobble * 0.55;
-          curZ = endZ + Math.sin(h * Math.PI * 2.2) * 3 * settleEnvelope;
+          // Silky damped harmonic rebound settling rock-solid on the face
+          const h = (b - 0.34) / 0.66;
+          const damping = Math.exp(-4.6 * h);
+          liftY = -4 * reboundHeight * h * (1 - h) * (1 - 0.35 * h);
+          const settle = Math.sin(h * Math.PI * 2.2) * damping * 4.5;
+          curX = endX + dirX * settle;
+          curY = endY + dirY * settle * 0.4;
+          curZ = endZ;
         }
       }
 
       const heightRatio = Math.min(1, Math.abs(liftY) / peakHeight);
-      const shadowScale = 1 - 0.48 * heightRatio;
-      const shadowOpacity = 0.88 - 0.6 * heightRatio;
+      const shadowScale = 1 - 0.42 * heightRatio;
+      const shadowOpacity = 0.88 - 0.52 * heightRatio;
 
-      this.sceneEl.style.transform = `translateY(${liftY.toFixed(2)}px) scale(${scaleXZ.toFixed(3)}, ${scaleY.toFixed(3)})`;
+      this.sceneEl.style.transform = `translate3d(0, ${liftY.toFixed(2)}px, 0) scale(${scaleXZ.toFixed(3)}, ${scaleY.toFixed(3)})`;
       this.shadowEl.style.transform = `scale(${shadowScale.toFixed(3)})`;
       this.shadowEl.style.opacity = shadowOpacity.toFixed(3);
       this.cubeEl.style.transform = `rotateX(${curX.toFixed(2)}deg) rotateY(${curY.toFixed(2)}deg) rotateZ(${curZ.toFixed(2)}deg)`;
@@ -277,20 +332,7 @@ export class Dice3D {
       if (t < 1) {
         this.rafId = requestAnimationFrame(tick);
       } else {
-        this.rafId = null;
-        document.removeEventListener('visibilitychange', finishAfterBackgroundPause);
-        if (this.visibilityResumeHandler === finishAfterBackgroundPause) {
-          this.visibilityResumeHandler = null;
-        }
-        this.wrapperEl?.classList.remove('rolling');
-        this.applyRotation(endX, endY, endZ);
-        this.sceneEl.style.transform = '';
-        this.sceneEl.style.transition = '';
-        this.shadowEl.style.transform = '';
-        this.shadowEl.style.opacity = '';
-        this.isRolling = false;
-        this.wrapperEl.setAttribute('aria-label', tr('diceFaceAria', { value: finalValue }));
-        if (onComplete) onComplete();
+        finishRoll();
       }
     };
 

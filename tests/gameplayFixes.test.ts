@@ -172,7 +172,7 @@ test('GameEngine rerollGuardianDice & nudgeGuardianDice emit DICE_ROLLED and nev
 
   RandomService.getInstance().forceNextRoll(6);
   engine2.rollDice();
-  await new Promise((r) => setTimeout(r, 360));
+  await new Promise((r) => setTimeout(r, 310));
   assert.equal(engine2.getState().phase, TurnPhase.SELECTING_PIECE, 'Must remain player turn for choice/tweak');
 
   // Nudge -1 turns 6 into 5 with all pieces in BASE -> 0 valid moves -> must emit DICE_ROLLED + NO_VALID_MOVES and advance cleanly
@@ -180,6 +180,7 @@ test('GameEngine rerollGuardianDice & nudgeGuardianDice emit DICE_ROLLED and nev
   assert.equal(nudged, true);
   assert.equal(engine2.getState().lastDiceValue, 5);
   assert.ok(diceRolledCount >= 2, 'nudgeGuardianDice must emit DICE_ROLLED');
+  await new Promise((r) => setTimeout(r, 340));
   assert.ok(noValidMovesCount >= 1, '0 valid moves after nudge must emit NO_VALID_MOVES');
 
   await new Promise((r) => setTimeout(r, 900));

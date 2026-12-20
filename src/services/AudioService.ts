@@ -123,30 +123,85 @@ const VICTORY_FANFARE_EFFECTS = new Set<SoundEffect>([
   'sfx_wyrm_win',
 ]);
 
+const FATALITY_EFFECTS = new Set<SoundEffect>([
+  'killScarab',
+  'killLeviathan',
+  'killPhoenix',
+  'killOni',
+  'killGolem',
+  'killWyrm',
+  'sfx_scarab_beam',
+  'sfx_fatality_temporal',
+  'sfx_leviathan_whirlpool',
+  'sfx_fatality_abyss',
+  'sfx_phoenix_supernova',
+  'sfx_fatality_supernova',
+  'sfx_oni_slam',
+  'sfx_fatality_kanabo',
+  'sfx_golem_implosion',
+  'sfx_fatality_gravity',
+  'sfx_wyrm_acid',
+  'sfx_fatality_acid',
+]);
+
+const GUARDIAN_MOVE_EFFECTS = new Set<SoundEffect>([
+  'sfx_scarab_dash',
+  'sfx_leviathan_wave',
+  'sfx_phoenix_flap',
+  'sfx_oni_stomp',
+  'sfx_golem_thud',
+  'sfx_wyrm_slither',
+]);
+
+const JUBILEE_EFFECTS = new Set<SoundEffect>([
+  'sfx_jubilee_chime',
+  'sfx_jubilee_splash',
+  'sfx_jubilee_firework',
+  'sfx_jubilee_roar',
+  'sfx_jubilee_crystal',
+  'sfx_jubilee_hiss',
+]);
+
+export const MAX_ACTIVE_SFX_VOICES = 14;
+
 export function getSfxDedupBucket(effect: SoundEffect): string {
   if (VICTORY_FANFARE_EFFECTS.has(effect)) return 'victory_fanfare';
+  if (FATALITY_EFFECTS.has(effect)) return 'fatality_fx';
+  if (GUARDIAN_MOVE_EFFECTS.has(effect)) return 'guardian_move_fx';
+  if (JUBILEE_EFFECTS.has(effect)) return 'jubilee_fx';
   return effect;
 }
 
 export function getDefaultSfxCooldownMs(effect: SoundEffect): number {
-  if (VICTORY_FANFARE_EFFECTS.has(effect)) return 750;
+  if (VICTORY_FANFARE_EFFECTS.has(effect)) return 900;
+  if (FATALITY_EFFECTS.has(effect)) return 650;
+  if (GUARDIAN_MOVE_EFFECTS.has(effect)) return 180;
+  if (JUBILEE_EFFECTS.has(effect)) return 260;
   switch (effect) {
     case 'pieceLand':
-      return 85;
+      return 95;
     case 'pieceMove':
-      return 60;
+      return 75;
     case 'safeTile':
-      return 220;
+      return 240;
     case 'boost':
       return 220;
+    case 'diceRoll':
+      return 180;
+    case 'diceResult':
+      return 140;
+    case 'capture':
+      return 180;
+    case 'confettiPop':
+      return 500;
     case 'button':
-      return 45;
+      return 55;
     case 'powerUse':
     case 'powerShieldBlock':
     case 'powerSwap':
-      return 120;
+      return 140;
     default:
-      return 40;
+      return 50;
   }
 }
 
@@ -179,6 +234,7 @@ export class AudioService {
   private sfxBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private lastSfxAtMs: Map<string, number> = new Map();
+  private activeSfxVoices = 0;
 
   // Web Audio Lookahead Scheduler State (prevents UI/Phaser frame jitter & audio stalls)
   private currentTheme: MusicTheme = 'MENU';
@@ -677,6 +733,31 @@ export class AudioService {
     noise.stop(startTime + duration + 0.01);
   }
 
+  private canSpawnSfxVoice(priority: boolean = false): boolean {
+    const cap = priority ? MAX_ACTIVE_SFX_VOICES + 4 : MAX_ACTIVE_SFX_VOICES;
+    return this.activeSfxVoices < cap;
+  }
+
+  private trackSfxNode(
+    source: AudioScheduledSourceNode,
+    nodesToDisconnect: AudioNode[]
+  ): void {
+    this.activeSfxVoices++;
+    let cleaned = false;
+    source.onended = () => {
+      if (cleaned) return;
+      cleaned = true;
+      this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
+      for (const n of nodesToDisconnect) {
+        try {
+          n.disconnect();
+        } catch {
+          // Ignore already disconnected nodes
+        }
+      }
+    };
+  }
+
   private scheduleTone(
     startTime: number,
     duration: number,
@@ -686,9 +767,10 @@ export class AudioService {
     wave: OscillatorType = 'sine',
     filterFreq?: number,
     filterType: BiquadFilterType = 'lowpass',
-    filterQ = 1.5
+    filterQ = 1.5,
+    priority = false
   ): void {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.canSpawnSfxVoice(priority)) return;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = wave;
@@ -699,6 +781,7 @@ export class AudioService {
     gain.gain.linearRampToValueAtTime(Math.max(0.001, peakGain), startTime + Math.min(0.025, duration * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
+    const nodes: AudioNode[] = [osc, gain];
     if (filterFreq) {
       const filt = this.ctx.createBiquadFilter();
       filt.type = filterType;
@@ -706,11 +789,13 @@ export class AudioService {
       filt.Q.setValueAtTime(filterQ, startTime);
       osc.connect(filt);
       filt.connect(gain);
+      nodes.push(filt);
     } else {
       osc.connect(gain);
     }
 
     gain.connect(this.getSfxTarget());
+    this.trackSfxNode(osc, nodes);
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
   }
@@ -722,9 +807,10 @@ export class AudioService {
     freqEnd: number,
     peakGain: number,
     filterType: BiquadFilterType = 'bandpass',
-    Q = 1.6
+    Q = 1.6,
+    priority = false
   ): void {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.canSpawnSfxVoice(priority)) return;
     const buf = this.getNoiseBuffer(duration + 0.05);
     if (!buf) return;
 
@@ -745,6 +831,7 @@ export class AudioService {
     src.connect(filt);
     filt.connect(gain);
     gain.connect(this.getSfxTarget());
+    this.trackSfxNode(src, [src, filt, gain]);
     src.start(startTime);
     src.stop(startTime + duration + 0.02);
   }
@@ -1087,13 +1174,10 @@ export class AudioService {
   }
 
   private triggerBoomNoise(now: number, masterVol: number, cutoffHz: number, duration: number): void {
-    if (!this.ctx) return;
-    const sampleCount = Math.floor(this.ctx.sampleRate * duration);
-    const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.32));
-    }
+    if (!this.ctx || !this.canSpawnSfxVoice(true)) return;
+    // Reuse pre-baked shared noise buffer so captures/fatalities never stall the main thread
+    const buffer = this.getNoiseBuffer(Math.max(1.0, duration));
+    if (!buffer) return;
 
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
@@ -1110,6 +1194,7 @@ export class AudioService {
     noise.connect(filter);
     filter.connect(nGain);
     nGain.connect(this.getSfxTarget());
+    this.trackSfxNode(noise, [noise, filter, nGain]);
     noise.start(now);
     noise.stop(now + duration);
   }

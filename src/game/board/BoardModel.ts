@@ -109,17 +109,18 @@ export class BoardModel {
       return { x: p.x, y: p.y, scale: 1.0 };
     }
 
-    // FINISHED - Center of the board (spread neatly in color triangle)
+    // FINISHED - Center Sanctuary (fanned neatly inside the player's royal triangular alcove)
     const center = this.gridToPixel(pathInfo.centerCoord.gridX, pathInfo.centerCoord.gridY);
     if (allPieces) {
       const finishedSameColor = allPieces.filter(
         (other) => other.state === PieceState.FINISHED && other.color === piece.color
       );
-      const idx = finishedSameColor.findIndex((other) => other.id === piece.id);
-      const offset = this.calculateCenterOffset(piece.color, idx);
-      return { x: center.x + offset.x, y: center.y + offset.y, scale: 0.82 };
+      const idx = Math.max(0, finishedSameColor.findIndex((other) => other.id === piece.id));
+      const offset = this.calculateCenterOffset(piece.color, idx, finishedSameColor.length);
+      return { x: center.x + offset.x, y: center.y + offset.y, scale: offset.scale };
     }
-    return { x: center.x, y: center.y, scale: 0.82 };
+    const fallback = this.calculateCenterOffset(piece.color, 0, 1);
+    return { x: center.x + fallback.x, y: center.y + fallback.y, scale: fallback.scale };
   }
 
   private calculateStackOffset(index: number, total: number): { x: number; y: number; scale: number } {
@@ -137,19 +138,58 @@ export class BoardModel {
     return { x, y, scale: 0.48 };
   }
 
-  private calculateCenterOffset(color: PlayerColor, index: number): { x: number; y: number } {
-    const d = 24;
-    const stepAcross = 18;
-    const stepDepth = 10;
+  public calculateCenterOffset(
+    color: PlayerColor,
+    index: number,
+    total: number = 1
+  ): { x: number; y: number; scale: number } {
+    const safeTotal = Math.max(1, Math.min(4, total));
+    const safeIdx = Math.max(0, Math.min(safeTotal - 1, index));
+
+    // Canonical local coordinates inside the bottom triangle alcove (depth > 0 away from crown radius ~29px)
+    let across = 0;
+    let depth = 49;
+    let scale = 0.72;
+
+    if (safeTotal === 1) {
+      across = 0;
+      depth = 52;
+      scale = 0.68;
+    } else if (safeTotal === 2) {
+      across = safeIdx === 0 ? -19 : 19;
+      depth = 51;
+      scale = 0.58;
+    } else if (safeTotal === 3) {
+      if (safeIdx === 0) {
+        across = 0;
+        depth = 47;
+        scale = 0.52;
+      } else {
+        across = safeIdx === 1 ? -28 : 28;
+        depth = 61;
+        scale = 0.5;
+      }
+    } else {
+      const slots: Array<[number, number]> = [
+        [-15, 45],
+        [15, 45],
+        [-34, 62],
+        [34, 62],
+      ];
+      across = slots[safeIdx][0];
+      depth = slots[safeIdx][1];
+      scale = 0.48;
+    }
+
     switch (color) {
       case PlayerColor.RED:
-        return { x: -d - (index % 2) * stepDepth, y: -9 + Math.floor(index / 2) * stepAcross };
+        return { x: -depth, y: across, scale };
       case PlayerColor.GREEN:
-        return { x: -9 + Math.floor(index / 2) * stepAcross, y: -d - (index % 2) * stepDepth };
+        return { x: across, y: -depth, scale };
       case PlayerColor.YELLOW:
-        return { x: d + (index % 2) * stepDepth, y: -9 + Math.floor(index / 2) * stepAcross };
+        return { x: depth, y: across, scale };
       case PlayerColor.BLUE:
-        return { x: -9 + Math.floor(index / 2) * stepAcross, y: d + (index % 2) * stepDepth };
+        return { x: across, y: depth, scale };
     }
   }
 

@@ -13,6 +13,7 @@ import {
 import { getGuardianConfig } from '../../game/board/guardians.config';
 import { createGuardianShowcaseCanvas, GuardianShowcaseController } from '../components/GuardianShowcaseCanvas';
 import type { FatalityPreviewController } from '../components/FatalityPreviewCanvas';
+import { formatMatchDuration } from '../../game/core/SavedMatch';
 import type { GameModeType } from '../../game/core/GameConfig';
 
 const MUSIC_ON_SVG = `
@@ -50,6 +51,52 @@ export function createMainMenu(): HTMLElement {
   const stats = storage.getStats();
   let selectedStyle: PieceStyleId = normalizePieceStyleId(storage.getPieceStyle());
   let selectedMode: GameModeType = 'Classic';
+  const savedMatch = storage.getSavedMatch();
+  const savedHuman = savedMatch
+    ? savedMatch.players.find((p) => p.type === 'HUMAN') || savedMatch.players[0]
+    : null;
+  const savedHumanGuardian = savedHuman ? getLocalizedGuardian(savedHuman.pieceStyle) : null;
+  const savedMatchModalHtml =
+    savedMatch && savedHuman && savedHumanGuardian
+      ? `
+    <div class="modal-backdrop open" id="resume-match-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
+      <div class="modal-card resume-match-card">
+        <div class="resume-match-header">
+          <div class="resume-guardian-avatar">
+            <img src="${getCreatureHeroPath(savedHuman.pieceStyle)}" alt="${savedHumanGuardian.name}" />
+          </div>
+          <div class="resume-match-head-copy">
+            <h3 class="modal-title" id="resume-modal-title">${t('resumeTitle')}</h3>
+            <span class="resume-mode-tag">${getLocalizedModeName(savedMatch.config.mode)} · ${savedHumanGuardian.name}</span>
+          </div>
+        </div>
+        <p class="modal-desc resume-modal-desc">${t('resumeDesc')}</p>
+        <div class="resume-stats-strip tabular-nums">
+          <div class="resume-stat-cell">
+            <span class="resume-stat-val">${savedMatch.currentTurn}</span>
+            <span class="resume-stat-lbl">${t('resumeTurnLabel')}</span>
+          </div>
+          <div class="resume-stat-cell">
+            <span class="resume-stat-val">${formatMatchDuration(savedMatch.elapsedMs)}</span>
+            <span class="resume-stat-lbl">${t('resumeTimeLabel')}</span>
+          </div>
+          <div class="resume-stat-cell">
+            <span class="resume-stat-val">${savedHuman.stats.piecesCaptured}</span>
+            <span class="resume-stat-lbl">${t('resumeKillsLabel')}</span>
+          </div>
+          <div class="resume-stat-cell">
+            <span class="resume-stat-val">${savedHuman.stats.piecesLost ?? 0}</span>
+            <span class="resume-stat-lbl">${t('resumeDeathsLabel')}</span>
+          </div>
+        </div>
+        <div class="modal-actions resume-modal-actions">
+          <button type="button" class="btn-primary" id="btn-resume-saved-match">${t('resumeBtn')}</button>
+          <button type="button" class="btn-secondary" id="btn-discard-saved-match">${t('resumeDiscardBtn')}</button>
+        </div>
+      </div>
+    </div>
+  `
+      : '';
 
   const initials =
     playerName
@@ -272,6 +319,7 @@ export function createMainMenu(): HTMLElement {
         </div>
       </div>
     </div>
+    ${savedMatchModalHtml}
   `;
 
   const showcaseMount = container.querySelector('#guardian-showcase-mount') as HTMLElement;
@@ -385,6 +433,31 @@ export function createMainMenu(): HTMLElement {
 
   bindGuardianListeners();
   mountShowcaseCanvas();
+
+  // Warm fatality portraits and pedestal-free Phoenix strip during idle time
+  window.setTimeout(() => {
+    void import('../components/FatalityPreviewCanvas')
+      .then((mod) => mod.preloadFatalityAssets(selectedStyle))
+      .catch(() => undefined);
+  }, 350);
+
+  const resumeModal = container.querySelector('#resume-match-modal') as HTMLElement | null;
+  if (resumeModal && savedMatch) {
+    container.querySelector('#btn-resume-saved-match')?.addEventListener('click', () => {
+      audio.playSfx('button');
+      haptic.medium();
+      resumeModal.classList.remove('open');
+      nav.navigate('GAME', { resumeSnapshot: savedMatch });
+    });
+
+    container.querySelector('#btn-discard-saved-match')?.addEventListener('click', () => {
+      audio.playSfx('button');
+      haptic.light();
+      storage.clearSavedMatch();
+      resumeModal.classList.remove('open');
+      window.setTimeout(() => resumeModal.remove(), 220);
+    });
+  }
 
   container.querySelectorAll<HTMLButtonElement>('.realms-mode-option').forEach((button) => {
     button.addEventListener('click', () => {

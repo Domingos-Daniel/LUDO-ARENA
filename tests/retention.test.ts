@@ -27,6 +27,8 @@ test('Guardian Dice reroll e nudge ajustam valor e consomem cargas', async () =>
   assert.equal(p1.guardianDiceCharges, 2);
   assert.equal(engine.getState().lastDiceValue, 5);
 
+  // Wait for nudge roll animation to settle back to SELECTING_PIECE before rerolling
+  await new Promise((r) => setTimeout(r, 600));
   const successReroll = engine.rerollGuardianDice();
   assert.equal(successReroll, true);
   assert.equal(p1.guardianDiceCharges, 1);

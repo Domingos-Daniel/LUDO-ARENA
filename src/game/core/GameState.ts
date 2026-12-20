@@ -11,6 +11,8 @@ export enum TurnPhase {
   GAME_OVER = 'GAME_OVER',
 }
 
+export type DiceRollHistogram = [number, number, number, number, number, number];
+
 export interface GameState {
   config: GameConfig;
   players: Player[];
@@ -23,6 +25,8 @@ export interface GameState {
   winnerPlayerId: string | null;
   finishRankings: string[]; // Player IDs in order of finish
   turnTimeRemaining: number;
+  elapsedMs: number;
+  diceRolls: DiceRollHistogram;
   history: Array<{
     turn: number;
     playerId: string;

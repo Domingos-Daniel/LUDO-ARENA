@@ -1,5 +1,90 @@
 import type { GuardianId } from '../../game/board/guardians.config';
 
+interface GlowSprites {
+  emberYellow: HTMLCanvasElement;
+  emberOrange: HTMLCanvasElement;
+  emberRed: HTMLCanvasElement;
+  acidFume: HTMLCanvasElement;
+  violetSpark: HTMLCanvasElement;
+  seaMist: HTMLCanvasElement;
+  sandPlume: HTMLCanvasElement;
+  ashSmoke: HTMLCanvasElement;
+}
+
+let cachedGlowSprites: GlowSprites | null = null;
+
+function makeGlowSprite(size: number, stops: Array<[number, string]>): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gctx = c.getContext('2d');
+  if (gctx) {
+    const r = size * 0.5;
+    const grad = gctx.createRadialGradient(r, r, 0.5, r, r, r);
+    for (const [offset, color] of stops) {
+      grad.addColorStop(offset, color);
+    }
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, size, size);
+  }
+  return c;
+}
+
+function getGlowSprites(): GlowSprites | null {
+  if (typeof document === 'undefined') return null;
+  if (!cachedGlowSprites) {
+    cachedGlowSprites = {
+      emberYellow: makeGlowSprite(48, [
+        [0, '#fffbeb'],
+        [0.24, '#fde047'],
+        [0.58, 'rgba(249, 115, 22, 0.35)'],
+        [1, 'rgba(234, 88, 12, 0)'],
+      ]),
+      emberOrange: makeGlowSprite(48, [
+        [0, '#fff7ed'],
+        [0.28, '#fb923c'],
+        [0.64, 'rgba(194, 65, 12, 0.32)'],
+        [1, 'rgba(154, 52, 18, 0)'],
+      ]),
+      emberRed: makeGlowSprite(48, [
+        [0, '#fee2e2'],
+        [0.28, '#ef4444'],
+        [0.64, 'rgba(127, 29, 29, 0.34)'],
+        [1, 'rgba(69, 10, 10, 0)'],
+      ]),
+      acidFume: makeGlowSprite(72, [
+        [0, 'rgba(190, 242, 100, 0.32)'],
+        [0.36, 'rgba(101, 163, 13, 0.2)'],
+        [0.72, 'rgba(40, 68, 18, 0.1)'],
+        [1, 'rgba(18, 32, 8, 0)'],
+      ]),
+      violetSpark: makeGlowSprite(42, [
+        [0, '#ffffff'],
+        [0.28, 'rgba(216, 180, 254, 0.78)'],
+        [0.68, 'rgba(147, 51, 234, 0.26)'],
+        [1, 'rgba(88, 28, 135, 0)'],
+      ]),
+      seaMist: makeGlowSprite(72, [
+        [0, 'rgba(240, 249, 255, 0.56)'],
+        [0.34, 'rgba(186, 230, 253, 0.26)'],
+        [0.68, 'rgba(56, 189, 248, 0.08)'],
+        [1, 'rgba(12, 74, 110, 0)'],
+      ]),
+      sandPlume: makeGlowSprite(84, [
+        [0, 'rgba(234, 198, 130, 0.22)'],
+        [0.45, 'rgba(180, 130, 62, 0.12)'],
+        [1, 'rgba(92, 58, 20, 0)'],
+      ]),
+      ashSmoke: makeGlowSprite(72, [
+        [0, 'rgba(28, 18, 16, 0.42)'],
+        [0.5, 'rgba(42, 22, 18, 0.18)'],
+        [1, 'rgba(12, 6, 6, 0)'],
+      ]),
+    };
+  }
+  return cachedGlowSprites;
+}
+
 interface Particle {
   x: number;
   y: number;
@@ -34,14 +119,13 @@ interface BoltSegment {
 }
 
 /**
- * Shared full-viewport (or preview-canvas) 60fps elemental takeover renderer
- * so every Fatality visibly transforms the ENTIRE screen:
- * - void-leviathan: tsunami / full-screen ocean flood
- * - venomous-wyrm: melting viscous acid dripping down the screen
- * - chrono-scarab: swirling golden dust/sandstorm + clockwork gears
- * - solar-phoenix: roaring inferno fire curtains & embers
- * - shadow-oni: seismic cracks, purple lightning & rock debris
- * - astral-golem: gravity singularity vortex & shattering amethyst shards
+ * Full-viewport (or preview-canvas) atmospheric cinematic VFX takeover:
+ * - void-leviathan: layered pelagic surge, breaking whitewater foam sheets, mist & caustics
+ * - venomous-wyrm: etched scorched corrosion rims, organic tapered acid rivulets & sulfur vapor
+ * - chrono-scarab: volumetric desert sandstorm veil, beveled bronze gears, astrolabe & grit streaks
+ * - solar-phoenix: billowing tapered flame tongues, ash plumes & velocity-aligned incandescent embers
+ * - shadow-oni: fractal midpoint lightning, deep-etched basalt fissures & faceted rock splinters
+ * - astral-golem: chromatic gravitational lensing rings, inward star streaks & dual-facet crystal shards
  */
 export function renderElementalTakeover(
   ctx: CanvasRenderingContext2D,
@@ -56,10 +140,9 @@ export function renderElementalTakeover(
   preserveCenterClear: boolean = false
 ): void {
   const p = Math.max(0, Math.min(1, progress));
-  // Smooth dramatic envelope: quick build, long saturated climax, crisp fade-out
-  const fadeIn = Math.min(1, p / 0.18);
+  const fadeIn = Math.min(1, p / 0.16);
   const fadeOut = p > 0.84 ? Math.max(0, 1 - (p - 0.84) / 0.16) : 1;
-  const intensity = fadeIn * fadeOut * (reduced ? 0.48 : 0.9);
+  const intensity = fadeIn * fadeOut * (reduced ? 0.5 : 0.92);
   if (intensity <= 0.005) return;
 
   ctx.save();
@@ -86,7 +169,7 @@ export function renderElementalTakeover(
   }
 
   // Carve a soft spotlight window over the center duel zone on the full-screen overlay
-  // so sand, acid, water, fire, and shards frame the action without obscuring the kill sprites.
+  // so atmospheric FX frame the action without obscuring the kill sprites.
   if (preserveCenterClear) {
     ctx.globalCompositeOperation = 'destination-out';
     const cx = w * 0.5;
@@ -112,115 +195,149 @@ function drawTsunamiFlood(
   intensity: number,
   particles: Particle[]
 ): void {
-  // Flood rises along lower & side arena while keeping central combat crystal clear
-  const surge = p < 0.56 ? easeOutCubic(p / 0.56) : Math.max(0.12, 1 - easeInCubic((p - 0.56) / 0.44) * 0.88);
-  const waterline = h * (1.0 - surge * 0.48);
+  const sprites = getGlowSprites();
+  const surge = p < 0.54 ? easeOutCubic(p / 0.54) : Math.max(0.14, 1 - easeInCubic((p - 0.54) / 0.46) * 0.86);
+  const waterline = h * (1.0 - surge * 0.46);
 
-  // Submerged deep-ocean tint around outer vignette only
-  const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, w * 0.18, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-  vig.addColorStop(0, `rgba(14, 116, 144, ${0.03 * intensity})`);
-  vig.addColorStop(0.62, `rgba(7, 56, 86, ${0.28 * intensity})`);
-  vig.addColorStop(1, `rgba(3, 24, 42, ${0.58 * intensity})`);
+  // Pelagic abyssal atmosphere darkening outer edges with cold teal rim
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, Math.min(w, h) * 0.18, w * 0.5, h * 0.5, Math.max(w, h) * 0.76);
+  vig.addColorStop(0, `rgba(6, 78, 102, ${0.03 * intensity})`);
+  vig.addColorStop(0.58, `rgba(5, 42, 68, ${0.34 * intensity})`);
+  vig.addColorStop(1, `rgba(2, 16, 30, ${0.68 * intensity})`);
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
-  // Three translucent rolling ocean wave swells framing the lower half
+  // Soft horizontally feathered underwater caustic shafts descending diagonally
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (let i = 0; i < 6; i++) {
+    const bx = ((i + 0.35) / 6) * w + Math.sin(t * 0.9 + i * 1.45) * w * 0.04;
+    const beamW = 58 + (i % 3) * 34;
+    const beamH = h * (0.62 + (i % 2) * 0.24);
+    const angle = 0.24 + Math.sin(t * 0.45 + i) * 0.04;
+    ctx.save();
+    ctx.translate(bx, -20);
+    ctx.rotate(-angle);
+    const rayX = ctx.createLinearGradient(-beamW * 0.5, 0, beamW * 0.5, 0);
+    rayX.addColorStop(0, 'rgba(56, 189, 248, 0)');
+    rayX.addColorStop(0.28, `rgba(125, 211, 252, ${0.065 * intensity})`);
+    rayX.addColorStop(0.5, `rgba(224, 242, 254, ${0.13 * intensity})`);
+    rayX.addColorStop(0.72, `rgba(56, 189, 248, ${0.055 * intensity})`);
+    rayX.addColorStop(1, 'rgba(14, 116, 144, 0)');
+    ctx.fillStyle = rayX;
+    ctx.fillRect(-beamW * 0.5, 0, beamW, beamH);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Soft vertical atmospheric fade mask to dissolve lower ends of caustic shafts seamlessly
+  const rayFade = ctx.createLinearGradient(0, 0, 0, h * 0.56);
+  rayFade.addColorStop(0, 'rgba(2, 16, 30, 0)');
+  rayFade.addColorStop(1, `rgba(2, 16, 30, ${0.18 * intensity})`);
+  ctx.fillStyle = rayFade;
+  ctx.fillRect(0, 0, w, h * 0.56);
+
+  // Four layered asymmetric breaking ocean swells (steep crest, choppy harmonics)
   const layers = [
-    { offsetY: -h * 0.04, amp: h * 0.028, freq: 2.1, speed: 3.1, alpha: 0.28, top: 'rgba(56, 189, 248, 0.52)', bot: 'rgba(8, 56, 86, 0.62)' },
-    { offsetY: 0, amp: h * 0.034, freq: 1.7, speed: 4.3, alpha: 0.36, top: 'rgba(14, 165, 233, 0.56)', bot: 'rgba(6, 40, 68, 0.66)' },
-    { offsetY: h * 0.04, amp: h * 0.024, freq: 2.5, speed: 5.4, alpha: 0.34, top: 'rgba(20, 184, 166, 0.48)', bot: 'rgba(3, 26, 46, 0.7)' },
+    { offsetY: -h * 0.055, amp: h * 0.028, freq: 2.3, speed: 2.8, alpha: 0.42, top: 'rgba(14, 116, 144, 0.52)', mid: 'rgba(6, 56, 86, 0.72)', bot: 'rgba(2, 20, 38, 0.85)' },
+    { offsetY: -h * 0.012, amp: h * 0.036, freq: 1.75, speed: 3.9, alpha: 0.56, top: 'rgba(20, 148, 178, 0.56)', mid: 'rgba(7, 68, 98, 0.78)', bot: 'rgba(2, 22, 42, 0.9)' },
+    { offsetY: h * 0.028, amp: h * 0.03, freq: 2.6, speed: 5.0, alpha: 0.62, top: 'rgba(34, 168, 198, 0.58)', mid: 'rgba(5, 52, 78, 0.82)', bot: 'rgba(2, 16, 34, 0.94)' },
+    { offsetY: h * 0.068, amp: h * 0.02, freq: 3.4, speed: 6.1, alpha: 0.58, top: 'rgba(13, 148, 136, 0.46)', mid: 'rgba(4, 38, 60, 0.86)', bot: 'rgba(1, 12, 26, 0.96)' },
   ];
 
-  for (const layer of layers) {
-    ctx.save();
-    ctx.globalAlpha = intensity * layer.alpha;
-    const pts: Array<{ x: number; y: number }> = [];
-    const steps = 40;
+  layers.forEach((layer, lIdx) => {
+    const pts: Array<{ x: number; y: number; crestFactor: number }> = [];
+    const steps = 48;
     for (let i = 0; i <= steps; i++) {
       const rx = i / steps;
       const x = rx * w;
-      const crest =
-        Math.sin(rx * Math.PI * layer.freq + t * layer.speed) * layer.amp +
-        Math.sin(rx * Math.PI * (layer.freq * 2.3) - t * layer.speed * 0.6) * (layer.amp * 0.35);
-      const tilt = (0.5 - rx) * h * 0.07 * Math.sin(p * Math.PI);
-      pts.push({ x, y: waterline + layer.offsetY + crest + tilt });
+      const baseWave = Math.sin(rx * Math.PI * layer.freq + t * layer.speed + lIdx * 1.1);
+      // Trochoid sharpening makes wave peaks look like realistic breaking water instead of gentle sine hills
+      const sharpPeak = Math.sign(baseWave) * Math.pow(Math.abs(baseWave), 0.78);
+      const chop = Math.sin(rx * Math.PI * (layer.freq * 3.1) - t * layer.speed * 0.85) * 0.24;
+      const micro = Math.cos(rx * Math.PI * (layer.freq * 6.2) + t * layer.speed * 1.4) * 0.09;
+      const tilt = (0.5 - rx) * h * 0.08 * Math.sin(p * Math.PI);
+      const y = waterline + layer.offsetY + (sharpPeak + chop + micro) * layer.amp + tilt;
+      pts.push({ x, y, crestFactor: Math.max(0, -(sharpPeak + chop)) });
     }
 
+    ctx.save();
+    ctx.globalAlpha = intensity * layer.alpha;
     ctx.beginPath();
-    ctx.moveTo(0, h + 16);
-    ctx.lineTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length - 1; i++) {
-      const midX = (pts[i].x + pts[i + 1].x) * 0.5;
-      const midY = (pts[i].y + pts[i + 1].y) * 0.5;
-      ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
-    }
-    ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
-    ctx.lineTo(w, h + 16);
+    ctx.moveTo(0, h + 20);
+    pts.forEach((pt) => ctx.lineTo(pt.x, pt.y));
+    ctx.lineTo(w, h + 20);
     ctx.closePath();
 
-    const grad = ctx.createLinearGradient(0, waterline - 60, 0, h);
+    const grad = ctx.createLinearGradient(0, waterline - 48, 0, h);
     grad.addColorStop(0, layer.top);
-    grad.addColorStop(0.24, 'rgba(14, 116, 144, 0.72)');
+    grad.addColorStop(0.28, layer.mid);
     grad.addColorStop(1, layer.bot);
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Soft frothy white seafoam ribbon along the rolling crest
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length - 1; i++) {
-      const midX = (pts[i].x + pts[i + 1].x) * 0.5;
-      const midY = (pts[i].y + pts[i + 1].y) * 0.5;
-      ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+    // Directional underwater current streaks inside the wave body
+    ctx.strokeStyle = `rgba(186, 230, 253, ${0.14 * intensity})`;
+    ctx.lineWidth = 1.2;
+    for (let s = 0; s < 5; s++) {
+      const sy = waterline + layer.offsetY + 26 + s * (h * 0.055);
+      if (sy > h) continue;
+      const sx = ((t * (180 + lIdx * 45 + s * 22) + s * 170) % (w + 260)) - 130;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + 55, sy + Math.sin(t * 3 + s) * 5, sx + 120, sy + 2);
+      ctx.stroke();
     }
-    ctx.strokeStyle = `rgba(224, 242, 254, ${0.42 * intensity})`;
-    ctx.lineWidth = Math.max(8, Math.round(h * 0.022));
-    ctx.lineCap = 'round';
-    ctx.stroke();
 
-    ctx.strokeStyle = `rgba(255, 255, 255, ${0.78 * intensity})`;
-    ctx.lineWidth = Math.max(2.5, Math.round(h * 0.006));
+    // Feathered seafoam mist sheets along breaking crests (no flat cartoon tubes!)
+    if (sprites?.seaMist) {
+      for (let i = 1; i < pts.length - 1; i += 2) {
+        const pt = pts[i];
+        const strength = 0.22 + pt.crestFactor * 0.68;
+        const rMist = (16 + pt.crestFactor * 28) * (lIdx === 0 ? 0.85 : 1.05);
+        ctx.globalAlpha = intensity * Math.min(0.85, strength * (lIdx === 2 ? 0.88 : 0.62));
+        ctx.drawImage(sprites.seaMist, pt.x - rMist, pt.y - rMist * 0.55, rMist * 2, rMist * 1.15);
+      }
+    }
+
+    // Razor-fine translucent whitewater crest rim
+    ctx.globalAlpha = intensity * 0.55;
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.76)';
+    ctx.lineWidth = lIdx === 2 ? 1.8 : 1.2;
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
     ctx.stroke();
     ctx.restore();
-  }
+  });
 
-  // Diagonal caustic light rays shimmering softly underwater
+  // Directional sea-spray mist & wind-whipped water streaks (no round cartoon bubbles!)
   ctx.save();
-  ctx.globalCompositeOperation = 'screen';
-  for (let i = 0; i < 5; i++) {
-    const bx = ((i + 0.25) / 5) * w + Math.sin(t * 1.4 + i) * w * 0.04;
-    const beamGrad = ctx.createLinearGradient(bx, 0, bx + w * 0.14, h);
-    beamGrad.addColorStop(0, `rgba(186, 230, 253, ${0.18 * intensity})`);
-    beamGrad.addColorStop(0.7, `rgba(56, 189, 248, ${0.06 * intensity})`);
-    beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(bx - 16, 0);
-    ctx.lineTo(bx + 36, 0);
-    ctx.lineTo(bx + w * 0.2, h);
-    ctx.lineTo(bx + w * 0.04, h);
-    ctx.closePath();
-    ctx.fill();
+  for (const pt of particles) {
+    const a = pt.alpha * intensity;
+    if (pt.extra === 1 && sprites?.seaMist) {
+      const r = pt.size * 2.2;
+      ctx.globalAlpha = a * 0.42;
+      ctx.drawImage(sprites.seaMist, pt.x - r, pt.y - r * 0.72, r * 2, r * 1.44);
+    } else {
+      // Fine motion-blurred water droplet streak aligned to velocity vector
+      const spd = Math.hypot(pt.vx, pt.vy) || 1;
+      const nx = pt.vx / spd;
+      const ny = pt.vy / spd;
+      const len = Math.max(4, Math.min(20, spd * 0.065));
+      ctx.globalAlpha = a * 0.78;
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = Math.max(0.9, pt.size * 0.28);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pt.x - nx * len, pt.y - ny * len);
+      ctx.lineTo(pt.x + nx * 2, pt.y + ny * 2);
+      ctx.stroke();
+    }
   }
   ctx.restore();
-
-  // Rising bubbles & spray puffs
-  for (const pt of particles) {
-    ctx.save();
-    ctx.globalAlpha = pt.alpha * intensity * 0.9;
-    ctx.strokeStyle = 'rgba(224,242,254,0.85)';
-    ctx.fillStyle = pt.color;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.beginPath();
-    ctx.arc(pt.x - pt.size * 0.3, pt.y - pt.size * 0.3, Math.max(1, pt.size * 0.24), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
 }
 
 function drawAcidMelt(
@@ -233,121 +350,196 @@ function drawAcidMelt(
   particles: Particle[],
   acidDrips: AcidDrip[]
 ): void {
-  // Edge-heavy toxic vignette so the acid frames & melts the perimeter while keeping the Wyrm & victim crystal clear
-  const washGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.18, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
-  washGrad.addColorStop(0, `rgba(132, 204, 22, ${0.02 * intensity})`);
-  washGrad.addColorStop(0.58, `rgba(63, 98, 18, ${0.22 * intensity})`);
-  washGrad.addColorStop(1, `rgba(20, 44, 8, ${0.56 * intensity})`);
+  const sprites = getGlowSprites();
+
+  // Corrosive dark olive-charcoal atmosphere around outer rim
+  const washGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.18, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  washGrad.addColorStop(0, `rgba(60, 92, 16, ${0.02 * intensity})`);
+  washGrad.addColorStop(0.58, `rgba(28, 48, 10, ${0.3 * intensity})`);
+  washGrad.addColorStop(1, `rgba(10, 20, 6, ${0.68 * intensity})`);
   ctx.fillStyle = washGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Smooth glossy melting acid pool across top edge
-  const meltProgress = p < 0.72 ? easeOutCubic(p / 0.72) : 1 - ((p - 0.72) / 0.28) * 0.35;
-  const topBand = h * (0.04 + meltProgress * 0.06);
+  const meltProgress = p < 0.74 ? easeOutCubic(p / 0.74) : 1 - ((p - 0.74) / 0.26) * 0.32;
+  const topBand = h * (0.028 + meltProgress * 0.052);
 
+  // Organic feathered dark corrosion seam melting downward from upper edge (no hard flat bar)
   ctx.save();
-  ctx.globalAlpha = Math.min(0.82, intensity * 0.86);
+  ctx.globalAlpha = intensity * 0.92;
+  const topFade = ctx.createLinearGradient(0, 0, 0, topBand * 2.1);
+  topFade.addColorStop(0, 'rgba(12, 22, 6, 0.92)');
+  topFade.addColorStop(0.45, 'rgba(42, 68, 12, 0.54)');
+  topFade.addColorStop(1, 'rgba(63, 98, 18, 0)');
+  ctx.fillStyle = topFade;
+  ctx.fillRect(0, 0, w, topBand * 2.1);
 
-  // Top viscous curtain with smooth wavy lower lip
-  const poolGrad = ctx.createLinearGradient(0, 0, 0, topBand + h * 0.08);
-  poolGrad.addColorStop(0, '#a3e635');
-  poolGrad.addColorStop(0.55, '#65a30d');
-  poolGrad.addColorStop(1, '#4d7c0f');
-  ctx.fillStyle = poolGrad;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(w, 0);
-  ctx.lineTo(w, topBand);
-  const waveSteps = 32;
-  for (let i = waveSteps; i >= 0; i--) {
-    const rx = i / waveSteps;
-    const x = rx * w;
-    const y = topBand + Math.sin(rx * Math.PI * 6 + t * 2.2) * h * 0.018 + Math.cos(rx * Math.PI * 11 - t * 1.4) * h * 0.01;
-    ctx.lineTo(x, y);
+  // Subtle creeping acid fume clouds along the upper edge where corrosion boils
+  if (sprites?.acidFume) {
+    for (let i = 0; i < 8; i++) {
+      const fx = ((i + 0.5) / 8) * w + Math.sin(t * 0.9 + i * 2.1) * 26;
+      const fy = topBand * (0.45 + 0.35 * Math.sin(t * 1.2 + i));
+      const fr = 48 + (i % 3) * 24;
+      ctx.globalAlpha = intensity * 0.36;
+      ctx.drawImage(sprites.acidFume, fx - fr, fy - fr * 0.65, fr * 2, fr * 1.3);
+    }
   }
-  ctx.closePath();
-  ctx.fill();
+  ctx.globalAlpha = intensity * 0.92;
 
-  // Thick, smooth, rounded slime tendrils oozing down the glass!
-  ctx.lineCap = 'round';
+  // Irregular sinuous corrosive venom rivulets with dark scorched halos and translucent glowing veins
   for (const drip of acidDrips) {
     const dx = drip.xRatio * w;
+    const isOuter = drip.xRatio < 0.28 || drip.xRatio > 0.72;
     const reach =
-      topBand +
-      (drip.baseLen + drip.maxLen * meltProgress * (0.9 + 0.1 * Math.sin(t * drip.speed + drip.phase))) * h;
-    const dripW = Math.max(10, drip.bulb * 1.75);
+      topBand * 0.65 +
+      (drip.baseLen + drip.maxLen * meltProgress * (0.86 + 0.14 * Math.sin(t * drip.speed + drip.phase))) * h;
+    const segCount = 10;
+    const halfTop = Math.max(4.5, drip.bulb * 0.95);
+    const leftPts: Array<{ x: number; y: number }> = [];
+    const rightPts: Array<{ x: number; y: number }> = [];
 
-    // Soft dark-green rim shadow for depth against the board
-    ctx.strokeStyle = 'rgba(20, 44, 8, 0.45)';
-    ctx.lineWidth = dripW + 6;
-    ctx.beginPath();
-    ctx.moveTo(dx, Math.max(0, topBand - 14));
-    ctx.lineTo(dx + Math.sin(t * 1.8 + drip.phase) * 4, reach + 3);
-    ctx.stroke();
+    for (let s = 0; s <= segCount; s++) {
+      const u = s / segCount;
+      const y = Math.max(0, u * reach);
+      const wobble =
+        Math.sin(u * 9.5 + drip.phase * 1.7 + t * 1.15) * (isOuter ? 4.2 : 2.6) * u +
+        Math.cos(u * 17 - drip.phase) * 1.1 * u;
+      // Pinch slightly then widen gently near the heavy clinging tip before tapering to 0
+      const taper =
+        u < 0.76
+          ? Math.pow(1 - u * 0.82, 1.35)
+          : u < 0.92
+            ? 0.24 + Math.sin(((u - 0.76) / 0.16) * Math.PI) * 0.18
+            : Math.max(0.02, (1 - u) * 2.8);
+      const hw = halfTop * taper;
+      leftPts.push({ x: dx + wobble - hw, y });
+      rightPts.push({ x: dx + wobble + hw, y });
+    }
 
-    // Outer translucent toxic glow
-    ctx.strokeStyle = 'rgba(132, 204, 22, 0.9)';
-    ctx.lineWidth = dripW;
+    // Soft burnt halo diffusing outward into the dark surface
+    ctx.save();
+    ctx.globalAlpha = intensity * 0.44;
+    ctx.fillStyle = 'rgba(10, 20, 4, 0.75)';
     ctx.beginPath();
-    ctx.moveTo(dx, Math.max(0, topBand - 16));
-    ctx.lineTo(dx + Math.sin(t * 1.8 + drip.phase) * 4, reach);
-    ctx.stroke();
+    ctx.moveTo(leftPts[0].x - 5, 0);
+    for (let s = 1; s < leftPts.length; s++) ctx.lineTo(leftPts[s].x - 4 * (1 - s / segCount * 0.5), leftPts[s].y);
+    for (let s = rightPts.length - 1; s >= 0; s--) ctx.lineTo(rightPts[s].x + 4 * (1 - s / segCount * 0.5), rightPts[s].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
 
-    // Bright viscous inner lime sheen
-    ctx.strokeStyle = 'rgba(217, 249, 157, 0.72)';
-    ctx.lineWidth = Math.max(3, dripW * 0.36);
+    // Organic venom body (deep olive-black edges -> luminous chartreuse center)
+    const rivGrad = ctx.createLinearGradient(dx, 0, dx, reach);
+    rivGrad.addColorStop(0, 'rgba(28, 48, 8, 0.88)');
+    rivGrad.addColorStop(0.32, 'rgba(63, 98, 18, 0.82)');
+    rivGrad.addColorStop(0.76, 'rgba(132, 204, 22, 0.78)');
+    rivGrad.addColorStop(1, 'rgba(217, 249, 157, 0.88)');
+    ctx.fillStyle = rivGrad;
     ctx.beginPath();
-    ctx.moveTo(dx - dripW * 0.14, Math.max(0, topBand - 10));
-    ctx.lineTo(dx - dripW * 0.12 + Math.sin(t * 1.8 + drip.phase) * 4, reach - dripW * 0.35);
-    ctx.stroke();
-
-    // Bulbous hanging droplet bead at bottom of each tendril
-    const tipX = dx + Math.sin(t * 1.8 + drip.phase) * 4;
-    const rBulb = dripW * 0.64;
-    ctx.fillStyle = '#bef264';
-    ctx.beginPath();
-    ctx.ellipse(tipX, reach, rBulb, rBulb * 1.24, 0, 0, Math.PI * 2);
+    ctx.moveTo(leftPts[0].x, 0);
+    for (let s = 1; s < leftPts.length; s++) ctx.lineTo(leftPts[s].x, leftPts[s].y);
+    for (let s = rightPts.length - 1; s >= 0; s--) ctx.lineTo(rightPts[s].x, rightPts[s].y);
+    ctx.closePath();
     ctx.fill();
 
-    // Specular glossy highlight dot on the liquid droplet
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-    ctx.beginPath();
-    ctx.ellipse(tipX - rBulb * 0.28, reach - rBulb * 0.35, Math.max(1.8, rBulb * 0.22), Math.max(2.6, rBulb * 0.35), -0.25, 0, Math.PI * 2);
-    ctx.fill();
+    // Soft acid vapor glow near the dripping tip
+    if (sprites?.acidFume && isOuter) {
+      const tipPt = leftPts[leftPts.length - 1];
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = intensity * 0.28;
+      ctx.drawImage(sprites.acidFume, tipPt.x - 18, tipPt.y - 18, 36, 36);
+      ctx.restore();
+    }
+
+    // Detached falling venomous micro-streak along outer columns
+    if (isOuter) {
+      const dropPhase = (t * drip.speed * 0.62 + drip.phase) % 1;
+      const tipX = (leftPts[leftPts.length - 1].x + rightPts[rightPts.length - 1].x) * 0.5;
+      const dropY = reach + dropPhase * h * 0.24;
+      if (dropY < h) {
+        const dropGrad = ctx.createLinearGradient(tipX, dropY - 12, tipX, dropY + 2);
+        dropGrad.addColorStop(0, 'rgba(132, 204, 22, 0)');
+        dropGrad.addColorStop(0.7, `rgba(163, 230, 53, ${(1 - dropPhase) * 0.65})`);
+        dropGrad.addColorStop(1, `rgba(236, 252, 203, ${(1 - dropPhase) * 0.9})`);
+        ctx.fillStyle = dropGrad;
+        ctx.beginPath();
+        ctx.moveTo(tipX, dropY - 12);
+        ctx.quadraticCurveTo(tipX + 2.2, dropY, tipX, dropY + 2.6);
+        ctx.quadraticCurveTo(tipX - 2.2, dropY, tipX, dropY - 12);
+        ctx.fill();
+      }
+    }
   }
   ctx.restore();
 
-  // Rising smooth bubbling acid pool at bottom edge
-  const poolH = h * (0.05 + meltProgress * 0.13);
-  const botGrad = ctx.createLinearGradient(0, h - poolH, 0, h);
-  botGrad.addColorStop(0, `rgba(163, 230, 53, ${0.72 * intensity})`);
-  botGrad.addColorStop(0.5, `rgba(101, 163, 13, ${0.84 * intensity})`);
-  botGrad.addColorStop(1, `rgba(38, 66, 12, ${0.95 * intensity})`);
+  // Organic simmering corrosive basin rising softly from the bottom edge (no hard outline stroke)
+  const poolH = h * (0.06 + meltProgress * 0.11);
+  const botGrad = ctx.createLinearGradient(0, h - poolH * 1.4, 0, h);
+  botGrad.addColorStop(0, 'rgba(101, 163, 13, 0)');
+  botGrad.addColorStop(0.32, `rgba(77, 124, 15, ${0.32 * intensity})`);
+  botGrad.addColorStop(0.68, `rgba(38, 62, 10, ${0.78 * intensity})`);
+  botGrad.addColorStop(1, `rgba(10, 20, 4, ${0.95 * intensity})`);
   ctx.fillStyle = botGrad;
-  ctx.beginPath();
-  ctx.moveTo(0, h);
-  for (let i = 0; i <= 32; i++) {
-    const rx = i / 32;
-    ctx.lineTo(rx * w, h - poolH + Math.sin(rx * Math.PI * 5 + t * 4.4) * h * 0.016);
-  }
-  ctx.lineTo(w, h);
-  ctx.closePath();
-  ctx.fill();
+  ctx.fillRect(0, h - poolH * 1.4, w, poolH * 1.4);
 
-  // Soft misty glowing fumes rising from the melting acid
-  for (const pt of particles) {
+  // Soft undulating glowing vapor hugging the simmering bottom pool
+  if (sprites?.acidFume) {
     ctx.save();
-    ctx.globalAlpha = pt.alpha * intensity * 0.55;
-    const fg = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, pt.size);
-    fg.addColorStop(0, 'rgba(217, 249, 157, 0.85)');
-    fg.addColorStop(0.5, 'rgba(132, 204, 22, 0.4)');
-    fg.addColorStop(1, 'rgba(77, 124, 15, 0)');
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 12; i++) {
+      const rx = (i + 0.3 + Math.sin(t * 0.8 + i) * 0.15) / 12;
+      const vx = rx * w;
+      const vy = h - poolH * (0.55 + 0.35 * Math.sin(t * 1.6 + i * 1.9));
+      const vr = 54 + (i % 3) * 26;
+      ctx.globalAlpha = intensity * (0.24 + 0.12 * Math.sin(t * 2.2 + i));
+      ctx.drawImage(sprites.acidFume, vx - vr, vy - vr * 0.6, vr * 2, vr * 1.2);
+    }
     ctx.restore();
   }
+
+  // Translucent drifting sulfur-acid vapor plumes framing outer sides only
+  const fumeSprite = sprites?.acidFume;
+  ctx.save();
+  for (const pt of particles) {
+    ctx.globalAlpha = pt.alpha * intensity * 0.56;
+    if (fumeSprite) {
+      const rx = pt.size * 2.1;
+      const ry = pt.size * 2.9;
+      ctx.drawImage(fumeSprite, pt.x - rx, pt.y - ry, rx * 2, ry * 2);
+    }
+  }
+  ctx.restore();
+}
+
+function drawToothedGear(
+  ctx: CanvasRenderingContext2D,
+  radius: number,
+  teeth: number,
+  strokeStyle: string,
+  fillStyle: string
+): void {
+  const innerR = radius * 0.84;
+  const outerR = radius * 1.06;
+  ctx.beginPath();
+  for (let i = 0; i < teeth; i++) {
+    const base = (i / teeth) * Math.PI * 2;
+    const step = (Math.PI * 2) / teeth;
+    ctx.lineTo(Math.cos(base) * innerR, Math.sin(base) * innerR);
+    ctx.lineTo(Math.cos(base + step * 0.18) * outerR, Math.sin(base + step * 0.18) * outerR);
+    ctx.lineTo(Math.cos(base + step * 0.46) * outerR, Math.sin(base + step * 0.46) * outerR);
+    ctx.lineTo(Math.cos(base + step * 0.64) * innerR, Math.sin(base + step * 0.64) * innerR);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = Math.max(0.9, radius * 0.08);
+  ctx.stroke();
+
+  // Inner machined cutout ring
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.46, 0, Math.PI * 2);
+  ctx.stroke();
 }
 
 function drawSandstormDust(
@@ -359,94 +551,162 @@ function drawSandstormDust(
   intensity: number,
   particles: Particle[]
 ): void {
-  // Edge-framing golden desert vignette (center stays clear so Scarab + victim stay razor-sharp!)
+  const sprites = getGlowSprites();
+
+  // Warm atmospheric twilight desert haze framing perimeter
   const stormGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.2, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
-  stormGrad.addColorStop(0, `rgba(180, 128, 48, ${0.03 * intensity})`);
-  stormGrad.addColorStop(0.56, `rgba(202, 138, 4, ${0.22 * intensity})`);
-  stormGrad.addColorStop(1, `rgba(92, 54, 14, ${0.52 * intensity})`);
+  stormGrad.addColorStop(0, `rgba(180, 128, 48, ${0.02 * intensity})`);
+  stormGrad.addColorStop(0.56, `rgba(161, 98, 7, ${0.24 * intensity})`);
+  stormGrad.addColorStop(1, `rgba(68, 38, 10, ${0.58 * intensity})`);
   ctx.fillStyle = stormGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle translucent clockwork dial & golden rune arcs turning behind the edges
+  // Crisp engraved brushed-gold astrolabe rings with precision degree ticks
   ctx.save();
   ctx.translate(w * 0.5, h * 0.5);
-  ctx.rotate(t * 0.65);
-  ctx.globalAlpha = 0.18 * intensity;
-  ctx.strokeStyle = '#fde68a';
-  ctx.lineWidth = Math.max(1.8, Math.min(w, h) * 0.006);
+  ctx.rotate(t * 0.42);
+  ctx.globalAlpha = 0.24 * intensity;
   const r = Math.min(w, h) * 0.44;
+  ctx.strokeStyle = '#e5be58';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.strokeStyle = 'rgba(253, 230, 138, 0.5)';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.91, 0, Math.PI * 2);
   ctx.stroke();
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2;
+    const major = i % 3 === 0;
+    const r0 = major ? r * 0.87 : r * 0.91;
+    ctx.lineWidth = major ? 1.5 : 0.8;
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86);
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
     ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Light perimeter sand streaks along top and bottom bands (avoiding center obfuscation)
-  for (let i = 0; i < 4; i++) {
-    const isTop = i < 2;
-    const laneY = isTop ? h * (0.1 + i * 0.11) : h * (0.78 + (i - 2) * 0.11);
-    const y = laneY + Math.sin(t * 2.4 + i) * 10;
-    const x = ((t * (220 + i * 38) + i * 240) % (w + 480)) - 240;
-    const glowRadius = Math.max(w, h) * 0.24;
-    const bankGrad = ctx.createRadialGradient(x, y, 8, x, y, glowRadius);
-    bankGrad.addColorStop(0, `rgba(253, 224, 155, ${0.18 * intensity})`);
-    bankGrad.addColorStop(0.55, `rgba(202, 138, 4, ${0.1 * intensity})`);
-    bankGrad.addColorStop(1, 'rgba(180, 128, 48, 0)');
-    ctx.fillStyle = bankGrad;
-    // The radial gradient is transparent outside its radius; limit the paint bounds
-    // to that visible area instead of compositing four full-screen rectangles per frame.
-    ctx.fillRect(x - glowRadius, y - glowRadius, glowRadius * 2, glowRadius * 2);
+  // Layered volumetric sand-haze sheets sweeping horizontally along top & bottom margins
+  if (sprites?.sandPlume) {
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const isTop = i < 2;
+      const laneY = isTop ? h * (0.08 + i * 0.1) : h * (0.78 + (i - 2) * 0.12);
+      const y = laneY + Math.sin(t * 2.1 + i * 1.6) * 8;
+      const x = ((t * (260 + i * 48) + i * 270) % (w + 460)) - 230;
+      const rx = Math.max(w, h) * 0.28;
+      const ry = Math.max(48, h * 0.09);
+      ctx.globalAlpha = intensity * (0.48 + (i % 2) * 0.16);
+      ctx.drawImage(sprites.sandPlume, x - rx, y - ry, rx * 2, ry * 2);
+    }
+    ctx.restore();
   }
 
-  // Crisp sweeping dust grit streaks & golden spinning gears
+  // Beveled clockwork gears & sharp wind-sheared desert grit streaks
   for (const pt of particles) {
     ctx.save();
-    ctx.globalAlpha = pt.alpha * intensity * (pt.extra === 0 ? 0.55 : 0.85);
     ctx.translate(pt.x, pt.y);
     ctx.rotate(pt.rot);
     if (pt.extra === 1) {
-      ctx.strokeStyle = '#fde68a';
-      ctx.lineWidth = Math.max(1.5, pt.size * 0.25);
-      ctx.beginPath();
-      ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
-      ctx.stroke();
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * pt.size * 0.75, Math.sin(a) * pt.size * 0.75);
-        ctx.lineTo(Math.cos(a) * pt.size * 1.38, Math.sin(a) * pt.size * 1.38);
-        ctx.stroke();
-      }
+      ctx.globalAlpha = pt.alpha * intensity * 0.62;
+      drawToothedGear(ctx, pt.size, 8, 'rgba(253, 230, 138, 0.78)', 'rgba(120, 82, 24, 0.28)');
     } else if (pt.extra === 2) {
-      ctx.strokeStyle = pt.color;
-      ctx.lineWidth = Math.max(1.2, pt.size * 0.3);
+      ctx.globalAlpha = pt.alpha * intensity * 0.72;
+      const len = Math.max(12, pt.size * 4.5);
+      const gLine = ctx.createLinearGradient(-len, 0, len, 0);
+      gLine.addColorStop(0, 'rgba(217, 166, 62, 0)');
+      gLine.addColorStop(0.55, 'rgba(253, 230, 138, 0.85)');
+      gLine.addColorStop(1, 'rgba(255, 251, 235, 0)');
+      ctx.strokeStyle = gLine;
+      ctx.lineWidth = Math.max(0.8, pt.size * 0.22);
       ctx.beginPath();
-      ctx.moveTo(-pt.size * 3.2, 0);
-      ctx.lineTo(pt.size * 3.2, 0);
+      ctx.moveTo(-len, 0);
+      ctx.lineTo(len, 0);
       ctx.stroke();
-    } else {
-      ctx.fillStyle = pt.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, pt.size * 0.68, 0, Math.PI * 2);
-      ctx.fill();
+    } else if (sprites?.sandPlume) {
+      ctx.globalAlpha = pt.alpha * intensity * 0.45;
+      const rx = pt.size * 1.9;
+      const ry = pt.size * 0.75;
+      ctx.drawImage(sprites.sandPlume, -rx, -ry, rx * 2, ry * 2);
     }
     ctx.restore();
   }
 
   if (p > 0.62 && p < 0.84) {
     const beamPulse = Math.sin(((p - 0.62) / 0.22) * Math.PI);
-    ctx.fillStyle = `rgba(254, 240, 138, ${0.09 * beamPulse * intensity})`;
+    ctx.fillStyle = `rgba(254, 240, 138, ${0.075 * beamPulse * intensity})`;
     ctx.fillRect(0, 0, w, h);
   }
+}
+
+function drawFlameTongue(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  width: number,
+  height: number,
+  sway: number,
+  alpha: number
+): void {
+  const half = width * 0.5;
+  // Outer crimson-orange organic flame silhouette
+  const outerGrad = ctx.createLinearGradient(bx, by, bx + sway * 0.8, by - height);
+  outerGrad.addColorStop(0, `rgba(249, 115, 22, ${0.72 * alpha})`);
+  outerGrad.addColorStop(0.45, `rgba(220, 38, 38, ${0.56 * alpha})`);
+  outerGrad.addColorStop(0.82, `rgba(153, 27, 27, ${0.22 * alpha})`);
+  outerGrad.addColorStop(1, 'rgba(69, 10, 10, 0)');
+  ctx.fillStyle = outerGrad;
+  ctx.beginPath();
+  ctx.moveTo(bx - half, by);
+  ctx.bezierCurveTo(
+    bx - half * 1.15 + sway * 0.25,
+    by - height * 0.32,
+    bx - half * 0.25 - sway * 0.55,
+    by - height * 0.72,
+    bx + sway,
+    by - height
+  );
+  ctx.bezierCurveTo(
+    bx + half * 0.45 + sway * 0.15,
+    by - height * 0.66,
+    bx + half * 1.1 + sway * 0.35,
+    by - height * 0.28,
+    bx + half,
+    by
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner incandescent amber-gold core tongue
+  const innerH = height * 0.62;
+  const innerW = width * 0.46;
+  const innerGrad = ctx.createLinearGradient(bx, by, bx + sway * 0.4, by - innerH);
+  innerGrad.addColorStop(0, `rgba(255, 251, 235, ${0.78 * alpha})`);
+  innerGrad.addColorStop(0.5, `rgba(253, 224, 71, ${0.52 * alpha})`);
+  innerGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+  ctx.fillStyle = innerGrad;
+  ctx.beginPath();
+  ctx.moveTo(bx - innerW * 0.5, by);
+  ctx.bezierCurveTo(
+    bx - innerW * 0.7 + sway * 0.2,
+    by - innerH * 0.36,
+    bx - sway * 0.35,
+    by - innerH * 0.74,
+    bx + sway * 0.5,
+    by - innerH
+  );
+  ctx.bezierCurveTo(
+    bx + innerW * 0.35 + sway * 0.15,
+    by - innerH * 0.7,
+    bx + innerW * 0.68 + sway * 0.25,
+    by - innerH * 0.3,
+    bx + innerW * 0.5,
+    by
+  );
+  ctx.closePath();
+  ctx.fill();
 }
 
 function drawInfernoFire(
@@ -458,94 +718,166 @@ function drawInfernoFire(
   intensity: number,
   particles: Particle[]
 ): void {
-  // Rich dark-ember atmospheric heat frame so fire frames the edges without blinding the duel center
-  const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, w * 0.2, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
-  bg.addColorStop(0, `rgba(249, 115, 22, ${0.03 * intensity})`);
-  bg.addColorStop(0.58, `rgba(194, 65, 12, ${0.28 * intensity})`);
-  bg.addColorStop(1, `rgba(69, 10, 10, ${0.58 * intensity})`);
+  const sprites = getGlowSprites();
+
+  // Deep volcanic smoky heat frame around perimeter
+  const bg = ctx.createRadialGradient(w * 0.5, h * 0.46, Math.min(w, h) * 0.18, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  bg.addColorStop(0, `rgba(234, 88, 12, ${0.02 * intensity})`);
+  bg.addColorStop(0.58, `rgba(154, 52, 18, ${0.28 * intensity})`);
+  bg.addColorStop(1, `rgba(38, 8, 6, ${0.68 * intensity})`);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft billowing inferno fire clouds erupting along bottom & side edges
-  ctx.save();
-  ctx.globalCompositeOperation = 'screen';
-  const clouds = 9;
-  for (let i = 0; i < clouds; i++) {
-    const rx = (i + 0.5) / clouds;
-    const edgeLift = Math.pow(Math.abs(rx - 0.5) * 2, 1.55);
-    const wave = Math.sin(t * 7.5 + i * 1.9);
-    const cx = rx * w + Math.sin(t * 4.2 + i * 2.3) * (w * 0.04);
-    const rise = h * (0.12 + 0.2 * Math.sin(p * Math.PI) + edgeLift * 0.36);
-    const cy = h - rise * (0.4 + 0.18 * wave);
-    const radius = Math.max(w, h) * (0.16 + 0.05 * Math.cos(t * 6.3 + i));
-
-    const fg = ctx.createRadialGradient(cx, cy, radius * 0.04, cx, cy, radius);
-    fg.addColorStop(0, `rgba(255, 251, 205, ${0.34 * intensity})`);
-    fg.addColorStop(0.32, `rgba(251, 146, 60, ${0.3 * intensity})`);
-    fg.addColorStop(0.66, `rgba(220, 38, 38, ${0.18 * intensity})`);
-    fg.addColorStop(1, 'rgba(127, 29, 29, 0)');
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fill();
+  // Subtle dark ash smoke curls at outer corners behind the flames
+  if (sprites?.ashSmoke) {
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const side = i < 3 ? 0 : 1;
+      const sx = side === 0 ? w * (0.04 + (i % 3) * 0.08) : w * (0.96 - (i % 3) * 0.08);
+      const sy = h * (0.28 + ((i * 0.23 + t * 0.09) % 0.62));
+      const r = Math.max(w, h) * 0.13;
+      ctx.globalAlpha = intensity * 0.5;
+      ctx.drawImage(sprites.ashSmoke, sx - r, sy - r, r * 2, r * 2);
+    }
+    ctx.restore();
   }
 
-  // Lower blazing floor glow
-  const floorFire = ctx.createLinearGradient(0, h, 0, h * 0.62);
-  floorFire.addColorStop(0, `rgba(254, 240, 138, ${0.46 * intensity})`);
-  floorFire.addColorStop(0.4, `rgba(249, 115, 22, ${0.32 * intensity})`);
-  floorFire.addColorStop(1, 'rgba(185, 28, 28, 0)');
-  ctx.fillStyle = floorFire;
-  ctx.fillRect(0, h * 0.62, w, h * 0.38);
+  // Irregular layered organic fire plumes along bottom & flanks (asymmetric, soft-blended, zero geometric petals)
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
 
-  // Flickering curved flame wisps licking up the sides
-  for (const side of [-1, 1]) {
-    for (let k = 0; k < 3; k++) {
-      const bx = side < 0 ? w * (0.04 + k * 0.045) : w * (0.96 - k * 0.045);
-      const fh = h * (0.28 + 0.35 * ((k + 1) / 5)) * (0.85 + 0.15 * Math.sin(t * 9 + k));
-      const sway = Math.sin(t * 10 + k * 2.1 + side) * 24;
-      const wg = ctx.createLinearGradient(bx, h, bx + sway, h - fh);
-      wg.addColorStop(0, `rgba(254, 240, 138, ${0.5 * intensity})`);
-      wg.addColorStop(0.45, `rgba(249, 115, 22, ${0.38 * intensity})`);
-      wg.addColorStop(1, 'rgba(220, 38, 38, 0)');
-      ctx.strokeStyle = wg;
-      ctx.lineWidth = Math.max(16, w * 0.06);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(bx, h + 10);
-      ctx.bezierCurveTo(bx + sway, h - fh * 0.35, bx - sway * 0.8, h - fh * 0.7, bx + sway * 0.4, h - fh);
-      ctx.stroke();
+  // Soft wide incandescent heat haze grounding the fire bed so flames melt together seamlessly
+  if (sprites) {
+    for (let i = 0; i < 10; i++) {
+      const gx = ((i + 0.5) / 10) * w + Math.sin(t * 2.2 + i) * 18;
+      const gy = h * (0.94 + Math.cos(t * 2.8 + i * 1.3) * 0.03);
+      const gr = Math.max(w, h) * 0.14;
+      ctx.globalAlpha = intensity * 0.34;
+      ctx.drawImage(sprites.emberOrange, gx - gr, gy - gr * 0.72, gr * 2, gr * 1.44);
     }
   }
 
-  // Supernova flare pulse during climax
-  if (p > 0.52) {
-    const flare = Math.sin(Math.min(1, (p - 0.52) / 0.44) * Math.PI);
-    const rad = ctx.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, Math.max(w, h) * (0.4 + flare * 0.42));
-    rad.addColorStop(0, `rgba(255, 251, 235, ${0.46 * flare * intensity})`);
-    rad.addColorStop(0.35, `rgba(251, 146, 60, ${0.3 * flare * intensity})`);
+  const baseCount = 15;
+  for (let i = 0; i < baseCount; i++) {
+    const jitter = Math.sin(i * 4.71 + 0.8) * 0.35;
+    const rx = (i + 0.5 + jitter) / baseCount;
+    const edgeBias = Math.pow(Math.abs(rx - 0.5) * 2, 1.55);
+    const flicker = 0.68 + 0.32 * Math.sin(t * (7.4 + (i % 4) * 1.8) + i * 2.3);
+    const flameH = h * (0.09 + 0.13 * Math.sin(p * Math.PI) + edgeBias * 0.32) * flicker * (0.72 + (i % 3) * 0.24);
+    const flameW = (w / baseCount) * (1.75 + (i % 3) * 0.55 + edgeBias * 0.45);
+    const sway = Math.sin(t * 6.4 + i * 1.9) * (20 + edgeBias * 18) + Math.cos(t * 3.1 + i) * 12;
+    drawFlameTongue(ctx, rx * w, h + 16, flameW, flameH, sway, intensity * (0.48 + edgeBias * 0.24));
+  }
+
+  // Side climbing irregular fire wisps framing left and right flanks
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 4; k++) {
+      const bx = side < 0 ? w * (0.01 + k * 0.034) : w * (0.99 - k * 0.034);
+      const fh = h * (0.28 + ((k * 17) % 10) * 0.025) * (0.78 + 0.22 * Math.sin(t * 9.2 + k * 2.7 + side));
+      const fw = Math.max(36, w * (0.075 + (k % 2) * 0.028));
+      const sway = -side * (20 + Math.sin(t * 8.1 + k * 1.4) * 22);
+      drawFlameTongue(ctx, bx, h + 14, fw, fh, sway, intensity * 0.56);
+    }
+  }
+
+  // Controlled bottom molten glow bed
+  const floorFire = ctx.createLinearGradient(0, h, 0, h * 0.72);
+  floorFire.addColorStop(0, `rgba(254, 240, 138, ${0.38 * intensity})`);
+  floorFire.addColorStop(0.36, `rgba(249, 115, 22, ${0.26 * intensity})`);
+  floorFire.addColorStop(1, 'rgba(153, 27, 27, 0)');
+  ctx.fillStyle = floorFire;
+  ctx.fillRect(0, h * 0.72, w, h * 0.28);
+
+  // Brief solar climax flare
+  if (p > 0.54) {
+    const flare = Math.sin(Math.min(1, (p - 0.54) / 0.42) * Math.PI);
+    const rad = ctx.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, Math.max(w, h) * (0.36 + flare * 0.34));
+    rad.addColorStop(0, `rgba(255, 251, 235, ${0.32 * flare * intensity})`);
+    rad.addColorStop(0.4, `rgba(251, 146, 60, ${0.18 * flare * intensity})`);
     rad.addColorStop(1, 'rgba(234, 88, 12, 0)');
     ctx.fillStyle = rad;
     ctx.fillRect(0, 0, w, h);
   }
-  ctx.restore();
 
-  // Soft glowing drifting fire embers (radial sparks, no flat confetti ovals!)
-  ctx.save();
-  ctx.globalCompositeOperation = 'screen';
+  // Tapered incandescent spark trails (linear gradient head-to-tail, ZERO matchstick lollipop dots!)
+  ctx.lineCap = 'round';
   for (const pt of particles) {
-    const rGlow = pt.size * 2.4;
-    const eg = ctx.createRadialGradient(pt.x, pt.y, 0.5, pt.x, pt.y, rGlow);
-    eg.addColorStop(0, '#fffbeb');
-    eg.addColorStop(0.35, pt.color);
-    eg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    const spd = Math.hypot(pt.vx, pt.vy) || 1;
+    const nx = pt.vx / spd;
+    const ny = pt.vy / spd;
+    const tailLen = Math.max(10, Math.min(34, spd * 0.11));
+    const tx = pt.x - nx * tailLen;
+    const ty = pt.y - ny * tailLen;
+    const hx = pt.x + nx * 2;
+    const hy = pt.y + ny * 2;
     ctx.globalAlpha = pt.alpha * intensity;
-    ctx.fillStyle = eg;
+
+    const grad = ctx.createLinearGradient(tx, ty, hx, hy);
+    if (pt.color === '#ef4444') {
+      grad.addColorStop(0, 'rgba(153, 27, 27, 0)');
+      grad.addColorStop(0.65, 'rgba(239, 68, 68, 0.72)');
+      grad.addColorStop(1, 'rgba(254, 215, 170, 0.96)');
+    } else {
+      grad.addColorStop(0, 'rgba(234, 88, 12, 0)');
+      grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.78)');
+      grad.addColorStop(1, 'rgba(255, 251, 235, 0.98)');
+    }
+
+    // Soft outer spark halo streak
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = Math.max(2.2, pt.size * 0.75);
+    ctx.globalAlpha = pt.alpha * intensity * 0.34;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, rGlow, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(hx, hy);
+    ctx.stroke();
+
+    // Razor incandescent spark core
+    ctx.lineWidth = Math.max(0.9, pt.size * 0.28);
+    ctx.globalAlpha = pt.alpha * intensity * 0.96;
+    ctx.beginPath();
+    ctx.moveTo(pt.x - nx * tailLen * 0.65, pt.y - ny * tailLen * 0.65);
+    ctx.lineTo(hx, hy);
+    ctx.stroke();
   }
   ctx.restore();
+}
+
+function generateFractalBolt(x1: number, y1: number, x2: number, y2: number, seed: number): BoltSegment[] {
+  let pts: Array<{ x: number; y: number }> = [
+    { x: x1, y: y1 },
+    { x: x2, y: y2 },
+  ];
+  let amp = Math.hypot(x2 - x1, y2 - y1) * 0.14;
+  for (let pass = 0; pass < 3; pass++) {
+    const next: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const mx = (a.x + b.x) * 0.5;
+      const my = (a.y + b.y) * 0.5;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const jitter = Math.sin(seed * 19.3 + pass * 11.7 + i * 7.1) * amp;
+      next.push(a, { x: mx - (dy / len) * jitter, y: my + (dx / len) * jitter });
+    }
+    next.push(pts[pts.length - 1]);
+    pts = next;
+    amp *= 0.52;
+  }
+  const segs: BoltSegment[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    segs.push({
+      x1: pts[i].x,
+      y1: pts[i].y,
+      x2: pts[i + 1].x,
+      y2: pts[i + 1].y,
+      alpha: 0.96 - (i / pts.length) * 0.18,
+      width: Math.max(1.2, 3.6 - (i / pts.length) * 1.8),
+    });
+  }
+  return segs;
 }
 
 function drawSeismicLightning(
@@ -557,46 +889,63 @@ function drawSeismicLightning(
   intensity: number,
   particles: Particle[]
 ): void {
-  // Deep stormy purple vignette around screen edges, clearer in center so the Oni shines!
-  const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, w * 0.16, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-  vig.addColorStop(0, `rgba(88, 28, 135, ${0.1 * intensity})`);
-  vig.addColorStop(0.6, `rgba(30, 14, 54, ${0.44 * intensity})`);
-  vig.addColorStop(1, `rgba(10, 5, 22, ${0.78 * intensity})`);
+  const sprites = getGlowSprites();
+
+  // Ionized storm-indigo vignette framing perimeter
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.16, w * 0.5, h * 0.5, Math.max(w, h) * 0.74);
+  vig.addColorStop(0, `rgba(68, 22, 118, ${0.06 * intensity})`);
+  vig.addColorStop(0.58, `rgba(26, 12, 48, ${0.46 * intensity})`);
+  vig.addColorStop(1, `rgba(8, 4, 18, ${0.8 * intensity})`);
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
-  // Impact slam flash + radiating sharp fissures (peaks right at slam beat!)
-  if (p >= 0.44 && p <= 0.72) {
-    const slam = Math.pow(Math.sin(((p - 0.44) / 0.28) * Math.PI), 0.75);
-    ctx.fillStyle = `rgba(216, 180, 254, ${0.26 * slam * intensity})`;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.save();
-    ctx.strokeStyle = `rgba(233, 213, 255, ${0.72 * slam * intensity})`;
-    ctx.lineWidth = Math.max(1.5, Math.min(w, h) * 0.004);
+  // Impact slam: fractured basalt fissure cracks with glowing ionized violet core + dust shockwave ring
+  if (p >= 0.4 && p <= 0.76) {
+    const slam = Math.pow(Math.sin(((p - 0.4) / 0.36) * Math.PI), 0.7);
     const cx = w * 0.5;
     const cy = h * 0.54;
+
+    ctx.fillStyle = `rgba(216, 180, 254, ${0.18 * slam * intensity})`;
+    ctx.fillRect(0, 0, w, h);
+
+    // Expanding shockwave halo ring
+    ctx.save();
+    ctx.strokeStyle = `rgba(216, 180, 254, ${0.42 * (1 - Math.max(0, (p - 0.44) / 0.3)) * intensity})`;
+    ctx.lineWidth = Math.max(2, slam * 8);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(w, h) * (0.12 + (p - 0.4) * 1.15), Math.max(w, h) * (0.06 + (p - 0.4) * 0.6), 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Deep-etched basalt cracks radiating from impact
     for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.18;
+      const a = (i / 8) * Math.PI * 2 + 0.16;
+      const len = Math.max(w, h) * (0.28 + (i % 3) * 0.08) * slam;
+      const segs = generateFractalBolt(
+        cx + Math.cos(a) * 34,
+        cy + Math.sin(a) * 34,
+        cx + Math.cos(a) * (34 + len),
+        cy + Math.sin(a) * (34 + len),
+        101 + i * 29
+      );
+      ctx.strokeStyle = `rgba(12, 4, 24, ${0.85 * slam * intensity})`;
+      ctx.lineWidth = 4.6;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * 32, cy + Math.sin(a) * 32);
-      let r = 32;
-      for (let s = 1; s <= 5; s++) {
-        r += Math.max(w, h) * 0.095 * slam;
-        const j = Math.sin(i * 5 + s * 3.1 + Math.floor(t * 14)) * 0.12;
-        ctx.lineTo(cx + Math.cos(a + j) * r, cy + Math.sin(a + j) * r);
-      }
+      segs.forEach((s, idx) => (idx === 0 ? ctx.moveTo(s.x1, s.y1) : ctx.lineTo(s.x2, s.y2)));
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(192, 132, 252, ${0.78 * slam * intensity})`;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // Crisp branched violet-white thunderbolts framing left/right sides (leaving center Oni clear!)
-  const seed = Math.floor(t * 12);
+  // Midpoint-displaced fractal thunderbolts framing left/right sides
+  const seed = Math.floor(t * 11);
   const bolts = [
-    { sx: w * (0.12 + (seed % 3) * 0.05), sy: 0, ex: w * 0.26, ey: h * 0.78 },
-    { sx: w * (0.86 - (seed % 3) * 0.05), sy: 0, ex: w * 0.74, ey: h * 0.84 },
-    { sx: w * 0.24, sy: h * 0.25, ex: w * 0.04, ey: h * 0.65 },
+    { sx: w * (0.11 + (seed % 3) * 0.045), sy: 0, ex: w * 0.24, ey: h * 0.78 },
+    { sx: w * (0.88 - (seed % 3) * 0.045), sy: 0, ex: w * 0.76, ey: h * 0.84 },
+    { sx: w * 0.22, sy: h * 0.22, ex: w * 0.04, ey: h * 0.66 },
   ];
 
   ctx.save();
@@ -604,58 +953,59 @@ function drawSeismicLightning(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   bolts.forEach((b, idx) => {
-    const segs = generateBolt(b.sx, b.sy, b.ex, b.ey, seed * 3 + idx * 17);
-    // Soft outer violet aura
-    ctx.strokeStyle = `rgba(168, 85, 247, ${0.42 * intensity})`;
-    ctx.lineWidth = 10;
+    const segs = generateFractalBolt(b.sx, b.sy, b.ex, b.ey, seed * 7 + idx * 19);
+    ctx.strokeStyle = `rgba(147, 51, 234, ${0.42 * intensity})`;
+    ctx.lineWidth = 8.5;
     ctx.beginPath();
-    segs.forEach((s, i) => {
-      if (i === 0) ctx.moveTo(s.x1, s.y1);
-      ctx.lineTo(s.x2, s.y2);
-    });
+    segs.forEach((s, i) => (i === 0 ? ctx.moveTo(s.x1, s.y1) : ctx.lineTo(s.x2, s.y2)));
     ctx.stroke();
 
-    // Crisp inner electric white core
-    ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * intensity})`;
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = `rgba(216, 180, 254, ${0.68 * intensity})`;
+    ctx.lineWidth = 3.2;
     ctx.stroke();
 
-    // Fine branching mini-sparks
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.95 * intensity})`;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Jagged secondary branch arcs
     segs.forEach((s, i) => {
       if (i % 3 === 1) {
-        ctx.strokeStyle = `rgba(216, 180, 254, ${0.65 * intensity})`;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(s.x1, s.y1);
         const dir = i % 2 === 0 ? 1 : -1;
-        ctx.lineTo(s.x1 + dir * 32, s.y1 + 28);
-        ctx.lineTo(s.x1 + dir * 56, s.y1 + 62);
+        const fork = generateFractalBolt(s.x1, s.y1, s.x1 + dir * 48, s.y1 + 54, seed + i * 13);
+        ctx.strokeStyle = `rgba(216, 180, 254, ${0.58 * intensity})`;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        fork.forEach((f, fi) => (fi === 0 ? ctx.moveTo(f.x1, f.y1) : ctx.lineTo(f.x2, f.y2)));
         ctx.stroke();
       }
     });
   });
   ctx.restore();
 
-  // Subtle flying dark-stone debris & glowing violet sparks
+  // Sharp irregular faceted basalt splinters & ionized violet sparks
   for (const pt of particles) {
     ctx.save();
-    ctx.globalAlpha = pt.alpha * intensity * 0.85;
+    ctx.globalAlpha = pt.alpha * intensity * 0.88;
     ctx.translate(pt.x, pt.y);
     ctx.rotate(pt.rot);
     if (pt.extra === 1) {
-      ctx.fillStyle = '#4c1d95';
-      ctx.strokeStyle = '#c4b5fd';
-      ctx.lineWidth = 0.8;
-      ctx.fillRect(-pt.size, -pt.size * 0.7, pt.size * 2, pt.size * 1.4);
-      ctx.strokeRect(-pt.size, -pt.size * 0.7, pt.size * 2, pt.size * 1.4);
-    } else {
-      const sg = ctx.createRadialGradient(0, 0, 0.4, 0, 0, pt.size * 1.8);
-      sg.addColorStop(0, '#f3e8ff');
-      sg.addColorStop(1, 'rgba(168, 85, 247, 0)');
-      ctx.fillStyle = sg;
+      const s = pt.size;
       ctx.beginPath();
-      ctx.arc(0, 0, pt.size * 1.8, 0, Math.PI * 2);
+      ctx.moveTo(-s * 1.1, -s * 0.3);
+      ctx.lineTo(-s * 0.2, -s * 0.9);
+      ctx.lineTo(s * 0.95, -s * 0.4);
+      ctx.lineTo(s * 0.65, s * 0.72);
+      ctx.lineTo(-s * 0.7, s * 0.6);
+      ctx.closePath();
+      ctx.fillStyle = '#1f1635';
       ctx.fill();
+      ctx.strokeStyle = 'rgba(196, 181, 253, 0.75)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    } else if (sprites?.violetSpark) {
+      const rSpark = pt.size * 1.7;
+      ctx.drawImage(sprites.violetSpark, -rSpark, -rSpark, rSpark * 2, rSpark * 2);
     }
     ctx.restore();
   }
@@ -672,68 +1022,79 @@ function drawCosmicSingularity(
 ): void {
   const cx = w * 0.5;
   const cy = h * 0.52;
-  const maxR = Math.hypot(w, h) * 0.65;
+  const maxR = Math.hypot(w, h) * 0.66;
 
-  // Deep cosmic amethyst gravity field framing outer viewport while keeping duel center sharp
+  // Deep cosmic amethyst gravity well framing viewport
   const field = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.16, cx, cy, maxR);
-  field.addColorStop(0, `rgba(233, 213, 255, ${0.04 * intensity})`);
-  field.addColorStop(0.35, `rgba(147, 51, 234, ${0.26 * intensity})`);
-  field.addColorStop(0.72, `rgba(59, 7, 100, ${0.42 * intensity})`);
-  field.addColorStop(1, `rgba(15, 6, 32, ${0.62 * intensity})`);
+  field.addColorStop(0, `rgba(233, 213, 255, ${0.03 * intensity})`);
+  field.addColorStop(0.38, `rgba(126, 34, 206, ${0.26 * intensity})`);
+  field.addColorStop(0.72, `rgba(46, 16, 101, ${0.46 * intensity})`);
+  field.addColorStop(1, `rgba(8, 4, 22, ${0.74 * intensity})`);
   ctx.fillStyle = field;
   ctx.fillRect(0, 0, w, h);
 
-  // Orbiting gravity vortex rings
+  // Chromatic gravitational lensing ellipses (thin crisp cyan + violet offset rings)
   ctx.save();
   ctx.translate(cx, cy);
   ctx.globalCompositeOperation = 'screen';
   for (let i = 0; i < 4; i++) {
-    const phase = ((t * 0.9 + i * 0.25) % 1);
+    const phase = (t * 0.78 + i * 0.25) % 1;
     const ringR = p < 0.6 ? maxR * (1 - phase) : maxR * phase;
-    ctx.strokeStyle = `rgba(216, 180, 254, ${(1 - phase) * 0.65 * intensity})`;
-    ctx.lineWidth = Math.max(2, (1 - phase) * 10);
+    const rot = t * 0.52 + i * 0.65;
+    const alpha = (1 - phase) * 0.52 * intensity;
+
+    ctx.strokeStyle = `rgba(103, 232, 249, ${alpha * 0.65})`;
+    ctx.lineWidth = Math.max(1, (1 - phase) * 2.4);
     ctx.beginPath();
-    ctx.ellipse(0, 0, ringR, ringR * 0.58, t * 0.8 + i, 0, Math.PI * 2);
+    ctx.ellipse(2, -1, ringR * 1.01, ringR * 0.56, rot, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(216, 180, 254, ${alpha})`;
+    ctx.lineWidth = Math.max(1.2, (1 - phase) * 3.8);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, ringR, ringR * 0.55, rot, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Giant amethyst shards shattering across the viewport
+  // Dual-faceted 3D amethyst crystal shards (light facet + dark shadow facet + white razor glint)
   for (const pt of particles) {
     ctx.save();
     ctx.globalAlpha = pt.alpha * intensity;
     ctx.translate(pt.x, pt.y);
     ctx.rotate(pt.rot);
-    ctx.fillStyle = pt.color;
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-    ctx.lineWidth = 1;
+    const s = pt.size;
+
+    // Shadowed right facet
+    ctx.fillStyle = '#581c87';
     ctx.beginPath();
-    ctx.moveTo(0, -pt.size * 1.4);
-    ctx.lineTo(pt.size * 0.68, 0);
-    ctx.lineTo(0, pt.size * 1.1);
-    ctx.lineTo(-pt.size * 0.68, 0);
+    ctx.moveTo(0, -s * 1.45);
+    ctx.lineTo(s * 0.62, -s * 0.12);
+    ctx.lineTo(0, s * 1.15);
     ctx.closePath();
     ctx.fill();
+
+    // Lit left specular facet
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 1.45);
+    ctx.lineTo(0, s * 1.15);
+    ctx.lineTo(-s * 0.62, -s * 0.12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Razor edge highlight
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 1.45);
+    ctx.lineTo(s * 0.62, -s * 0.12);
+    ctx.lineTo(0, s * 1.15);
+    ctx.lineTo(-s * 0.62, -s * 0.12);
+    ctx.closePath();
     ctx.stroke();
     ctx.restore();
   }
-}
-
-function generateBolt(x1: number, y1: number, x2: number, y2: number, seed: number): BoltSegment[] {
-  const segs: BoltSegment[] = [];
-  const steps = 8;
-  let px = x1;
-  let py = y1;
-  for (let i = 1; i <= steps; i++) {
-    const r = i / steps;
-    const jitter = i === steps ? 0 : Math.sin(seed * 13.7 + i * 4.3) * 58;
-    const nx = x1 + (x2 - x1) * r + jitter;
-    const ny = y1 + (y2 - y1) * r;
-    segs.push({ x1: px, y1: py, x2: nx, y2: ny, alpha: 0.92 - r * 0.2, width: Math.max(1.5, 4 - r * 1.8) });
-    px = nx;
-    py = ny;
-  }
-  return segs;
 }
 
 function seedParticlesForGuardian(guardianId: GuardianId, w: number, h: number): Particle[] {
@@ -741,48 +1102,49 @@ function seedParticlesForGuardian(guardianId: GuardianId, w: number, h: number):
   const count = guardianId === 'chrono-scarab' ? 42 : guardianId === 'solar-phoenix' ? 44 : 38;
   for (let i = 0; i < count; i++) {
     if (guardianId === 'void-leviathan') {
+      const isMist = i % 3 === 0;
       list.push({
         x: Math.random() * w,
-        y: h * (0.45 + Math.random() * 0.55),
-        vx: (Math.random() - 0.5) * 45,
-        vy: -(85 + Math.random() * 140),
-        size: 3 + Math.random() * 8,
+        y: h * (0.48 + Math.random() * 0.52),
+        vx: (Math.random() - 0.25) * 140,
+        vy: -(95 + Math.random() * 190),
+        size: isMist ? 10 + Math.random() * 16 : 3 + Math.random() * 6,
         rot: 0,
         vRot: 0,
         life: Math.random(),
-        alpha: 0.45 + Math.random() * 0.35,
-        color: Math.random() > 0.3 ? 'rgba(186,230,253,0.36)' : 'rgba(56,189,248,0.48)',
+        alpha: isMist ? 0.34 + Math.random() * 0.24 : 0.58 + Math.random() * 0.34,
+        color: Math.random() > 0.35 ? 'rgba(224,242,254,0.78)' : 'rgba(125,211,252,0.72)',
+        extra: isMist ? 1 : 0,
       });
     } else if (guardianId === 'venomous-wyrm') {
       const edgeX = i % 2 === 0 ? w * (0.04 + Math.random() * 0.24) : w * (0.72 + Math.random() * 0.24);
       list.push({
         x: edgeX,
         y: h * (0.52 + Math.random() * 0.5),
-        vx: (Math.random() - 0.5) * 28,
-        vy: -(36 + Math.random() * 76),
-        size: 4 + Math.random() * 13,
+        vx: (Math.random() - 0.5) * 26,
+        vy: -(34 + Math.random() * 72),
+        size: 10 + Math.random() * 18,
         rot: 0,
         vRot: 0,
         life: Math.random(),
-        alpha: 0.28 + Math.random() * 0.34,
+        alpha: 0.28 + Math.random() * 0.3,
         color: Math.random() > 0.45 ? '#a3e635' : '#4d7c0f',
       });
     } else if (guardianId === 'chrono-scarab') {
       const r = Math.random();
-      const kind = r < 0.2 ? 1 : r < 0.72 ? 2 : 0; // 1=gear, 2=streak, 0=light dust puff
-      // Keep dust puffs along top/bottom lanes so center duel never turns muddy brown
+      const kind = r < 0.2 ? 1 : r < 0.72 ? 2 : 0; // 1=beveled gear, 2=sheared grit streak, 0=sand plume
       const yBand = kind === 0 ? (i % 2 === 0 ? h * (0.06 + Math.random() * 0.2) : h * (0.74 + Math.random() * 0.2)) : Math.random() * h;
       list.push({
         x: Math.random() * w,
         y: yBand,
         vx: kind === 2 ? 420 + Math.random() * 360 : 150 + Math.random() * 190,
-        vy: (Math.random() - 0.5) * 38,
-        size: kind === 1 ? 9 + Math.random() * 15 : kind === 2 ? 3 + Math.random() * 7 : 10 + Math.random() * 20,
+        vy: (Math.random() - 0.5) * 34,
+        size: kind === 1 ? 10 + Math.random() * 14 : kind === 2 ? 3 + Math.random() * 6 : 12 + Math.random() * 20,
         rot: Math.random() * Math.PI * 2,
-        vRot: kind === 1 ? (Math.random() > 0.5 ? 2.4 : -2.4) : 0,
+        vRot: kind === 1 ? (Math.random() > 0.5 ? 2.1 : -2.1) : 0,
         life: Math.random(),
-        alpha: kind === 0 ? 0.14 + Math.random() * 0.14 : 0.52 + Math.random() * 0.32,
-        color: kind === 0 ? '#eab308' : '#fef08a',
+        alpha: kind === 0 ? 0.22 + Math.random() * 0.16 : 0.54 + Math.random() * 0.3,
+        color: kind === 0 ? '#d9a63e' : '#fef08a',
         extra: kind,
       });
     } else if (guardianId === 'solar-phoenix') {
@@ -790,8 +1152,8 @@ function seedParticlesForGuardian(guardianId: GuardianId, w: number, h: number):
         x: Math.random() * w,
         y: Math.random() * h,
         vx: (Math.random() - 0.5) * 90,
-        vy: -(160 + Math.random() * 260),
-        size: 2.5 + Math.random() * 7.5,
+        vy: -(180 + Math.random() * 280),
+        size: 2.2 + Math.random() * 6.2,
         rot: Math.random() * Math.PI,
         vRot: (Math.random() - 0.5) * 3,
         life: Math.random(),
@@ -805,28 +1167,28 @@ function seedParticlesForGuardian(guardianId: GuardianId, w: number, h: number):
         y: h * (0.35 + Math.random() * 0.5),
         vx: (Math.random() - 0.5) * 340,
         vy: -(80 + Math.random() * 240),
-        size: isRock ? 4 + Math.random() * 9 : 2.5 + Math.random() * 5,
+        size: isRock ? 4.5 + Math.random() * 9 : 2.5 + Math.random() * 5,
         rot: Math.random() * Math.PI,
         vRot: (Math.random() - 0.5) * 8,
         life: Math.random(),
-        alpha: 0.8 + Math.random() * 0.2,
+        alpha: 0.82 + Math.random() * 0.18,
         color: isRock ? '#581c87' : '#e9d5ff',
         extra: isRock ? 1 : 0,
       });
     } else {
-      // astral-golem crystal shards
+      // astral-golem faceted crystal shards
       const a = Math.random() * Math.PI * 2;
-      const spd = 90 + Math.random() * 280;
+      const spd = 95 + Math.random() * 270;
       list.push({
-        x: w * 0.5 + Math.cos(a) * (20 + Math.random() * Math.min(w, h) * 0.35),
-        y: h * 0.52 + Math.sin(a) * (20 + Math.random() * Math.min(w, h) * 0.35),
+        x: w * 0.5 + Math.cos(a) * (24 + Math.random() * Math.min(w, h) * 0.35),
+        y: h * 0.52 + Math.sin(a) * (24 + Math.random() * Math.min(w, h) * 0.35),
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
-        size: 5 + Math.random() * 14,
+        size: 5 + Math.random() * 13,
         rot: a,
         vRot: (Math.random() - 0.5) * 5,
         life: Math.random(),
-        alpha: 0.72 + Math.random() * 0.28,
+        alpha: 0.76 + Math.random() * 0.24,
         color: i % 2 === 0 ? '#c084fc' : '#f3e8ff',
       });
     }
@@ -839,16 +1201,16 @@ function createAcidDrips(): AcidDrip[] {
   const count = 13;
   for (let i = 0; i < count; i++) {
     const xRatio = (i + 0.5) / count + (Math.random() - 0.5) * 0.03;
-    // Keep center column drips short so they frame the upper bezel without curating over the fighters
+    // Keep center column drips short so they frame the upper bezel without obscuring the fighters
     const isCenterLane = xRatio >= 0.26 && xRatio <= 0.74;
     drips.push({
       xRatio,
-      width: isCenterLane ? 0.026 + Math.random() * 0.024 : 0.034 + Math.random() * 0.036,
-      baseLen: isCenterLane ? 0.02 + Math.random() * 0.035 : 0.05 + Math.random() * 0.07,
-      maxLen: isCenterLane ? 0.06 + Math.random() * 0.08 : 0.22 + Math.random() * 0.24,
-      speed: 1.6 + Math.random() * 2.1,
+      width: isCenterLane ? 0.022 + Math.random() * 0.018 : 0.028 + Math.random() * 0.028,
+      baseLen: isCenterLane ? 0.02 + Math.random() * 0.03 : 0.05 + Math.random() * 0.06,
+      maxLen: isCenterLane ? 0.055 + Math.random() * 0.075 : 0.22 + Math.random() * 0.24,
+      speed: 1.5 + Math.random() * 2.0,
       phase: Math.random() * Math.PI * 2,
-      bulb: isCenterLane ? 4.5 + Math.random() * 5.5 : 6 + Math.random() * 9,
+      bulb: isCenterLane ? 4.2 + Math.random() * 4.5 : 5.5 + Math.random() * 7.5,
     });
   }
   return drips;
@@ -965,13 +1327,18 @@ export class FatalityScreenFx {
       pt.y += pt.vy * dt;
       pt.rot += pt.vRot * dt;
       if (this.guardianId === 'void-leviathan' || this.guardianId === 'venomous-wyrm' || this.guardianId === 'solar-phoenix') {
-        if (pt.y < -40) {
-          pt.y = h + 20;
-          pt.x = Math.random() * w;
+        if (pt.y < -48) {
+          pt.y = h + 24;
+          pt.x =
+            this.guardianId === 'venomous-wyrm'
+              ? Math.random() > 0.5
+                ? w * (0.04 + Math.random() * 0.24)
+                : w * (0.72 + Math.random() * 0.24)
+              : Math.random() * w;
         }
       } else if (this.guardianId === 'chrono-scarab') {
-        if (pt.x > w + 80) {
-          pt.x = -80;
+        if (pt.x > w + 90) {
+          pt.x = -90;
           pt.y = Math.random() * h;
         }
       } else if (this.guardianId === 'shadow-oni') {
@@ -982,7 +1349,6 @@ export class FatalityScreenFx {
           pt.vy = -(160 + Math.random() * 200);
         }
       } else {
-        // astral-golem wrap inside radial burst
         if (pt.x < -60 || pt.x > w + 60 || pt.y < -60 || pt.y > h + 60) {
           pt.x = w * 0.5;
           pt.y = h * 0.52;

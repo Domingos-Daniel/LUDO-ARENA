@@ -4,11 +4,11 @@ import { GameEventType } from '../../game/core/GameEvents';
 import { PlayerColor, PieceModel, PieceState } from '../../game/board/PieceState';
 import { COLOR_PATHS, MAIN_PATH_GRID_COORDS, SAFE_CELL_INDICES } from '../../game/board/BoardPath';
 import {
-  PAWN_PALETTES,
   DEFAULT_BOT_STYLES,
   PieceStyleId,
   normalizePieceStyleId,
 } from '../../game/board/PieceCatalog';
+import { GuardianHomePalette, getGuardianHomePalette } from '../../game/board/guardianHomePalette';
 import {
   AnimationState,
   FatalityBeat,
@@ -92,6 +92,8 @@ export class BoardScene extends Phaser.Scene {
   private activeGlowTween?: Phaser.Tweens.Tween;
   private activeCourtyardColor?: PlayerColor;
   private activeCourtyardRolling = false;
+  private centerCrownGroup?: Phaser.GameObjects.Container;
+  private centerSanctumPulse?: Phaser.GameObjects.Arc;
 
   // Active Fatality tracking for clean skip/cancel restoration
   private fatalityVignette: Phaser.GameObjects.Rectangle | null = null;
@@ -170,6 +172,12 @@ export class BoardScene extends Phaser.Scene {
     this.handleResize();
   }
 
+  private getSeatPalette(color: PlayerColor): GuardianHomePalette {
+    const player = this.engine?.getState().players.find((p) => p.color === color);
+    const styleId = normalizePieceStyleId(player?.pieceStyle || DEFAULT_BOT_STYLES[color]);
+    return getGuardianHomePalette(styleId);
+  }
+
   private handleResize(): void {
     const cam = this.cameras.main;
     if (!cam) return;
@@ -241,43 +249,56 @@ export class BoardScene extends Phaser.Scene {
     if (!tex) return;
     const ctx = tex.getContext();
 
+    // Deep obsidian-sapphire sanctuary core
     const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, size * 0.48);
-    grad.addColorStop(0, '#e0f2fe');
-    grad.addColorStop(0.22, '#38bdf8');
-    grad.addColorStop(0.56, '#0369a1');
-    grad.addColorStop(0.84, '#0c2340');
-    grad.addColorStop(1, 'rgba(6, 15, 32, 0)');
+    grad.addColorStop(0, '#1e3a5f');
+    grad.addColorStop(0.38, '#0c203a');
+    grad.addColorStop(0.76, '#071223');
+    grad.addColorStop(1, 'rgba(6, 12, 24, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.48, 0, Math.PI * 2);
     ctx.fill();
 
-    // Swirling arcane energy ribbons
-    for (let arm = 0; arm < 4; arm++) {
-      const baseAngle = (arm * Math.PI) / 2;
-      ctx.strokeStyle = arm % 2 === 0 ? 'rgba(186, 230, 253, 0.72)' : 'rgba(253, 230, 138, 0.42)';
-      ctx.lineWidth = arm % 2 === 0 ? 2.6 : 1.6;
+    // Engraved astrolabe degree ring
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.56)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, size * 0.42, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const major = i % 3 === 0;
+      const r0 = major ? size * 0.35 : size * 0.385;
+      const r1 = size * 0.42;
+      ctx.strokeStyle = major ? 'rgba(253, 230, 138, 0.78)' : 'rgba(212, 175, 55, 0.38)';
+      ctx.lineWidth = major ? 2.0 : 1.1;
       ctx.beginPath();
-      for (let t = 0; t <= 24; t++) {
-        const p = t / 24;
-        const r = 10 + p * (size * 0.34);
-        const angle = baseAngle + p * Math.PI * 1.45;
-        const px = cx + Math.cos(angle) * r;
-        const py = cy + Math.sin(angle) * r;
-        if (t === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
       ctx.stroke();
     }
 
-    // Concentric arcane ripples
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
-    ctx.lineWidth = 1.3;
-    [24, 38, 52].forEach((r) => {
+    // Subtle rotating 8-point celestial star lattice
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.28)';
+    ctx.lineWidth = 1.2;
+    for (let rot = 0; rot < 2; rot++) {
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      for (let k = 0; k < 4; k++) {
+        const ang = (k * Math.PI) / 2 + (rot * Math.PI) / 4;
+        const r = size * 0.31;
+        const px = Math.cos(ang) * r;
+        const py = Math.sin(ang) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.stroke();
-    });
+    }
+    ctx.restore();
 
     tex.refresh();
   }
@@ -294,75 +315,85 @@ export class BoardScene extends Phaser.Scene {
     const cy = size * 0.5;
 
     if (gid === 'solar-phoenix') {
-      // Scorched volcanic basalt cracked with glowing molten magma rivers + 4 corner braziers
-      const bg = ctx.createRadialGradient(cx, cy, 12, cx, cy, size * 0.7);
-      bg.addColorStop(0, '#3f1508');
-      bg.addColorStop(0.55, '#1d0d08');
-      bg.addColorStop(1, '#0e0706');
+      // Sculpted dark volcanic sanctuary with carved solar crest & gentle warm ember vignette
+      const bg = ctx.createRadialGradient(cx, cy, 10, cx, cy, size * 0.72);
+      bg.addColorStop(0, '#3a160c');
+      bg.addColorStop(0.55, '#1d0d0a');
+      bg.addColorStop(1, '#0e0707');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
 
-      // Lava cracks radiating across obsidian plates
-      const cracks = [
-        [[0.08, 0.52], [0.28, 0.46], [0.5, 0.5], [0.74, 0.56], [0.94, 0.48]],
-        [[0.52, 0.06], [0.46, 0.3], [0.5, 0.5], [0.54, 0.72], [0.48, 0.94]],
-        [[0.16, 0.16], [0.34, 0.36], [0.5, 0.5], [0.68, 0.66], [0.84, 0.84]],
-        [[0.84, 0.16], [0.64, 0.35], [0.5, 0.5], [0.32, 0.68], [0.15, 0.84]],
-      ];
-      cracks.forEach((pts) => {
-        ctx.strokeStyle = 'rgba(234, 88, 12, 0.45)';
-        ctx.lineWidth = 8;
-        ctx.lineCap = 'round';
+      // Subtle carved basalt paver grid
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.1)';
+      ctx.lineWidth = 1.2;
+      for (let i = Math.round(size / 4); i < size; i += Math.round(size / 4)) {
         ctx.beginPath();
-        pts.forEach(([rx, ry], i) => (i === 0 ? ctx.moveTo(rx * size, ry * size) : ctx.lineTo(rx * size, ry * size)));
+        ctx.moveTo(0, i);
+        ctx.lineTo(size, i);
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, size);
         ctx.stroke();
+      }
 
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      });
-
-      // Central ember ring
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.5)';
-      ctx.lineWidth = 2.5;
+      // Delicate antique-gold concentric solar astrolabe rings (zero harsh laser spokes!)
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.25, 0, Math.PI * 2);
+      ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.18)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.24, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 4 glowing corner temple braziers
+      // Subtle 8-point carved sun crest silhouette in center
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.16)';
+      ctx.beginPath();
+      for (let p = 0; p < 16; p++) {
+        const ang = (p * Math.PI) / 8 - Math.PI / 2;
+        const r = p % 2 === 0 ? size * 0.18 : size * 0.095;
+        const px = cx + Math.cos(ang) * r;
+        const py = cy + Math.sin(ang) * r;
+        if (p === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.24)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Soft warm corner ember sconces
       [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]].forEach(([rx, ry]) => {
         const bx = rx * size;
         const by = ry * size;
-        const glow = ctx.createRadialGradient(bx, by, 2, bx, by, 22);
-        glow.addColorStop(0, '#fef08a');
-        glow.addColorStop(0.35, 'rgba(249, 115, 22, 0.85)');
+        const glow = ctx.createRadialGradient(bx, by, 1, bx, by, 18);
+        glow.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+        glow.addColorStop(0.42, 'rgba(234, 88, 12, 0.34)');
         glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(bx, by, 22, 0, Math.PI * 2);
+        ctx.arc(bx, by, 18, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#92400e';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(180, 130, 50, 0.55)';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(bx, by, 9, 0, Math.PI * 2);
+        ctx.arc(bx, by, 7, 0, Math.PI * 2);
         ctx.stroke();
       });
     } else if (gid === 'venomous-wyrm') {
       // Mossy jade temple courtyard with carved circular steps & glowing corner lotus blossoms
       const bg = ctx.createRadialGradient(cx, cy, 10, cx, cy, size * 0.72);
-      bg.addColorStop(0, '#224c35');
-      bg.addColorStop(0.55, '#153223');
-      bg.addColorStop(1, '#0b1c14');
+      bg.addColorStop(0, '#1e4a34');
+      bg.addColorStop(0.55, '#122f21');
+      bg.addColorStop(1, '#091912');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
 
       // Stone paver blocks + mossy mortar
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.13)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.11)';
+      ctx.lineWidth = 1.2;
       for (let i = Math.round(size / 4); i < size; i += Math.round(size / 4)) {
         ctx.beginPath();
         ctx.moveTo(0, i);
@@ -373,37 +404,47 @@ export class BoardScene extends Phaser.Scene {
       }
 
       // Carved temple sanctum rings
-      ctx.strokeStyle = 'rgba(134, 239, 172, 0.25)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(134, 239, 172, 0.24)';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.28, 0, Math.PI * 2);
+      ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.15, 0, Math.PI * 2);
+      ctx.arc(cx, cy, size * 0.22, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Subtle diamond emerald rune center
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.1)';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - size * 0.14);
+      ctx.lineTo(cx + size * 0.14, cy);
+      ctx.lineTo(cx, cy + size * 0.14);
+      ctx.lineTo(cx - size * 0.14, cy);
+      ctx.closePath();
+      ctx.fill();
 
       // Corner glowing lotus blossoms
       [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]].forEach(([rx, ry]) => {
         const lx = rx * size;
         const ly = ry * size;
-        const lotusGlow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 24);
-        lotusGlow.addColorStop(0, 'rgba(187, 247, 208, 0.9)');
-        lotusGlow.addColorStop(0.45, 'rgba(52, 211, 153, 0.45)');
+        const lotusGlow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 20);
+        lotusGlow.addColorStop(0, 'rgba(187, 247, 208, 0.78)');
+        lotusGlow.addColorStop(0.45, 'rgba(52, 211, 153, 0.3)');
         lotusGlow.addColorStop(1, 'rgba(16, 185, 129, 0)');
         ctx.fillStyle = lotusGlow;
         ctx.beginPath();
-        ctx.arc(lx, ly, 24, 0, Math.PI * 2);
+        ctx.arc(lx, ly, 20, 0, Math.PI * 2);
         ctx.fill();
 
         for (let p = 0; p < 6; p++) {
           const ang = (p * Math.PI) / 3;
-          ctx.fillStyle = 'rgba(167, 243, 208, 0.72)';
+          ctx.fillStyle = 'rgba(167, 243, 208, 0.56)';
           ctx.beginPath();
           ctx.ellipse(
-            lx + Math.cos(ang) * 6,
-            ly + Math.sin(ang) * 6,
-            6.5,
-            3.2,
+            lx + Math.cos(ang) * 5.2,
+            ly + Math.sin(ang) * 5.2,
+            5.5,
+            2.6,
             ang,
             0,
             Math.PI * 2
@@ -412,19 +453,19 @@ export class BoardScene extends Phaser.Scene {
         }
       });
     } else if (gid === 'void-leviathan') {
-      // Abyssal deep-ocean sanctum with luminous cyan mist rings & central spiral whirlpool
+      // Abyssal deep-ocean sanctum with luminous cyan mist rings & carved whirlpool spiral
       const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.72);
-      bg.addColorStop(0, '#164568');
-      bg.addColorStop(0.5, '#0d2942');
-      bg.addColorStop(1, '#071626');
+      bg.addColorStop(0, '#144468');
+      bg.addColorStop(0.5, '#0b2640');
+      bg.addColorStop(1, '#061423');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
 
       // Abyssal water swirl in center
       for (let arm = 0; arm < 3; arm++) {
         const base = (arm * Math.PI * 2) / 3;
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         for (let t = 0; t <= 22; t++) {
           const p = t / 22;
@@ -439,8 +480,8 @@ export class BoardScene extends Phaser.Scene {
       }
 
       // Outer sunken pool ring
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.34)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.28)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(cx, cy, size * 0.36, 0, Math.PI * 2);
       ctx.stroke();
@@ -449,20 +490,20 @@ export class BoardScene extends Phaser.Scene {
       [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].forEach(([rx, ry]) => {
         const wx = rx * size;
         const wy = ry * size;
-        const mist = ctx.createRadialGradient(wx, wy, 1, wx, wy, 18);
-        mist.addColorStop(0, 'rgba(165, 243, 252, 0.72)');
+        const mist = ctx.createRadialGradient(wx, wy, 1, wx, wy, 16);
+        mist.addColorStop(0, 'rgba(165, 243, 252, 0.58)');
         mist.addColorStop(1, 'rgba(56, 189, 248, 0)');
         ctx.fillStyle = mist;
         ctx.beginPath();
-        ctx.arc(wx, wy, 18, 0, Math.PI * 2);
+        ctx.arc(wx, wy, 16, 0, Math.PI * 2);
         ctx.fill();
       });
     } else if (gid === 'chrono-scarab') {
       // Interlocking antique bronze & gold clockwork gears over obsidian brass plate
       const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.72);
       bg.addColorStop(0, '#362712');
-      bg.addColorStop(0.55, '#21170b');
-      bg.addColorStop(1, '#100b06');
+      bg.addColorStop(0.55, '#1f160a');
+      bg.addColorStop(1, '#0f0a06');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
 
@@ -471,11 +512,11 @@ export class BoardScene extends Phaser.Scene {
         ctx.translate(gx, gy);
         ctx.fillStyle = fillCol;
         ctx.strokeStyle = strokeCol;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         for (let i = 0; i < teeth * 2; i++) {
           const ang = (i * Math.PI) / teeth;
-          const rad = i % 2 === 0 ? r + 4.5 : r - 1.5;
+          const rad = i % 2 === 0 ? r + 4 : r - 1.5;
           const px = Math.cos(ang) * rad;
           const py = Math.sin(ang) * rad;
           if (i === 0) ctx.moveTo(px, py);
@@ -491,65 +532,127 @@ export class BoardScene extends Phaser.Scene {
         ctx.restore();
       };
 
-      drawGear(cx, cy, size * 0.25, 16, 'rgba(217, 166, 62, 0.55)', 'rgba(120, 82, 24, 0.35)');
-      drawGear(size * 0.14, size * 0.14, 18, 10, 'rgba(217, 166, 62, 0.5)', 'rgba(92, 60, 16, 0.38)');
-      drawGear(size * 0.86, size * 0.14, 18, 10, 'rgba(217, 166, 62, 0.5)', 'rgba(92, 60, 16, 0.38)');
-      drawGear(size * 0.14, size * 0.86, 18, 10, 'rgba(217, 166, 62, 0.5)', 'rgba(92, 60, 16, 0.38)');
-      drawGear(size * 0.86, size * 0.86, 18, 10, 'rgba(217, 166, 62, 0.5)', 'rgba(92, 60, 16, 0.38)');
+      drawGear(cx, cy, size * 0.24, 16, 'rgba(217, 166, 62, 0.44)', 'rgba(120, 82, 24, 0.24)');
+      drawGear(size * 0.13, size * 0.13, 16, 10, 'rgba(217, 166, 62, 0.44)', 'rgba(92, 60, 16, 0.28)');
+      drawGear(size * 0.87, size * 0.13, 16, 10, 'rgba(217, 166, 62, 0.44)', 'rgba(92, 60, 16, 0.28)');
+      drawGear(size * 0.13, size * 0.87, 16, 10, 'rgba(217, 166, 62, 0.44)', 'rgba(92, 60, 16, 0.28)');
+      drawGear(size * 0.87, size * 0.87, 16, 10, 'rgba(217, 166, 62, 0.44)', 'rgba(92, 60, 16, 0.28)');
 
-      // Temporal cyan filigree ring
-      ctx.strokeStyle = 'rgba(99, 179, 237, 0.35)';
-      ctx.lineWidth = 1.4;
+      // Temporal gold & cyan bezel ring
+      ctx.strokeStyle = 'rgba(217, 166, 62, 0.34)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(99, 179, 237, 0.22)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.31, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (gid === 'shadow-oni') {
+      // Twilight shadow-shrine stone with engraved hexagram seal & soft violet edge glow
+      const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.72);
+      bg.addColorStop(0, '#2a1945');
+      bg.addColorStop(0.55, '#170f28');
+      bg.addColorStop(1, '#0b0715');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, size, size);
+
+      // Carved stone pavers
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.08)';
+      ctx.lineWidth = 1.2;
+      for (let i = Math.round(size / 4); i < size; i += Math.round(size / 4)) {
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(size, i);
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, size);
+        ctx.stroke();
+      }
+
+      // Sacred shrine circle + rotated twin diamonds
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.28)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(cx, cy, size * 0.33, 0, Math.PI * 2);
       ctx.stroke();
-    } else if (gid === 'shadow-oni') {
-      // Twilight shadow-shrine stone with purple lightning fissures & shrine lanterns
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.23, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let rot = 0; rot < 2; rot++) {
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const ang = (k * Math.PI) / 2 + (rot * Math.PI) / 4;
+          const r = size * 0.29;
+          const px = cx + Math.cos(ang) * r;
+          const py = cy + Math.sin(ang) * r;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = rot === 0 ? 'rgba(192, 132, 252, 0.22)' : 'rgba(74, 222, 128, 0.14)';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+
+      // Soft shrine corner lantern orbs
+      [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]].forEach(([rx, ry]) => {
+        const sx = rx * size;
+        const sy = ry * size;
+        const glow = ctx.createRadialGradient(sx, sy, 1, sx, sy, 16);
+        glow.addColorStop(0, 'rgba(216, 180, 254, 0.56)');
+        glow.addColorStop(0.5, 'rgba(126, 34, 206, 0.26)');
+        glow.addColorStop(1, 'rgba(126, 34, 206, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 16, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else {
+      // Astral Golem: Deep cosmic slate with glowing amethyst octagram rune circle & crystal corner shards
       const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.72);
-      bg.addColorStop(0, '#2a1a45');
-      bg.addColorStop(0.55, '#19102b');
-      bg.addColorStop(1, '#0c0817');
+      bg.addColorStop(0, '#281b46');
+      bg.addColorStop(0.55, '#17112b');
+      bg.addColorStop(1, '#0a0716');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
 
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.42)';
-      ctx.lineWidth = 2.4;
-      [[[0.1, 0.5], [0.35, 0.44], [0.65, 0.56], [0.9, 0.5]], [[0.5, 0.1], [0.44, 0.36], [0.56, 0.64], [0.5, 0.9]]].forEach((pts) => {
-        ctx.beginPath();
-        pts.forEach(([rx, ry], idx) => (idx === 0 ? ctx.moveTo(rx * size, ry * size) : ctx.lineTo(rx * size, ry * size)));
-        ctx.stroke();
-      });
-
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.25)';
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.3)';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.28, 0, Math.PI * 2);
+      ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
       ctx.stroke();
-    } else {
-      // Astral Golem: Deep cosmic slate with glowing amethyst rune circle & crystal corner shards
-      const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.72);
-      bg.addColorStop(0, '#291c47');
-      bg.addColorStop(0.55, '#18122d');
-      bg.addColorStop(1, '#0b0818');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, size, size);
-
-      ctx.strokeStyle = 'rgba(192, 132, 252, 0.36)';
-      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.27, 0, Math.PI * 2);
+      ctx.arc(cx, cy, size * 0.23, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Engraved octagram
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.16)';
+      ctx.lineWidth = 1.2;
+      for (let rot = 0; rot < 2; rot++) {
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const ang = (k * Math.PI) / 2 + (rot * Math.PI) / 4;
+          const px = cx + Math.cos(ang) * size * 0.29;
+          const py = cy + Math.sin(ang) * size * 0.29;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
 
       [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]].forEach(([rx, ry]) => {
         const kx = rx * size;
         const ky = ry * size;
-        const glow = ctx.createRadialGradient(kx, ky, 1, kx, ky, 20);
-        glow.addColorStop(0, 'rgba(233, 213, 255, 0.85)');
-        glow.addColorStop(0.5, 'rgba(147, 51, 234, 0.4)');
+        const glow = ctx.createRadialGradient(kx, ky, 1, kx, ky, 18);
+        glow.addColorStop(0, 'rgba(233, 213, 255, 0.72)');
+        glow.addColorStop(0.5, 'rgba(147, 51, 234, 0.32)');
         glow.addColorStop(1, 'rgba(147, 51, 234, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(kx, ky, 20, 0, Math.PI * 2);
+        ctx.arc(kx, ky, 18, 0, Math.PI * 2);
         ctx.fill();
       });
     }
@@ -609,14 +712,14 @@ export class BoardScene extends Phaser.Scene {
     const metrics = GUARDIAN_SPRITE_METRICS[gid];
     if (!window.matchMedia('(max-width: 699px)').matches) {
       if (state === PieceState.BASE) return metrics.yardHeightPx;
-      if (state === PieceState.FINISHED) return metrics.centerHeightPx;
+      if (state === PieceState.FINISHED) return Math.round(metrics.centerHeightPx * 0.72);
       return metrics.targetHeightPx;
     }
 
     // On a phone, main-path tiles render at about 21–26 CSS px. Keep a Guardian's
     // idle silhouette close to that footprint; yard and finish areas have more room.
     if (state === PieceState.BASE) return Math.round(metrics.yardHeightPx * 0.96);
-    if (state === PieceState.FINISHED) return Math.round(metrics.centerHeightPx * 0.92);
+    if (state === PieceState.FINISHED) return Math.round(metrics.centerHeightPx * 0.68);
     return Math.round(metrics.targetHeightPx * 0.82);
   }
 
@@ -636,7 +739,7 @@ export class BoardScene extends Phaser.Scene {
       animState === 'fatality'
         ? 2.15
         : animState === 'offArena'
-          ? 1.38
+          ? 1.22
           : 1.9;
     const norm = computeNormalizedSpriteSize(strip, targetHeightPx, maxWidthRatio);
 
@@ -644,7 +747,7 @@ export class BoardScene extends Phaser.Scene {
     visual.pawnSprite.setDisplaySize(norm.displayWidth, norm.displayHeight);
     visual.pawnSprite.setFlipX(visual.facingFlipX);
     // Seat feet squarely inside the lower half of courtyard pedestals on offArena, or on ground plane on board
-    const footY = animState === 'offArena' ? 21 : animState === 'victoryCenter' ? 14 : 10;
+    const footY = animState === 'offArena' ? 26 : animState === 'victoryCenter' ? 8 : 10;
     visual.pawnSprite.y = footY;
     visual.shadow.y = footY - 2;
   }
@@ -742,27 +845,20 @@ export class BoardScene extends Phaser.Scene {
   private startLivingIdleAnimation(visual: PieceVisual, animState: AnimationState): void {
     this.stopLivingIdleAnimation(visual);
 
-    // Keep yard pieces on a stable idle pose. Animating all 16 reserve pieces
-    // adds a large amount of continuous work before they enter the board.
-    if (animState === 'offArena') {
-      const baseShadowScale = 1.24;
-      visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(0.5);
-      return;
-    }
-
     const gid = normalizeGuardianId(visual.styleId);
     const isFloating = gid === 'solar-phoenix' || gid === 'astral-golem';
     const isAquatic = gid === 'void-leviathan';
-    const liftY = isFloating ? -6.2 : -3.4;
-    const breathDuration = 760 + (visual.pieceIndex % 4) * 95;
-    const phaseDelay = (visual.pieceIndex * 165) % 620;
+    const isYard = animState === 'offArena';
+    const liftY = isYard ? (isFloating ? -3.2 : -1.4) : isFloating ? -4.8 : -2.2;
+    const breathDuration = (isYard ? 1150 : 860) + (visual.pieceIndex % 4) * 110;
+    const phaseDelay = (visual.pieceIndex * 190) % 720;
 
     visual.livingTween = this.tweens.add({
       targets: visual.pawnBody,
       y: liftY,
-      scaleX: 1.045,
-      scaleY: 0.962,
-      angle: isAquatic || isFloating ? 2.6 : 1.9,
+      scaleX: isYard ? 1.022 : 1.032,
+      scaleY: isYard ? 0.982 : 0.974,
+      angle: isFloating ? 1.8 : isAquatic ? 1.4 : 0.9,
       yoyo: true,
       repeat: -1,
       delay: phaseDelay,
@@ -770,10 +866,8 @@ export class BoardScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
 
-    const baseShadowScale = 1.08;
-    // The subtle body breathing already communicates life. Keep its contact
-    // shadow static to avoid a second infinite tween for every board piece.
-    visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(0.42);
+    const baseShadowScale = isYard ? 1.12 : 1.04;
+    visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(isYard ? 0.44 : 0.4);
   }
 
   private setPieceAnimationState(
@@ -815,11 +909,25 @@ export class BoardScene extends Phaser.Scene {
 
       visual.activeAnimState = animState;
       visual.activeTargetHeight = resolvedHeight;
-      visual.pawnSprite.anims?.stop();
 
-      if (this.textures.exists(baseAtlas)) {
-        const frameName = this.getCoherentStaticFrame(gid, animState);
-        visual.pawnSprite.setTexture(baseAtlas, frameName);
+      if (this.anims.exists(animSpec.key) && this.textures.exists(baseAtlas)) {
+        const startFrameIdx = visual.pieceIndex % Math.max(1, animSpec.frames);
+        const startFrameName = `${animState}_${startFrameIdx}`;
+        if (this.textures.get(baseAtlas).has(startFrameName)) {
+          visual.pawnSprite.setTexture(baseAtlas, startFrameName);
+        }
+        this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
+        const isCompact = window.matchMedia('(max-width: 699px)').matches;
+        const baseFps = isYard ? (isCompact ? 2.6 : 3.2) : isCenter ? 4.4 : isCompact ? 3.8 : 4.5;
+        visual.pawnSprite.play({
+          key: animSpec.key,
+          frameRate: baseFps,
+          startFrame: startFrameIdx,
+          repeat: -1,
+        });
+      } else if (this.textures.exists(baseAtlas)) {
+        visual.pawnSprite.anims?.stop();
+        visual.pawnSprite.setTexture(baseAtlas, this.getCoherentStaticFrame(gid, animState));
         this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
       }
       this.startLivingIdleAnimation(visual, animState);
@@ -980,17 +1088,21 @@ export class BoardScene extends Phaser.Scene {
       color: PlayerColor;
       x: number;
       y: number;
-      hex: number;
-      lightHex: number;
-      darkHex: number;
     }> = [
-      { color: PlayerColor.RED, x: 0, y: 0, hex: 0xc81e3a, lightHex: 0xfb923c, darkHex: 0x5c111d },
-      { color: PlayerColor.GREEN, x: this.cellSize * 9, y: 0, hex: 0x15803d, lightHex: 0x4ade80, darkHex: 0x0a381b },
-      { color: PlayerColor.YELLOW, x: this.cellSize * 9, y: this.cellSize * 9, hex: 0xd97706, lightHex: 0xfbbf24, darkHex: 0x63300c },
-      { color: PlayerColor.BLUE, x: 0, y: this.cellSize * 9, hex: 0x1d4ed8, lightHex: 0x38bdf8, darkHex: 0x112a68 },
+      { color: PlayerColor.RED, x: 0, y: 0 },
+      { color: PlayerColor.GREEN, x: this.cellSize * 9, y: 0 },
+      { color: PlayerColor.YELLOW, x: this.cellSize * 9, y: this.cellSize * 9 },
+      { color: PlayerColor.BLUE, x: 0, y: this.cellSize * 9 },
     ];
 
-    quadrants.forEach((q) => {
+    quadrants.forEach((baseQ) => {
+      const seatPal = this.getSeatPalette(baseQ.color);
+      const q = {
+        ...baseQ,
+        hex: seatPal.primaryHex,
+        lightHex: seatPal.accentHex,
+        darkHex: seatPal.darkHex,
+      };
       const assignedPlayer = players.find((p) => p.color === q.color);
       const styleId = normalizePieceStyleId(assignedPlayer?.pieceStyle || DEFAULT_BOT_STYLES[q.color]);
       const gid = normalizeGuardianId(styleId);
@@ -1101,29 +1213,20 @@ export class BoardScene extends Phaser.Scene {
         borderHex = 0xd4af37;
       }
 
-      if (index === 0) {
-        fillHex = 0xb91c34;
-        innerWarmHex = 0xd42642;
-        bevelLightHex = 0xfda4af;
-        extrudeDarkHex = 0x5e0a18;
-        borderHex = 0xeab308;
-      } else if (index === 13) {
-        fillHex = 0x15803d;
-        innerWarmHex = 0x1c994b;
-        bevelLightHex = 0x86efac;
-        extrudeDarkHex = 0x073b1a;
-        borderHex = 0xeab308;
-      } else if (index === 26) {
-        fillHex = 0xc87a19;
-        innerWarmHex = 0xde8e23;
-        bevelLightHex = 0xfde68a;
-        extrudeDarkHex = 0x5c3405;
-        borderHex = 0xfde68a;
-      } else if (index === 39) {
-        fillHex = 0x1d4ed8;
-        innerWarmHex = 0x2960eb;
-        bevelLightHex = 0x93c5fd;
-        extrudeDarkHex = 0x0d2568;
+      if (index === 0 || index === 13 || index === 26 || index === 39) {
+        const startColor =
+          index === 0
+            ? PlayerColor.RED
+            : index === 13
+              ? PlayerColor.GREEN
+              : index === 26
+                ? PlayerColor.YELLOW
+                : PlayerColor.BLUE;
+        const startPal = this.getSeatPalette(startColor);
+        fillHex = startPal.primaryHex;
+        innerWarmHex = startPal.innerHex;
+        bevelLightHex = startPal.lightHex;
+        extrudeDarkHex = startPal.darkHex;
         borderHex = 0xeab308;
       }
 
@@ -1140,11 +1243,22 @@ export class BoardScene extends Phaser.Scene {
       g.fillRoundedRect(cx + inset, cy + inset, tileW, tileW - lipDepth, 5);
 
       // Recessed inner face highlight
-      g.fillStyle(innerWarmHex, 0.92);
+      g.fillStyle(innerWarmHex, 0.94);
       g.fillRoundedRect(cx + inset + 3, cy + inset + 2.5, tileW - 6, tileW - lipDepth - 5, 3);
 
+      // Subtle deterministic marble mineral veining on light flagstones
+      if (!isSafe && index % 13 !== 0) {
+        const seed = (index * 37) % 100;
+        const vx = cx + inset + 6 + (seed % 14);
+        const vy = cy + inset + 5 + ((seed * 3) % 10);
+        g.lineStyle(0.95, 0xb9aa8e, 0.34);
+        g.lineBetween(vx, vy, Math.min(cx + tileW - 4, vx + 14), Math.min(cy + tileW - lipDepth - 4, vy + 12));
+        g.lineStyle(0.8, 0x9c8b6f, 0.22);
+        g.lineBetween(cx + inset + 5, cy + tileW - lipDepth - 6 - (seed % 8), cx + tileW - 8, cy + inset + 8 + (seed % 9));
+      }
+
       // Top & left carved edge specular highlight
-      g.lineStyle(1.1, bevelLightHex, 0.72);
+      g.lineStyle(1.15, bevelLightHex, 0.78);
       g.lineBetween(cx + inset + 4, cy + inset + 1.5, cx + inset + tileW - 4, cy + inset + 1.5);
       g.lineBetween(cx + inset + 1.5, cy + inset + 4, cx + inset + 1.5, cy + inset + tileW - lipDepth - 3);
 
@@ -1378,24 +1492,19 @@ export class BoardScene extends Phaser.Scene {
    * Extruded Elemental Home Columns with antique gold borders & crisp stone numerals
    */
   private drawHomeColumns(): void {
-    const homeConfig: Array<{
-      color: PlayerColor;
-      hex: number;
-      innerHex: number;
-      lightHex: number;
-      darkHex: number;
-    }> = [
-      { color: PlayerColor.RED, hex: 0xb91c34, innerHex: 0xd12c47, lightHex: 0xfca5a5, darkHex: 0x5c0b18 },
-      { color: PlayerColor.GREEN, hex: 0x15803d, innerHex: 0x1e964b, lightHex: 0x86efac, darkHex: 0x073b1a },
-      { color: PlayerColor.YELLOW, hex: 0xc27719, innerHex: 0xd68924, lightHex: 0xfde68a, darkHex: 0x5c3405 },
-      { color: PlayerColor.BLUE, hex: 0x1d4ed8, innerHex: 0x2c62e8, lightHex: 0x93c5fd, darkHex: 0x0c2463 },
+    const colors: PlayerColor[] = [
+      PlayerColor.RED,
+      PlayerColor.GREEN,
+      PlayerColor.YELLOW,
+      PlayerColor.BLUE,
     ];
 
     const g = this.add.graphics();
     this.boardLayer.add(g);
 
-    homeConfig.forEach((cfg) => {
-      const pathInfo = COLOR_PATHS[cfg.color];
+    colors.forEach((color) => {
+      const seatPal = this.getSeatPalette(color);
+      const pathInfo = COLOR_PATHS[color];
       pathInfo.homePathGridCoords.forEach((coord, stepIdx) => {
         const cx = coord.gridX * this.cellSize;
         const cy = coord.gridY * this.cellSize;
@@ -1403,19 +1512,25 @@ export class BoardScene extends Phaser.Scene {
         const tileW = this.cellSize - inset * 2;
         const lipDepth = 3.2;
 
-        g.fillStyle(cfg.darkHex, 1);
+        g.fillStyle(seatPal.darkHex, 1);
         g.fillRoundedRect(cx + inset, cy + inset + 1.5, tileW, tileW - 0.5, 5);
 
-        g.fillStyle(cfg.hex, 1);
+        g.fillStyle(seatPal.primaryHex, 1);
         g.fillRoundedRect(cx + inset, cy + inset, tileW, tileW - lipDepth, 5);
 
-        g.fillStyle(cfg.innerHex, 0.92);
+        g.fillStyle(seatPal.innerHex, 0.9);
         g.fillRoundedRect(cx + inset + 3, cy + inset + 2.5, tileW - 6, tileW - lipDepth - 5, 3);
 
-        g.lineStyle(1, cfg.lightHex, 0.7);
+        // Final tile (#5) glows softly as the gateway into the Royal Sanctuary
+        if (stepIdx === 4) {
+          g.fillStyle(0xfde68a, 0.18);
+          g.fillRoundedRect(cx + inset + 4, cy + inset + 3.5, tileW - 8, tileW - lipDepth - 7, 3);
+        }
+
+        g.lineStyle(1, seatPal.lightHex, 0.72);
         g.lineBetween(cx + inset + 4, cy + inset + 1.5, cx + inset + tileW - 4, cy + inset + 1.5);
 
-        g.lineStyle(1.3, 0xeab308, 0.88);
+        g.lineStyle(stepIdx === 4 ? 1.8 : 1.3, stepIdx === 4 ? 0xfde68a : 0xd4af37, 0.94);
         g.strokeRoundedRect(cx + inset, cy + inset, tileW, tileW - 1, 5);
 
         const center = (coord.gridX + 0.5) * this.cellSize;
@@ -1434,131 +1549,237 @@ export class BoardScene extends Phaser.Scene {
   }
 
   /**
-   * Center Victory Sanctuary: Circular Swirling Arcane Energy Portal & Sculpted Golden Crown Dais
+   * Royal Sanctuary Center Throne: 4 Guardian-tinted carved chamber alcoves surrounding a
+   * compact sculpted antique-gold astrolabe dais & embossed 3D Crown — maximizing room and
+   * clarity for finished champions on both mobile and desktop!
    */
   private drawCenterVictoryTriangle(): void {
-    const g = this.add.graphics();
     const cx = 7.5 * this.cellSize;
     const cy = 7.5 * this.cellSize;
-    const half = 1.5 * this.cellSize;
+    const half = 1.5 * this.cellSize; // 72px
 
-    // Subtle carved stone corner backing triangles matching each home lane
-    g.fillStyle(0x7c1527, 1);
-    g.fillTriangle(cx - half, cy - half, cx - half, cy + half, cx, cy);
-    g.fillStyle(0x11592c, 1);
-    g.fillTriangle(cx - half, cy - half, cx + half, cy - half, cx, cy);
-    g.fillStyle(0x875112, 1);
-    g.fillTriangle(cx + half, cy - half, cx + half, cy + half, cx, cy);
-    g.fillStyle(0x15358a, 1);
-    g.fillTriangle(cx - half, cy + half, cx + half, cy + half, cx, cy);
+    const redPal = this.getSeatPalette(PlayerColor.RED);
+    const greenPal = this.getSeatPalette(PlayerColor.GREEN);
+    const yellowPal = this.getSeatPalette(PlayerColor.YELLOW);
+    const bluePal = this.getSeatPalette(PlayerColor.BLUE);
 
-    // Beveled stone frame & diagonal seams
-    g.lineStyle(2.4, 0xc79c3c, 0.94);
+    const g = this.add.graphics();
+
+    // Recessed obsidian sanctuary moat
+    g.fillStyle(0x060c18, 1);
+    g.fillRect(cx - half, cy - half, half * 2, half * 2);
+
+    const chambers: Array<{
+      pts: [number, number, number, number, number, number];
+      pal: GuardianHomePalette;
+      innerPts: [number, number, number, number, number, number];
+      slotColor: PlayerColor;
+      edgeMid: [number, number];
+    }> = [
+      {
+        pts: [cx - half, cy - half, cx - half, cy + half, cx, cy],
+        pal: redPal,
+        innerPts: [cx - half + 5, cy - half + 11, cx - half + 5, cy + half - 11, cx - 10, cy],
+        slotColor: PlayerColor.RED,
+        edgeMid: [cx - half + 7, cy],
+      },
+      {
+        pts: [cx - half, cy - half, cx + half, cy - half, cx, cy],
+        pal: greenPal,
+        innerPts: [cx - half + 11, cy - half + 5, cx + half - 11, cy - half + 5, cx, cy - 10],
+        slotColor: PlayerColor.GREEN,
+        edgeMid: [cx, cy - half + 7],
+      },
+      {
+        pts: [cx + half, cy - half, cx + half, cy + half, cx, cy],
+        pal: yellowPal,
+        innerPts: [cx + half - 5, cy - half + 11, cx + half - 5, cy + half - 11, cx + 10, cy],
+        slotColor: PlayerColor.YELLOW,
+        edgeMid: [cx + half - 7, cy],
+      },
+      {
+        pts: [cx - half, cy + half, cx + half, cy + half, cx, cy],
+        pal: bluePal,
+        innerPts: [cx - half + 11, cy + half - 5, cx + half - 11, cy + half - 5, cx, cy + 10],
+        slotColor: PlayerColor.BLUE,
+        edgeMid: [cx, cy + half - 7],
+      },
+    ];
+
+    chambers.forEach((ch) => {
+      // Deep carved stone base triangle
+      g.fillStyle(ch.pal.darkHex, 1);
+      g.fillTriangle(...ch.pts);
+      // Inner illuminated guardian stone terrace
+      g.fillStyle(ch.pal.triangleHex, 0.96);
+      g.fillTriangle(...ch.innerPts);
+      // Soft radiant outer edge glow matching player's home lane
+      g.fillStyle(ch.pal.accentHex, 0.14);
+      g.fillTriangle(
+        ch.innerPts[0],
+        ch.innerPts[1],
+        ch.innerPts[2],
+        ch.innerPts[3],
+        ch.edgeMid[0],
+        ch.edgeMid[1]
+      );
+      // Subtle recessed rim around inner terrace
+      g.lineStyle(1, ch.pal.accentHex, 0.36);
+      g.strokeTriangle(...ch.innerPts);
+
+      // Subtle royal seat halo marker right where a single champion stands
+      const heroSlot = this.engine.getBoardModel().calculateCenterOffset(ch.slotColor, 0, 1);
+      const sx = cx + heroSlot.x;
+      const sy = cy + heroSlot.y;
+      g.fillStyle(0x050912, 0.38);
+      g.fillCircle(sx, sy + 2, 13.5);
+      g.lineStyle(1.1, 0xfde68a, 0.34);
+      g.strokeCircle(sx, sy, 12.5);
+    });
+
+    // Sculpted antique-gold sanctuary outer frame & mitered diagonal channels
+    g.lineStyle(3.2, 0x3b2609, 1);
     g.strokeRect(cx - half, cy - half, half * 2, half * 2);
+    g.lineStyle(2.2, 0xd4af37, 0.96);
+    g.strokeRect(cx - half + 1, cy - half + 1, half * 2 - 2, half * 2 - 2);
+
+    // Recessed gold-trimmed diagonal dividers between chambers
+    g.lineStyle(4.2, 0x1a1208, 0.9);
     g.lineBetween(cx - half, cy - half, cx + half, cy + half);
     g.lineBetween(cx - half, cy + half, cx + half, cy - half);
+    g.lineStyle(1.8, 0xe5be58, 0.95);
+    g.lineBetween(cx - half, cy - half, cx + half, cy + half);
+    g.lineBetween(cx - half, cy + half, cx + half, cy - half);
+
+    // 4 Corner gilded rivets
+    [
+      [cx - half + 5, cy - half + 5],
+      [cx + half - 5, cy - half + 5],
+      [cx - half + 5, cy + half - 5],
+      [cx + half - 5, cy + half - 5],
+    ].forEach(([rx, ry]) => {
+      g.fillStyle(0x451a03, 1);
+      g.fillCircle(rx, ry, 4.4);
+      g.fillStyle(0xfde68a, 1);
+      g.fillCircle(rx, ry, 2.6);
+    });
     this.boardLayer.add(g);
 
-    // Outer circular stone & bronze portal housing (bold, commanding centerpiece for mobile & desktop)
-    const portalRadius = Math.round(half * 0.97);
+    // Compact Sculpted Central Astrolabe Dais (radius 29px — keeps all 4 alcoves wide & clear!)
+    const daisRadius = 29;
     const housing = this.add.graphics();
-    housing.fillStyle(0x061022, 1);
-    housing.fillCircle(cx, cy, portalRadius);
-    housing.lineStyle(8, 0x8a6523, 1);
-    housing.strokeCircle(cx, cy, portalRadius - 1);
-    housing.lineStyle(2.8, 0xfde68a, 0.98);
-    housing.strokeCircle(cx, cy, portalRadius + 2.5);
-    housing.lineStyle(2, 0x38bdf8, 0.72);
-    housing.strokeCircle(cx, cy, portalRadius - 8.5);
+    housing.fillStyle(0x030712, 0.84);
+    housing.fillCircle(cx, cy + 2, daisRadius + 4);
+    housing.fillStyle(0x4a3412, 1);
+    housing.fillCircle(cx, cy, daisRadius + 1.5);
+    housing.lineStyle(2.4, 0xfde68a, 0.96);
+    housing.strokeCircle(cx, cy, daisRadius + 1.5);
+    housing.fillStyle(0x081326, 1);
+    housing.fillCircle(cx, cy, daisRadius - 3.2);
+    housing.lineStyle(1.2, 0xd4af37, 0.65);
+    housing.strokeCircle(cx, cy, daisRadius - 3.8);
     this.boardLayer.add(housing);
 
-    // Swirling Arcane Sapphire Vortex Image (lively continuous spin)
+    // Slowly rotating engraved astrolabe compass ring inside the dais
     const vortex = this.add.image(cx, cy, 'ludo-center-vortex');
-    vortex.setDisplaySize(portalRadius * 1.92, portalRadius * 1.92);
+    vortex.setDisplaySize((daisRadius - 2) * 2, (daisRadius - 2) * 2);
+    vortex.setAlpha(0.95);
     this.boardLayer.add(vortex);
     this.tweens.add({
       targets: vortex,
       angle: 360,
-      duration: 12000,
+      duration: 24000,
       repeat: -1,
       ease: 'Linear',
     });
 
-    // 4 Cardinal Elemental Gem Studs around the gold portal ring
+    // Ambient pulse ring behind the crown (flares up on piece finish)
+    this.centerSanctumPulse = this.add.circle(cx, cy, daisRadius + 3, 0xfde68a, 0.08);
+    this.centerSanctumPulse.setStrokeStyle(1.6, 0xfde68a, 0.35);
+    this.boardLayer.add(this.centerSanctumPulse);
+    this.tweens.add({
+      targets: this.centerSanctumPulse,
+      alpha: 0.22,
+      scale: 1.12,
+      yoyo: true,
+      repeat: -1,
+      duration: 2000,
+      ease: 'Sine.easeInOut',
+    });
+
+    // 4 Cardinal Guardian-Tinted Gem Studs anchored on the astrolabe bezel
     const ringOverlay = this.add.graphics();
     const cardinalGems = [
-      { x: cx - portalRadius + 1, y: cy, col: 0xf43f5e },
-      { x: cx, y: cy - portalRadius + 1, col: 0x4ade80 },
-      { x: cx + portalRadius - 1, y: cy, col: 0xfbbf24 },
-      { x: cx, y: cy + portalRadius - 1, col: 0x60a5fa },
+      { x: cx - daisRadius - 0.5, y: cy, col: redPal.accentHex },
+      { x: cx, y: cy - daisRadius - 0.5, col: greenPal.accentHex },
+      { x: cx + daisRadius + 0.5, y: cy, col: yellowPal.accentHex },
+      { x: cx, y: cy + daisRadius + 0.5, col: bluePal.accentHex },
     ];
     cardinalGems.forEach((gem) => {
-      ringOverlay.fillStyle(0x3b2609, 1);
-      ringOverlay.fillCircle(gem.x, gem.y, 7);
+      ringOverlay.fillStyle(0x281804, 1);
+      ringOverlay.fillCircle(gem.x, gem.y, 4.8);
       ringOverlay.fillStyle(gem.col, 1);
-      ringOverlay.fillCircle(gem.x, gem.y, 4.6);
+      ringOverlay.fillCircle(gem.x, gem.y, 3.2);
+      ringOverlay.fillStyle(0xffffff, 0.72);
+      ringOverlay.fillCircle(gem.x - 0.9, gem.y - 0.9, 1);
     });
     this.boardLayer.add(ringOverlay);
 
-    // Center Golden Dais Pedestal & Enlarged Sculpted 3D Crown
+    // Sculpted 3D Royal Golden Crown Centerpiece
     const crownGroup = this.add.container(cx, cy);
     const crownG = this.add.graphics();
 
-    // Dais shadow & bronze base ring
-    crownG.fillStyle(0x061326, 0.78);
-    crownG.fillCircle(0, 4, 33);
-    crownG.fillStyle(0xb68d3a, 1);
-    crownG.fillCircle(0, 0, 29);
-    crownG.fillStyle(0x0f2747, 1);
-    crownG.fillCircle(0, 0, 23);
-    crownG.lineStyle(2, 0xfde68a, 0.96);
-    crownG.strokeCircle(0, 0, 27.5);
-    crownG.lineStyle(1.4, 0x38bdf8, 0.65);
-    crownG.strokeCircle(0, 0, 22);
+    // Inner bevel shadow
+    crownG.fillStyle(0x040914, 0.72);
+    crownG.fillCircle(0, 2, 19.5);
+    crownG.lineStyle(1.2, 0xd4af37, 0.62);
+    crownG.strokeCircle(0, 0, 19);
 
-    // Sculpted 3D Golden Crown body (~1.32x larger)
     const crownBack = [
-      new Phaser.Math.Vector2(-16, 10.5),
-      new Phaser.Math.Vector2(-18.5, -6.5),
-      new Phaser.Math.Vector2(-8, 0),
-      new Phaser.Math.Vector2(0, -14.5),
-      new Phaser.Math.Vector2(8, 0),
-      new Phaser.Math.Vector2(18.5, -6.5),
-      new Phaser.Math.Vector2(16, 10.5),
+      new Phaser.Math.Vector2(-12.5, 8.2),
+      new Phaser.Math.Vector2(-14.5, -5.2),
+      new Phaser.Math.Vector2(-6.2, 0.2),
+      new Phaser.Math.Vector2(0, -11.5),
+      new Phaser.Math.Vector2(6.2, 0.2),
+      new Phaser.Math.Vector2(14.5, -5.2),
+      new Phaser.Math.Vector2(12.5, 8.2),
     ];
-    crownG.fillStyle(0xb45309, 1);
+    crownG.fillStyle(0x92400e, 1);
     crownG.fillPoints(crownBack, true);
 
     const crownFront = [
-      new Phaser.Math.Vector2(-14.5, 9),
-      new Phaser.Math.Vector2(-16.5, -5.5),
-      new Phaser.Math.Vector2(-7.2, 1.4),
-      new Phaser.Math.Vector2(0, -12.5),
-      new Phaser.Math.Vector2(7.2, 1.4),
-      new Phaser.Math.Vector2(16.5, -5.5),
-      new Phaser.Math.Vector2(14.5, 9),
+      new Phaser.Math.Vector2(-11.2, 7.2),
+      new Phaser.Math.Vector2(-12.8, -4.4),
+      new Phaser.Math.Vector2(-5.5, 1.2),
+      new Phaser.Math.Vector2(0, -9.8),
+      new Phaser.Math.Vector2(5.5, 1.2),
+      new Phaser.Math.Vector2(12.8, -4.4),
+      new Phaser.Math.Vector2(11.2, 7.2),
     ];
     crownG.fillStyle(0xfde047, 1);
     crownG.fillPoints(crownFront, true);
-    crownG.lineStyle(1.6, 0x713f12, 1);
+    crownG.lineStyle(1.4, 0x713f12, 1);
     crownG.strokePoints(crownFront, true);
 
-    // Crown headband & luminous jewel dots
+    // Crown jeweled headband
     crownG.fillStyle(0xd97706, 1);
-    crownG.fillRoundedRect(-14.5, 5.5, 29, 5.2, 2.5);
+    crownG.fillRoundedRect(-11.2, 4.4, 22.4, 4.2, 2);
+    crownG.fillStyle(0xfef9c3, 1);
+    crownG.fillCircle(0, 6.5, 1.4);
     crownG.fillStyle(0x38bdf8, 1);
-    crownG.fillCircle(0, -12.5, 2.8);
+    crownG.fillCircle(0, -9.8, 2.2);
     crownG.fillStyle(0xf43f5e, 1);
-    crownG.fillCircle(-16.5, -5.5, 2.3);
-    crownG.fillCircle(16.5, -5.5, 2.3);
+    crownG.fillCircle(-12.8, -4.4, 1.8);
+    crownG.fillCircle(12.8, -4.4, 1.8);
 
     crownGroup.add(crownG);
     this.boardLayer.add(crownGroup);
+    this.centerCrownGroup = crownGroup;
     this.tweens.add({
       targets: crownGroup,
-      scaleX: 1.07,
-      scaleY: 1.07,
-      duration: 1600,
+      scaleX: 1.05,
+      scaleY: 1.05,
+      duration: 1850,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
@@ -1633,22 +1854,22 @@ export class BoardScene extends Phaser.Scene {
     state.players.forEach((player) => {
       const styleId = normalizePieceStyleId(player.pieceStyle);
       player.pieces.forEach((piece) => {
-        const pal = PAWN_PALETTES[piece.color];
+        const seatPal = this.getSeatPalette(piece.color);
         const container = this.add.container(0, 0);
 
         // Selection golden halo directly on the ground plane under feet
-        const glowRing = this.add.arc(0, 1, 28, 0, 360, false, pal.glowHex, 0.34);
+        const glowRing = this.add.arc(0, 1, 28, 0, 360, false, seatPal.accentHex, 0.34);
         glowRing.setStrokeStyle(4, 0xfde68a, 0);
         glowRing.setAlpha(0);
 
         // Soft sculpted ground contact shadow directly beneath feet
         const shadow = this.add.ellipse(0, 4, 44, 14, 0x000000, 0.56);
 
-        // Crisp subtle team rim ring (visible ONLY on shared board/home track, hidden in yard pedestals to avoid double medallions)
+        // Crisp subtle guardian-tinted team rim ring (visible ONLY on shared board/home track, hidden in yard/throne to avoid double medallions)
         const teamBase = this.add.graphics();
-        teamBase.fillStyle(pal.darkHex, 0.34);
+        teamBase.fillStyle(seatPal.darkHex, 0.36);
         teamBase.fillEllipse(0, 2, 42, 14);
-        teamBase.lineStyle(2.6, pal.glowHex, 0.96);
+        teamBase.lineStyle(2.6, seatPal.accentHex, 0.96);
         teamBase.strokeEllipse(0, 2, 42, 14);
         teamBase.lineStyle(1.2, 0xfde68a, 0.62);
         teamBase.strokeEllipse(0, 2, 45, 16);
@@ -1662,18 +1883,7 @@ export class BoardScene extends Phaser.Scene {
         const initialFrame = this.getCoherentStaticFrame(gid, initialState);
         const targetHeight = this.getTargetHeightForState(gid, piece.state);
         const pawnSprite = this.add.sprite(0, 6, baseAtlasKey, initialFrame);
-        if (window.matchMedia('(max-width: 699px)').matches) {
-          // Phone screens compress the art and the exotic home grounds have busy colors.
-          // A low-profile obsidian medallion gives every character a crisp silhouette
-          // without adding a post-processing pass to the mobile renderer.
-          const medallion = this.add.circle(0, -18, 20, 0x07111f, 0.76);
-          medallion.setStrokeStyle(2, pal.glowHex, 0.86);
-          const innerRim = this.add.circle(0, -18, 17, 0x000000, 0);
-          innerRim.setStrokeStyle(0.9, 0xfde68a, 0.48);
-          pawnBody.add([medallion, innerRim, pawnSprite]);
-        } else {
-          pawnBody.add(pawnSprite);
-        }
+        pawnBody.add(pawnSprite);
 
         // Multi-piece stack badge (sapphire-obsidian & antique gold)
         const badge = this.add.container(22, -46);
@@ -2531,7 +2741,7 @@ export class BoardScene extends Phaser.Scene {
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
     const speed = this.engine.getSpeedMultiplier();
-    const pal = PAWN_PALETTES[visual.color];
+    const pal = this.getSeatPalette(visual.color);
     const gid = normalizeGuardianId(visual.styleId);
     const manifest = GUARDIANS_MANIFEST[gid];
     const loco = GUARDIAN_LOCOMOTION[gid];
@@ -2573,7 +2783,7 @@ export class BoardScene extends Phaser.Scene {
     let lastTrailAt = -Infinity;
 
     if (isBaseExit) {
-      this.spawnEntryBurst(startX, startY, pal.glowHex, false);
+      this.spawnEntryBurst(startX, startY, pal.accentHex, false);
       haptic.medium();
     }
     // One movement cue for the whole run; per-cell SFX made fast rolls sound like repeated jumps.
@@ -2583,9 +2793,9 @@ export class BoardScene extends Phaser.Scene {
       const target = steps[index];
       const isLastStep = index === steps.length - 1;
       if (loco.mode === 'stomp' || (isLastStep && !isSlither && !isLevitate)) {
-        this.spawnStepDust(target.x, target.y, pal.glowHex, isBaseExit || isFinish);
+        this.spawnStepDust(target.x, target.y, pal.accentHex, isBaseExit || isFinish);
       }
-      if (isBaseExit) this.spawnEntryBurst(target.x, target.y, pal.glowHex, false);
+      if (isBaseExit) this.spawnEntryBurst(target.x, target.y, pal.accentHex, false);
       if (isLastStep) {
         if (!isFinish) {
           if (landedOnSafeTile && !isBaseExit) {
@@ -2778,12 +2988,18 @@ export class BoardScene extends Phaser.Scene {
   private playCenterVictoryCeremony(visual: PieceVisual, speed: number): void {
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
-    const pal = PAWN_PALETTES[visual.color];
+    const seatPal = this.getSeatPalette(visual.color);
     const gid = normalizeGuardianId(visual.styleId);
     const manifest = GUARDIANS_MANIFEST[gid];
     const cx = this.boardSize / 2;
     const cy = this.boardSize / 2;
     const centerTargetH = this.getTargetHeightForState(gid, PieceState.FINISHED);
+
+    const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
+    const finishedModel = allPieces.find((p) => p.id === visual.pieceId);
+    const finalSlot = finishedModel
+      ? this.engine.getBoardModel().getPiecePixelPosition(finishedModel, allPieces)
+      : { x: cx, y: cy + 49, scale: 0.72 };
 
     audio.playSfx((manifest.animations.victoryCenter.sfxKey as SoundEffect) || 'victory');
     haptic.success();
@@ -2791,32 +3007,67 @@ export class BoardScene extends Phaser.Scene {
     this.reparentToLayer(visual.container, this.piecesLayer);
     visual.teamBase.setAlpha(0);
 
-    // Expanding luminous golden & elemental Throne pulse
-    [0xfde047, pal.glowHex, 0xffffff].forEach((colHex, idx) => {
-      const pulse = this.add.circle(cx, cy, 18 + idx * 8, colHex, 0.22 - idx * 0.04);
-      pulse.setStrokeStyle(5 - idx * 1.2, colHex, 0.98);
+    // Expanding luminous golden & guardian-tinted Throne shockwave rings
+    [0xfde047, seatPal.accentHex, 0xffffff].forEach((colHex, idx) => {
+      const pulse = this.add.circle(cx, cy, 18 + idx * 6, colHex, 0.2 - idx * 0.04);
+      pulse.setStrokeStyle(4 - idx * 0.9, colHex, 0.95);
       this.effectsLayer.add(pulse);
       this.tweens.add({
         targets: pulse,
-        radius: 112 + idx * 18,
+        radius: 96 + idx * 18,
         alpha: 0,
-        duration: Math.round((680 + idx * 140) / speed),
-        delay: idx * 70,
+        duration: Math.round((620 + idx * 120) / speed),
+        delay: idx * 65,
         ease: 'Cubic.easeOut',
         onComplete: () => pulse.destroy(),
       });
     });
 
-    // Brief triumphant camera zoom (1.12x) if no Fatality is overriding camera
+    // Brief radiant vertical pillar behind the crowning champion
+    const pillar = this.add.rectangle(cx, cy - 28, 34, 96, seatPal.accentHex, 0.42);
+    this.effectsLayer.add(pillar);
+    this.tweens.add({
+      targets: pillar,
+      scaleX: 0.15,
+      scaleY: 1.45,
+      alpha: 0,
+      duration: Math.round(620 / speed),
+      ease: 'Cubic.easeOut',
+      onComplete: () => pillar.destroy(),
+    });
+
+    // Crown dais celebratory pulse
+    if (this.centerCrownGroup) {
+      this.tweens.add({
+        targets: this.centerCrownGroup,
+        scaleX: 1.24,
+        scaleY: 1.24,
+        duration: Math.round(210 / speed),
+        yoyo: true,
+        ease: 'Back.easeOut',
+      });
+    }
+    if (this.centerSanctumPulse) {
+      this.tweens.add({
+        targets: this.centerSanctumPulse,
+        scale: 1.48,
+        alpha: 0.56,
+        duration: Math.round(260 / speed),
+        yoyo: true,
+        ease: 'Cubic.easeOut',
+      });
+    }
+
+    // Brief triumphant camera zoom (1.10x) if no Fatality is overriding camera
     const cam = this.cameras.main;
     const canZoom = cam && !this.activeFatalityAttackerId && !this.engine.isInputBlocked();
     if (canZoom) {
-      cam.pan(cx, cy, Math.round(240 / speed), 'Cubic.easeOut', true);
-      cam.zoomTo(this.baseCameraZoom * 1.12, Math.round(260 / speed), 'Cubic.easeOut', true);
+      cam.pan(cx, cy, Math.round(220 / speed), 'Cubic.easeOut', true);
+      cam.zoomTo(this.baseCameraZoom * 1.1, Math.round(240 / speed), 'Cubic.easeOut', true);
     }
 
-    // Play complete victoryCenter strip at 1.3x spotlight scale
-    const victoryDurationMs = Math.max(950, Math.round(manifest.animations.victoryCenter.durationMs / speed));
+    // Play complete victoryCenter strip at spotlight scale above the crown
+    const victoryDurationMs = Math.max(900, Math.round(manifest.animations.victoryCenter.durationMs / speed));
     this.setPieceAnimationState(visual, 'victoryCenter', centerTargetH, true, {
       loopOverride: 0,
       durationOverrideMs: victoryDurationMs,
@@ -2825,33 +3076,33 @@ export class BoardScene extends Phaser.Scene {
     this.tweens.add({
       targets: visual.container,
       x: cx,
-      y: cy - 6,
-      scaleX: 1.3,
-      scaleY: 1.3,
-      duration: Math.round(280 / speed),
+      y: cy - 12,
+      scaleX: 1.22,
+      scaleY: 1.22,
+      duration: Math.round(260 / speed),
       ease: 'Back.easeOut',
     });
 
-    this.spawnEntryBurst(cx, cy, pal.glowHex, true);
+    this.spawnEntryBurst(cx, cy, seatPal.accentHex, true);
     this.spawnVictoryConfetti(cx, cy);
 
-    // Golden/elemental particle rain around Throne
-    for (let i = 0; i < 18; i++) {
+    // Fine golden stardust shimmer descending over the sanctuary
+    for (let i = 0; i < 16; i++) {
       const drop = this.add.circle(
-        cx + Phaser.Math.Between(-88, 88),
-        cy - Phaser.Math.Between(90, 150),
-        Phaser.Math.Between(3, 5.5),
-        i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? pal.glowHex : 0xffffff,
-        0.95
+        cx + Phaser.Math.Between(-74, 74),
+        cy - Phaser.Math.Between(76, 128),
+        Phaser.Math.Between(2, 4.5),
+        i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? seatPal.accentHex : 0xffffff,
+        0.92
       );
       this.effectsLayer.add(drop);
       this.tweens.add({
         targets: drop,
-        y: cy + Phaser.Math.Between(25, 72),
+        y: cy + Phaser.Math.Between(24, 68),
         alpha: 0,
         scale: 0.25,
-        duration: Math.round(Phaser.Math.Between(650, 1050) / speed),
-        delay: i * 35,
+        duration: Math.round(Phaser.Math.Between(580, 920) / speed),
+        delay: i * 32,
         ease: 'Quad.easeIn',
         onComplete: () => drop.destroy(),
       });
@@ -2861,15 +3112,39 @@ export class BoardScene extends Phaser.Scene {
       this.victoryCeremonyTimer.remove(false);
     }
     this.victoryCeremonyTimer = this.time.delayedCall(
-      Math.round(Math.min(1250, victoryDurationMs * 0.85)),
+      Math.round(Math.min(1150, victoryDurationMs * 0.82)),
       () => {
         if (!this.activeFatalityAttackerId && this.cameras.main) {
           this.cameras.main.pan(this.boardSize / 2, this.boardSize / 2, 240, 'Cubic.easeOut', true);
           this.cameras.main.zoomTo(this.baseCameraZoom, 260, 'Cubic.easeOut', true);
         }
         if (visual.container.scene && visual.pieceId !== this.activeFatalityAttackerId) {
-          this.setPieceAnimationState(visual, 'victoryCenter', centerTargetH, true);
-          this.updateAllPiecePositions();
+          // Graceful glide into the champion's exact assigned alcove pedestal
+          this.tweens.add({
+            targets: visual.container,
+            x: finalSlot.x,
+            y: finalSlot.y,
+            scaleX: finalSlot.scale,
+            scaleY: finalSlot.scale,
+            duration: Math.round(320 / speed),
+            ease: 'Cubic.easeOut',
+            onComplete: () => {
+              if (!visual.container.scene) return;
+              const settleRing = this.add.circle(finalSlot.x, finalSlot.y + 4, 8, seatPal.accentHex, 0.25);
+              settleRing.setStrokeStyle(2.2, 0xfde68a, 0.9);
+              this.effectsLayer.add(settleRing);
+              this.tweens.add({
+                targets: settleRing,
+                radius: 26,
+                alpha: 0,
+                duration: 380,
+                ease: 'Cubic.easeOut',
+                onComplete: () => settleRing.destroy(),
+              });
+              this.setPieceAnimationState(visual, 'victoryCenter', centerTargetH, true);
+              this.updateAllPiecePositions();
+            },
+          });
         }
       }
     );
@@ -3399,7 +3674,7 @@ export class BoardScene extends Phaser.Scene {
         Math.round(PHOENIX_NOBASE_FRAME_WIDTH * scale),
         Math.round(PHOENIX_NOBASE_FRAME_HEIGHT * scale)
       );
-      visual.pawnSprite.setOrigin(0.5, 0.84);
+      visual.pawnSprite.setOrigin(0.5, 0.93);
       return;
     }
 
@@ -4270,12 +4545,12 @@ export class BoardScene extends Phaser.Scene {
   }
 
   private pulseThroneCelebration(winnerColor: PlayerColor): void {
-    const pal = PAWN_PALETTES[winnerColor];
+    const pal = this.getSeatPalette(winnerColor);
     const center = this.boardSize / 2;
     [0, 180, 380].forEach((delay, idx) => {
       this.time.delayedCall(delay, () => {
         const ring = this.add.circle(center, center, 22 + idx * 6, 0xfde047, 0.16);
-        ring.setStrokeStyle(4 - idx * 0.6, idx % 2 === 0 ? 0xfef08a : pal.glowHex, 1);
+        ring.setStrokeStyle(4 - idx * 0.6, idx % 2 === 0 ? 0xfef08a : pal.accentHex, 1);
         this.effectsLayer.add(ring);
         this.tweens.add({
           targets: ring,
@@ -4293,9 +4568,9 @@ export class BoardScene extends Phaser.Scene {
    * Triumphant multi-wave arena fireworks & fluttering confetti ribbons when a winner is crowned
    */
   private launchGrandVictoryConfetti(winnerColor: PlayerColor): void {
-    const pal = PAWN_PALETTES[winnerColor];
+    const pal = this.getSeatPalette(winnerColor);
     const center = this.boardSize / 2;
-    const colors = [0xf4da7e, 0xd4af37, pal.glowHex, 0xffffff, 0x22c55e, 0xe63946, 0x3b82f6];
+    const colors = [0xf4da7e, 0xd4af37, pal.accentHex, 0xffffff, 0x22c55e, 0xe63946, 0x3b82f6];
 
     this.cameras.main.shake(320, 0.01);
 
@@ -4310,7 +4585,7 @@ export class BoardScene extends Phaser.Scene {
 
     origins.forEach((o) => {
       this.time.delayedCall(o.delay, () => {
-        const ring = this.add.circle(o.x, o.y, 12, pal.glowHex, 0.2);
+        const ring = this.add.circle(o.x, o.y, 12, pal.accentHex, 0.2);
         ring.setStrokeStyle(3.5, 0xf4da7e, 1);
         this.effectsLayer.add(ring);
         this.tweens.add({
