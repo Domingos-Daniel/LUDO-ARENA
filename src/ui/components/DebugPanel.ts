@@ -58,6 +58,9 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
             <button type="button" class="debug-btn-action" id="btn-debug-rival-rune-2">${t('debugPowerRivalRune2')}</button>
             <button type="button" class="debug-btn-action" id="btn-debug-rival-rune-3">${t('debugPowerRivalRune3')}</button>
           </div>
+          <div class="debug-row">
+            <button type="button" class="debug-btn-action" id="btn-debug-terrain-rounds">${t('debugPowerAdvanceRounds')}</button>
+          </div>
         </div>
       ` : ''}
 
@@ -147,6 +150,12 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
   panel.querySelector('#btn-debug-rival-rune')?.addEventListener('click', () => testTerrainLanding(true));
   panel.querySelector('#btn-debug-rival-rune-2')?.addEventListener('click', () => testTerrainLanding(true, 1));
   panel.querySelector('#btn-debug-rival-rune-3')?.addEventListener('click', () => testTerrainLanding(true, 2));
+  panel.querySelector('#btn-debug-terrain-rounds')?.addEventListener('click', () => {
+    const spawned = engine.debugAdvanceGuardianTerrainRounds(3);
+    statusEl.textContent = t('debugPowerRoundsAdvanced', { count: spawned });
+    audio.playSfx('powerUse');
+    haptic.medium();
+  });
 
   const triggerDebugKill = (style?: PieceStyleId) => {
     haptic.medium();

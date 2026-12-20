@@ -2,8 +2,9 @@ import { PlayerColor } from '../board/PieceState';
 import { COLOR_PATHS, SAFE_CELL_INDICES } from '../board/BoardPath';
 import { PieceStyleId } from '../board/PieceCatalog';
 import { normalizeGuardianId } from '../board/guardians.config';
+import type { Player } from '../players/Player';
 
-export type GuardianTerrainEffect = 'BOOST' | 'SHIELD' | 'WALL' | 'TRAP' | 'POISON' | 'PORTAL';
+export type GuardianTerrainEffect = 'BOOST' | 'SHIELD' | 'WALL' | 'TRAP' | 'POISON' | 'PORTAL' | 'FATALITY';
 
 export interface GuardianTerrainProfile {
   icon: string;
@@ -12,13 +13,22 @@ export interface GuardianTerrainProfile {
   trapSteps: number;
 }
 
+export interface GuardianTerrainMarker {
+  id: string;
+  cellIndex: number;
+  ownerId: string;
+  ownerColor: PlayerColor;
+  ownerStyle: PieceStyleId;
+  runeIndex: number;
+}
+
 const TERRAIN_PROFILES: Record<string, Omit<GuardianTerrainProfile, 'effect'> & { effects: GuardianTerrainEffect[] }> = {
-  'chrono-scarab': { icon: '⏩', accent: 0xd6a84b, effects: ['BOOST', 'POISON', 'SHIELD'], trapSteps: 2 },
-  'void-leviathan': { icon: '🛡', accent: 0x38bdf8, effects: ['SHIELD', 'PORTAL', 'TRAP'], trapSteps: 2 },
-  'solar-phoenix': { icon: '🚀', accent: 0xfb923c, effects: ['BOOST', 'SHIELD', 'PORTAL'], trapSteps: 2 },
-  'shadow-oni': { icon: '🧱', accent: 0xa78bfa, effects: ['WALL', 'TRAP', 'POISON'], trapSteps: 2 },
-  'astral-golem': { icon: '🛡', accent: 0xc4b5fd, effects: ['SHIELD', 'WALL', 'TRAP'], trapSteps: 2 },
-  'venomous-wyrm': { icon: '☠', accent: 0x4ade80, effects: ['POISON', 'BOOST', 'PORTAL'], trapSteps: 2 },
+  'chrono-scarab': { icon: '⏩', accent: 0xd6a84b, effects: ['BOOST', 'FATALITY', 'SHIELD'], trapSteps: 2 },
+  'void-leviathan': { icon: '🛡', accent: 0x38bdf8, effects: ['SHIELD', 'PORTAL', 'FATALITY'], trapSteps: 2 },
+  'solar-phoenix': { icon: '🚀', accent: 0xfb923c, effects: ['BOOST', 'FATALITY', 'PORTAL'], trapSteps: 2 },
+  'shadow-oni': { icon: '🧱', accent: 0xa78bfa, effects: ['WALL', 'TRAP', 'FATALITY'], trapSteps: 2 },
+  'astral-golem': { icon: '🛡', accent: 0xc4b5fd, effects: ['SHIELD', 'FATALITY', 'TRAP'], trapSteps: 2 },
+  'venomous-wyrm': { icon: '☠', accent: 0x4ade80, effects: ['POISON', 'BOOST', 'FATALITY'], trapSteps: 2 },
 };
 
 /** Three Power runes per territory, away from start and star safe cells. */
@@ -27,6 +37,17 @@ const GUARDIAN_TERRAIN_OFFSETS = [4, 6, 10] as const;
 export function getGuardianTerrainCells(color: PlayerColor): number[] {
   const startIndex = COLOR_PATHS[color].startIndex;
   return GUARDIAN_TERRAIN_OFFSETS.map((offset) => (startIndex + offset) % 52);
+}
+
+export function createGuardianTerrainMarkers(players: Pick<Player, 'id' | 'color' | 'pieceStyle'>[]): GuardianTerrainMarker[] {
+  return players.flatMap((player) => getGuardianTerrainCells(player.color).map((cellIndex, runeIndex) => ({
+    id: `${player.id}:rune:${runeIndex}`,
+    cellIndex,
+    ownerId: player.id,
+    ownerColor: player.color,
+    ownerStyle: player.pieceStyle,
+    runeIndex,
+  })));
 }
 
 /** The first rune remains the primary one used by compact debug fixtures. */

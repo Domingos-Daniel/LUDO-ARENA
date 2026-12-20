@@ -125,14 +125,15 @@ test('MIST_SHIELD absorbs one capture attempt and emits SHIELD_CONSUMED', async 
   const p1 = createPlayer('p1', 'Humano', PlayerColor.RED, 'HUMAN', 4, 'LEVIATHAN', ['MIST_SHIELD', 'IMPULSE', 'SWAP']);
   const p2 = createPlayer('p2', 'Bot', PlayerColor.GREEN, 'BOT_NORMAL', 4, 'ONI', ['IMPULSE', 'WALL', 'SWAP']);
 
-  // p1 at tile 5, p2 at tile 10 (unsafe)
+  // Keep this capture off Power runes so the test measures MIST_SHIELD only.
+  // Tile 10 is now an intentional Fatality rune for p1's Leviathan.
   p1.pieces[0].state = PieceState.BOARD;
-  p1.pieces[0].boardPosition = 5;
-  p1.pieces[0].progress = 5;
+  p1.pieces[0].boardPosition = 4;
+  p1.pieces[0].progress = 4;
 
   p2.pieces[0].state = PieceState.BOARD;
-  p2.pieces[0].boardPosition = 10;
-  p2.pieces[0].progress = 23;
+  p2.pieces[0].boardPosition = 9;
+  p2.pieces[0].progress = 22;
   p2.pieces[0].shielded = true;
 
   const engine = new GameEngine(config, [p1, p2]);
@@ -145,7 +146,7 @@ test('MIST_SHIELD absorbs one capture attempt and emits SHIELD_CONSUMED', async 
   });
 
   engine.start();
-  RandomService.getInstance().forceNextRoll(5); // p1 rolls 5 -> lands on tile 10
+  RandomService.getInstance().forceNextRoll(5); // p1 rolls 5 -> lands on tile 9
   engine.rollDice();
 
   await new Promise((r) => setTimeout(r, 260));

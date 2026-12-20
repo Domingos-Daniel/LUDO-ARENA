@@ -3,7 +3,7 @@ import { GameState, TurnPhase } from './GameState';
 import { GameConfig, getDefaultGameConfig } from './GameConfig';
 import { Player, createPlayer } from '../players/Player';
 import { PlayerColor, PieceModel, PieceState } from '../board/PieceState';
-import { COLOR_PATHS, SAFE_CELL_INDICES } from '../board/BoardPath';
+import { COLOR_PATHS, MAIN_PATH_GRID_COORDS, SAFE_CELL_INDICES } from '../board/BoardPath';
 import { PieceStyleId, normalizePieceStyleId } from '../board/PieceCatalog';
 import { DiceManager } from './DiceManager';
 import { MoveValidator, MoveEvaluation } from './MoveValidator';
@@ -26,7 +26,13 @@ import {
   createBotPowerHand,
   createInitialPowerSlots,
 } from '../modes/PowerCatalog';
-import { getGuardianTerrainCells, getGuardianTerrainProfile, getPortalDestinationCell } from '../modes/PowerTerrain';
+import {
+  createGuardianTerrainMarkers,
+  GuardianTerrainMarker,
+  getGuardianTerrainProfile,
+  getPortalDestinationCell,
+} from '../modes/PowerTerrain';
+import { RandomService } from '../../services/RandomService';
 
 export class GameEngine {
   private events: GameEventBus;
@@ -51,6 +57,9 @@ export class GameEngine {
   private pendingPostFatalityAction: (() => void) | null = null;
   private fatalityModeOverride: FatalityMode | null = null;
   private speedMultiplier: number = 1;
+  private terrainRound = 1;
+  private activeTerrainMarkers: GuardianTerrainMarker[] = [];
+  private pendingTerrainRespawns: Array<{ marker: GuardianTerrainMarker; respawnRound: number }> = [];
 
   constructor(
     config: GameConfig = getDefaultGameConfig(),
@@ -125,6 +134,7 @@ export class GameEngine {
       turnTimeRemaining: config.turnTimeLimitSeconds,
       history: [],
     };
+    this.resetGuardianTerrain();
   }
 
   public getEvents(): GameEventBus {
@@ -145,6 +155,18 @@ export class GameEngine {
 
   public isGuardianTerrainEnabled(): boolean {
     return this.config.mode === 'Power';
+  }
+
+  public getActiveGuardianTerrainMarkers(): readonly GuardianTerrainMarker[] {
+    return this.activeTerrainMarkers.map((marker) => ({ ...marker }));
+  }
+
+  private resetGuardianTerrain(): void {
+    this.terrainRound = 1;
+    this.pendingTerrainRespawns = [];
+    this.activeTerrainMarkers = this.isGuardianTerrainEnabled()
+      ? createGuardianTerrainMarkers(this.state.players)
+      : [];
   }
 
   public getFatalityDirector(): FatalityDirector {
@@ -188,6 +210,7 @@ export class GameEngine {
     this.state.winnerPlayerId = null;
     this.state.finishRankings = [];
     this.waitingForWinnerChoice = false;
+    this.resetGuardianTerrain();
 
     this.events.emit(GameEventType.GAME_STARTED, {
       players: this.state.players,
@@ -585,7 +608,28 @@ export class GameEngine {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
       if (!terrainResolved) {
         terrainResolved = true;
-        this.resolveGuardianTerrain(activePlayer, piece, evaluation.targetState, evaluation.targetBoardPosition);
+        const terrainFatality = this.resolveGuardianTerrain(
+          activePlayer,
+          piece,
+          evaluation.targetState,
+          evaluation.targetBoardPosition,
+          !hasCaptureImpact
+        );
+        if (terrainFatality) {
+          bonusTurn = true;
+          this.triggerCaptureSequence({
+            actingPlayer: activePlayer,
+            attackerPieceId: piece.id,
+            attackerStyle: activePlayer.pieceStyle,
+            capturedPieces: [{ piece: terrainFatality.piece, player: terrainFatality.player }],
+            impactCoord: terrainFatality.impactCoord,
+            victimProgress: terrainFatality.victimProgress,
+            isLeader: terrainFatality.isLeader,
+            forced: true,
+            onDone: finalizeMoveTurn,
+          });
+          return;
+        }
       }
       if (bonusTurn) {
         this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
@@ -698,18 +742,22 @@ export class GameEngine {
     player: Player,
     piece: PieceModel,
     targetState: PieceState,
-    targetPosition: number
-  ): void {
-    if (!this.isGuardianTerrainEnabled() || targetState !== PieceState.BOARD || targetPosition < 0) return;
-    const owner = this.state.players.find((candidate) => getGuardianTerrainCells(candidate.color).includes(targetPosition));
-    if (!owner) return;
+    targetPosition: number,
+    allowFatality: boolean
+  ): { piece: PieceModel; player: Player; victimProgress: number; isLeader: boolean; impactCoord: BoardPixelCoord } | null {
+    if (!this.isGuardianTerrainEnabled() || targetState !== PieceState.BOARD || targetPosition < 0) return null;
+    const marker = this.activeTerrainMarkers.find((candidate) => candidate.cellIndex === targetPosition);
+    if (!marker) return null;
+    const owner = this.state.players.find((candidate) => candidate.id === marker.ownerId);
+    if (!owner) return null;
 
-    const runeIndex = getGuardianTerrainCells(owner.color).indexOf(targetPosition);
+    const runeIndex = marker.runeIndex;
     const profile = getGuardianTerrainProfile(owner.pieceStyle, runeIndex);
     const isOwner = owner.id === player.id;
     const fromPosition = targetPosition;
     let stepDelta = 0;
     let effect = profile.effect;
+    let fatalityTarget: { piece: PieceModel; player: Player; victimProgress: number; isLeader: boolean; impactCoord: BoardPixelCoord } | null = null;
 
     if (effect === 'TRAP') {
       const nextProgress = Math.max(0, piece.progress - profile.trapSteps);
@@ -729,16 +777,82 @@ export class GameEngine {
       piece.frozen = true;
       piece.frozenUntilTurn = this.state.currentTurn + this.state.players.length;
     } else if (effect === 'PORTAL') {
-      const portalCells = this.state.players.flatMap((candidate) =>
-        getGuardianTerrainCells(candidate.color).filter((cell) => {
-          const index = getGuardianTerrainCells(candidate.color).indexOf(cell);
-          return getGuardianTerrainProfile(candidate.pieceStyle, index).effect === 'PORTAL';
-        })
-      );
+      const portalCells = [targetPosition, ...this.activeTerrainMarkers
+        .filter((candidate) => getGuardianTerrainProfile(candidate.ownerStyle, candidate.runeIndex).effect === 'PORTAL')
+        .map((candidate) => candidate.cellIndex)];
       const destination = getPortalDestinationCell(targetPosition, portalCells) ?? (targetPosition + 26) % 52;
       piece.boardPosition = destination;
       piece.progress = (destination - COLOR_PATHS[piece.color].startIndex + 52) % 52;
+    } else if (effect === 'FATALITY') {
+      const target = allowFatality
+        ? this.state.players
+            .filter((candidate) => candidate.id !== player.id && !candidate.isWinner)
+            .flatMap((candidate) => candidate.pieces
+              .filter((rivalPiece) =>
+                rivalPiece.state === PieceState.BOARD &&
+                !rivalPiece.shielded &&
+                !rivalPiece.isWall &&
+                candidate.pieces.filter((ally) => ally.state === PieceState.BOARD && ally.boardPosition === rivalPiece.boardPosition).length === 1 &&
+                !SAFE_CELL_INDICES.includes(rivalPiece.boardPosition) &&
+                Math.min(
+                  (rivalPiece.boardPosition - targetPosition + 52) % 52,
+                  (targetPosition - rivalPiece.boardPosition + 52) % 52
+                ) <= 5
+              )
+              .map((rivalPiece) => ({ player: candidate, piece: rivalPiece })))
+            .sort((a, b) =>
+              Math.min((a.piece.boardPosition - targetPosition + 52) % 52, (targetPosition - a.piece.boardPosition + 52) % 52) -
+              Math.min((b.piece.boardPosition - targetPosition + 52) % 52, (targetPosition - b.piece.boardPosition + 52) % 52)
+            )[0]
+        : undefined;
+      if (target) {
+        const victimProgress = target.piece.progress;
+        const ownerProgress = target.player.pieces.reduce((sum, rivalPiece) => sum + rivalPiece.progress, 0);
+        const leadingRivalProgress = Math.max(0, ...this.state.players
+          .filter((candidate) => candidate.id !== player.id)
+          .map((candidate) => candidate.pieces.reduce((sum, rivalPiece) => sum + rivalPiece.progress, 0)));
+        const victimCoord = MAIN_PATH_GRID_COORDS[target.piece.boardPosition];
+        target.piece.state = PieceState.BASE;
+        target.piece.boardPosition = -1;
+        target.piece.homeProgress = -1;
+        target.piece.progress = 0;
+        target.piece.shielded = false;
+        target.piece.isWall = false;
+        target.player.stats.piecesLost++;
+        player.stats.piecesCaptured++;
+        fatalityTarget = {
+          piece: target.piece,
+          player: target.player,
+          victimProgress,
+          isLeader: ownerProgress >= leadingRivalProgress,
+          impactCoord: {
+            x: (victimCoord.gridX + 0.5) * (this.boardModel.size / 15),
+            y: (victimCoord.gridY + 0.5) * (this.boardModel.size / 15),
+          },
+        };
+      } else {
+        const nextProgress = Math.min(50, piece.progress + 2);
+        stepDelta = nextProgress - piece.progress;
+        if (stepDelta > 0) {
+          effect = 'BOOST';
+          piece.progress = nextProgress;
+          piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
+        } else {
+          effect = 'SHIELD';
+          piece.shielded = true;
+        }
+      }
     }
+
+    this.activeTerrainMarkers = this.activeTerrainMarkers.filter((candidate) => candidate.id !== marker.id);
+    this.pendingTerrainRespawns.push({ marker, respawnRound: this.terrainRound + 3 });
+    this.events.emit(GameEventType.POWER_TERRAIN_CHANGED, {
+      reason: 'CONSUMED',
+      markerId: marker.id,
+      cellIndex: targetPosition,
+      activeMarkers: this.getActiveGuardianTerrainMarkers(),
+      respawnRound: this.terrainRound + 3,
+    });
 
     this.events.emit(GameEventType.POWER_TERRAIN_TRIGGERED, {
       player,
@@ -751,7 +865,10 @@ export class GameEngine {
       stepDelta,
       effect,
       isOwner,
+      markerId: marker.id,
+      runeIndex,
     });
+    return fatalityTarget;
   }
 
   private handlePlayerCompletedMatch(winner: Player): void {
@@ -1013,8 +1130,10 @@ export class GameEngine {
       attempts++;
     }
 
+    const completedTableRound = nextIndex < this.state.activePlayerIndex;
     this.state.activePlayerIndex = nextIndex;
     this.state.currentTurn++;
+    if (completedTableRound) this.advanceGuardianTerrainRound();
 
     // Tracked inter-turn pause so fast actions or debug triggers never leave orphan turn timers
     this.endTurnTimeout = setTimeout(() => {
@@ -1023,6 +1142,52 @@ export class GameEngine {
         this.startTurn();
       }
     }, Math.round(700 / this.speedMultiplier));
+  }
+
+  private advanceGuardianTerrainRound(): void {
+    if (!this.isGuardianTerrainEnabled() || this.pendingTerrainRespawns.length === 0) return;
+    this.terrainRound++;
+    const dueMarkers = this.pendingTerrainRespawns.filter((entry) => entry.respawnRound <= this.terrainRound);
+    this.pendingTerrainRespawns = this.pendingTerrainRespawns.filter((entry) => entry.respawnRound > this.terrainRound);
+    if (dueMarkers.length === 0) return;
+
+    const occupiedCells = new Set(this.state.players.flatMap((player) =>
+      player.pieces.filter((piece) => piece.state === PieceState.BOARD).map((piece) => piece.boardPosition)
+    ));
+    const respawned: GuardianTerrainMarker[] = [];
+    dueMarkers.forEach((entry) => {
+      const occupiedPowerCells = new Set(this.activeTerrainMarkers.map((marker) => marker.cellIndex));
+      const availableCells = Array.from({ length: 52 }, (_, cellIndex) => cellIndex).filter((cellIndex) =>
+        !SAFE_CELL_INDICES.includes(cellIndex) &&
+        !occupiedCells.has(cellIndex) &&
+        !occupiedPowerCells.has(cellIndex)
+      );
+      if (availableCells.length === 0) {
+        this.pendingTerrainRespawns.push({ ...entry, respawnRound: this.terrainRound + 1 });
+        return;
+      }
+      const marker = { ...entry.marker, cellIndex: RandomService.getInstance().pick(availableCells) };
+      this.activeTerrainMarkers.push(marker);
+      respawned.push(marker);
+    });
+
+    if (respawned.length > 0) {
+      this.events.emit(GameEventType.POWER_TERRAIN_CHANGED, {
+        reason: 'RESPAWNED',
+        markers: respawned.map((marker) => ({ ...marker })),
+        activeMarkers: this.getActiveGuardianTerrainMarkers(),
+        round: this.terrainRound,
+      });
+    }
+  }
+
+  /** Development-only shortcut for checking the three-round terrain respawn loop. */
+  public debugAdvanceGuardianTerrainRounds(rounds = 3): number {
+    if (!this.isGuardianTerrainEnabled()) return 0;
+    const safeRounds = Math.max(0, Math.min(12, Math.floor(rounds)));
+    const before = this.activeTerrainMarkers.length;
+    for (let i = 0; i < safeRounds; i++) this.advanceGuardianTerrainRound();
+    return this.activeTerrainMarkers.length - before;
   }
 
   public getMoveTargetPixel(pieceId: string): BoardPixelCoord | null {
@@ -1184,6 +1349,8 @@ export class GameEngine {
       ? this.state.players.find((player) => player.id !== actor.id && !player.isWinner)
       : actor;
     if (!owner) return null;
+    const marker = this.activeTerrainMarkers.find((candidate) => candidate.ownerId === owner.id && candidate.runeIndex === runeIndex);
+    if (!marker) return null;
 
     this.clearTurnTimer();
     this.turnToken++;
@@ -1201,8 +1368,7 @@ export class GameEngine {
       candidate.frozen = false;
       candidate.isWall = false;
     }));
-    const runes = getGuardianTerrainCells(owner.color);
-    const cellIndex = runes[Math.max(0, Math.min(runes.length - 1, Math.floor(runeIndex)))];
+    const cellIndex = marker.cellIndex;
     const sourcePosition = (cellIndex + 51) % 52;
     piece.state = PieceState.BOARD;
     piece.boardPosition = sourcePosition;
