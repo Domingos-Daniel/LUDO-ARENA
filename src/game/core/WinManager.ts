@@ -30,4 +30,19 @@ export class WinManager {
     const unfinishedCount = players.filter((p) => !p.isWinner).length;
     return unfinishedCount <= 1;
   }
+
+  /**
+   * Only pause to ask whether to continue when >=2 players remain AND
+   * either at least one HUMAN player is still playing or the table is all-bot.
+   */
+  public canContinueMatch(players: Player[], finishRankings: string[]): boolean {
+    if (this.isGameComplete(players, finishRankings)) return false;
+    const unfinished = players.filter((p) => !p.isWinner);
+    if (unfinished.length < 2) return false;
+    const hasAnyHuman = players.some((p) => p.type === 'HUMAN');
+    if (hasAnyHuman) {
+      return unfinished.some((p) => p.type === 'HUMAN');
+    }
+    return true;
+  }
 }

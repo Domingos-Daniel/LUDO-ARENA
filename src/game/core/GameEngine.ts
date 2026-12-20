@@ -17,6 +17,7 @@ import {
   FatalityMode,
 } from '../fatality/FatalityDirector';
 import { applyOverdriveGain, OverdriveAction } from '../fatality/OverdriveMeter';
+import { applyKillAndRevengeRewards } from './KillStreakRewards';
 import { getStepHopDurationMs, normalizeGuardianId } from '../board/guardians.config';
 import { StorageService } from '../../services/StorageService';
 import { t } from '../../services/I18nService';
@@ -762,6 +763,20 @@ export class GameEngine {
           return;
         }
 
+        if ((activePlayer.pendingExtraRolls || 0) > 0) {
+          activePlayer.pendingExtraRolls--;
+          this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
+            player: activePlayer,
+            reason: t('reasonKillStreakExtraRoll', { kills: activePlayer.stats.piecesCaptured }),
+          });
+          this.botTimeout = this.scheduleGameTimeout(() => {
+            if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+              this.startTurn();
+            }
+          }, getExtraTurnDelayMs(this.speedMultiplier));
+          return;
+        }
+
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false);
@@ -914,6 +929,7 @@ export class GameEngine {
         terrainResolved = true;
         // Resolve the destination rune after the ordinary landing capture. This lets
         // IMPULSE land on a rival and still activate a rune at that same final cell.
+        const prevTerrainKills = activePlayer.stats.piecesCaptured;
         const terrainFatality = this.resolveGuardianTerrain(
           activePlayer,
           piece,
@@ -923,6 +939,11 @@ export class GameEngine {
         );
         if (terrainFatality) {
           bonusTurn = true;
+          const terrainCombat = this.resolveCaptureCombatProgression(
+            activePlayer,
+            [{ piece: terrainFatality.piece, player: terrainFatality.player }],
+            prevTerrainKills
+          );
           this.triggerCaptureSequence({
             actingPlayer: activePlayer,
             attackerPieceId: piece.id,
@@ -931,6 +952,8 @@ export class GameEngine {
             impactCoord: terrainFatality.impactCoord,
             victimProgress: terrainFatality.victimProgress,
             isLeader: terrainFatality.isLeader,
+            isRevenge: terrainCombat.isRevenge,
+            revengeTargetPlayerId: terrainCombat.revengeVictim?.id,
             forced: true,
             onDone: finalizeMoveTurn,
           });
@@ -941,6 +964,17 @@ export class GameEngine {
         this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
           player: activePlayer,
           reason: baseDiceValue === 6 ? t('reasonRolledSix') : t('reasonCaptureOrFinish'),
+        });
+        this.botTimeout = this.scheduleGameTimeout(() => {
+          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+            this.startTurn();
+          }
+        }, getExtraTurnDelayMs(this.speedMultiplier));
+      } else if ((activePlayer.pendingExtraRolls || 0) > 0) {
+        activePlayer.pendingExtraRolls--;
+        this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
+          player: activePlayer,
+          reason: t('reasonKillStreakExtraRoll', { kills: activePlayer.stats.piecesCaptured }),
         });
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
@@ -959,6 +993,7 @@ export class GameEngine {
       !this.moveValidator.isCellSafe(evaluation.targetBoardPosition)
     ) {
       const targetSnapshot = this.snapshotTargetVictims(evaluation.targetBoardPosition, activePlayer);
+      const prevKills = activePlayer.stats.piecesCaptured;
       const captureResult = this.captureManager.executeCapture(
         evaluation.targetBoardPosition,
         activePlayer,
@@ -992,6 +1027,11 @@ export class GameEngine {
         const snap = targetSnapshot.get(primaryCapture.piece.id);
         const forcedByFury = Boolean(activePlayer.furyArmed);
         activePlayer.furyArmed = false;
+        const combat = this.resolveCaptureCombatProgression(
+          activePlayer,
+          captureResult.capturedPieces,
+          prevKills
+        );
 
         this.captureTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
@@ -1004,6 +1044,8 @@ export class GameEngine {
             impactCoord,
             victimProgress: snap?.progress ?? 0,
             isLeader: snap?.isLeader ?? false,
+            isRevenge: combat.isRevenge,
+            revengeTargetPlayerId: combat.revengeVictim?.id,
             forced: forcedByFury,
             onDone: finalizeMoveTurn,
           });
@@ -1209,9 +1251,8 @@ export class GameEngine {
 
     this.clearTurnTimer();
     const rank = this.winManager.registerWinner(winner, this.state.finishRankings);
-    const isComplete = this.winManager.isGameComplete(this.state.players, this.state.finishRankings);
     const unfinishedCount = this.state.players.filter((p) => !p.isWinner).length;
-    const canContinue = !isComplete && unfinishedCount >= 2;
+    const canContinue = this.winManager.canContinueMatch(this.state.players, this.state.finishRankings);
 
     this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
     this.events.emit(GameEventType.PLAYER_FINISHED, {
@@ -1255,6 +1296,7 @@ export class GameEngine {
    */
   public finishMatchNow(): void {
     if (this.state.phase === TurnPhase.GAME_OVER) return;
+    this.clearTurnTimer();
     this.waitingForWinnerChoice = false;
     const champion =
       this.state.players.find((p) => p.id === this.state.finishRankings[0]) ||
@@ -1290,6 +1332,52 @@ export class GameEngine {
     return map;
   }
 
+  private resolveCaptureCombatProgression(
+    actingPlayer: Player,
+    capturedPieces: Array<{ piece: PieceModel; player: Player }>,
+    prevKills: number
+  ): { isRevenge: boolean; revengeVictim: Player | null } {
+    const actingTargets = actingPlayer.revengeTargetIds || (actingPlayer.revengeTargetIds = []);
+    let revengeVictim: Player | null = null;
+
+    for (const cap of capturedPieces) {
+      if (cap.player.id === actingPlayer.id) continue;
+      const idx = actingTargets.indexOf(cap.player.id);
+      if (idx >= 0) {
+        actingTargets.splice(idx, 1);
+        if (!revengeVictim) revengeVictim = cap.player;
+      }
+    }
+
+    for (const cap of capturedPieces) {
+      if (cap.player.id === actingPlayer.id) continue;
+      const victimTargets = cap.player.revengeTargetIds || (cap.player.revengeTargetIds = []);
+      const existingIdx = victimTargets.indexOf(actingPlayer.id);
+      if (existingIdx >= 0) victimTargets.splice(existingIdx, 1);
+      victimTargets.unshift(actingPlayer.id);
+    }
+
+    const isRevenge = Boolean(revengeVictim);
+    const rewardSummary = applyKillAndRevengeRewards(
+      actingPlayer,
+      prevKills,
+      actingPlayer.stats.piecesCaptured,
+      isRevenge
+    );
+
+    if (rewardSummary.highestMilestone) {
+      this.events.emit(GameEventType.KILL_MILESTONE_AWARDED, {
+        player: actingPlayer,
+        kills: actingPlayer.stats.piecesCaptured,
+        milestone: rewardSummary.highestMilestone,
+        extraRollsAdded: rewardSummary.extraRollsAdded,
+        diceChargesAdded: rewardSummary.diceChargesAdded,
+      });
+    }
+
+    return { isRevenge, revengeVictim };
+  }
+
   private triggerCaptureSequence(params: {
     actingPlayer: Player;
     attackerPieceId: string;
@@ -1298,6 +1386,8 @@ export class GameEngine {
     impactCoord?: BoardPixelCoord;
     victimProgress: number;
     isLeader: boolean;
+    isRevenge?: boolean;
+    revengeTargetPlayerId?: string;
     forced: boolean;
     onDone: () => void;
   }): void {
@@ -1309,6 +1399,8 @@ export class GameEngine {
       impactCoord,
       victimProgress,
       isLeader,
+      isRevenge = false,
+      revengeTargetPlayerId,
       forced,
       onDone,
     } = params;
@@ -1341,6 +1433,8 @@ export class GameEngine {
           capturedPiece: primary.piece,
           capturedPlayer: primary.player,
           impactCoord,
+          isRevenge,
+          revengeTargetPlayerId,
           reduced: sequence.reduced,
         });
       },
@@ -1358,6 +1452,7 @@ export class GameEngine {
           capturedPiece: primary.piece,
           capturedPlayer: primary.player,
           capturedPieces,
+          isRevenge,
         });
       },
       onComplete: (sequence: ActiveFatalitySequence, reason) => {
@@ -1369,6 +1464,8 @@ export class GameEngine {
             capturedPiece: cap.piece,
             capturedPlayer: cap.player,
             impactCoord,
+            isRevenge,
+            revengeTargetPlayerId,
             fatalityHandled: true,
             reason,
           });
@@ -1378,6 +1475,7 @@ export class GameEngine {
           reason,
           guardian: sequence.guardian,
           allyJubileePieceIds: sequence.allyJubileePieceIds,
+          isRevenge,
         });
         this.updatePlayerOverdrive(actingPlayer, 'FATALITY_UNLEASHED');
 
@@ -1401,6 +1499,7 @@ export class GameEngine {
       victimNearHome: victimProgress >= 40,
       isLeader,
       isCritical: victimProgress >= 20 || isLeader,
+      isRevenge,
       forced,
       impactCoord,
       mode,
@@ -1418,6 +1517,8 @@ export class GameEngine {
           capturedPiece: cap.piece,
           capturedPlayer: cap.player,
           impactCoord,
+          isRevenge,
+          revengeTargetPlayerId,
           fatalityHandled: false,
         });
       });
@@ -1762,10 +1863,14 @@ export class GameEngine {
     return target;
   }
 
-  public debugForceKill(overrideStyle?: PieceStyleId): {
+  public debugForceKill(
+    overrideStyle?: PieceStyleId,
+    forceRevenge: boolean = false
+  ): {
     attackerName: string;
     victimName: string;
     style: PieceStyleId;
+    isRevenge: boolean;
   } | null {
     if (this.state.phase === TurnPhase.GAME_OVER) return null;
 
@@ -1783,6 +1888,13 @@ export class GameEngine {
       (p) => p.id !== attackerPlayer.id && p.pieces.some((pc) => pc.state !== PieceState.FINISHED)
     );
     if (!attackerPiece || !victimPlayer) return null;
+
+    if (forceRevenge) {
+      const targets = attackerPlayer.revengeTargetIds || (attackerPlayer.revengeTargetIds = []);
+      if (!targets.includes(victimPlayer.id)) {
+        targets.unshift(victimPlayer.id);
+      }
+    }
 
     const pathInfo = COLOR_PATHS[attackerPlayer.color];
     const candidateOffsets = [4, 5, 6, 7, 9, 10, 11];
@@ -1871,6 +1983,7 @@ export class GameEngine {
 
       this.captureTimeout = this.scheduleGameTimeout(() => {
         if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+        const prevKills = attackerPlayer.stats.piecesCaptured;
         const captureResult = this.captureManager.executeCapture(
           targetBoardPos,
           attackerPlayer,
@@ -1879,6 +1992,11 @@ export class GameEngine {
 
         const impactCoord = steps[steps.length - 1];
         if (captureResult.hasCaptured) {
+          const combat = this.resolveCaptureCombatProgression(
+            attackerPlayer,
+            captureResult.capturedPieces,
+            prevKills
+          );
           this.triggerCaptureSequence({
             actingPlayer: attackerPlayer,
             attackerPieceId: attackerPiece.id,
@@ -1887,6 +2005,8 @@ export class GameEngine {
             impactCoord,
             victimProgress: Math.max(24, victimPiece.progress),
             isLeader: true,
+            isRevenge: combat.isRevenge,
+            revengeTargetPlayerId: combat.revengeVictim?.id,
             forced: true,
             onDone: () => {
               if (myToken === this.turnToken && this.getState().phase !== TurnPhase.GAME_OVER) {
@@ -1904,6 +2024,7 @@ export class GameEngine {
       attackerName: attackerPlayer.name,
       victimName: victimPlayer.name,
       style: styleToUse,
+      isRevenge: forceRevenge || (attackerPlayer.revengeTargetIds || []).includes(victimPlayer.id),
     };
   }
 

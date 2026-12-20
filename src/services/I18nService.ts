@@ -499,6 +499,13 @@ const DICTIONARIES = {
     gameDeathsTitle: 'Eliminações sofridas',
     gameFinishedTitle: 'Peças finalizadas',
     gameOverdriveTitle: 'Carga de Fatality / Overdrive',
+    fatalityRevengeStamp: 'VINGANÇA!',
+    hudRevengeBadge: '⚔ Alvo',
+    hudRevengeTitle: 'Alvo de Vingança — elimine para ganhar +1 carga de dado',
+    hudExtraRollBadge: '+{count} GIRO',
+    gameMilestoneHunter: '{name} · {kills} abates! +1 Dado do Guardião',
+    gameMilestoneRampage: '{name} · {kills} abates! +{rolls} Giro Extra e +1 Dado',
+    gameMilestoneApex: '{name} · {kills} abates! +{rolls} Giros Extras e Dado 3/3',
     // Auto-Save Resume Modal
     resumeTitle: 'Continuar Partida?',
     resumeDesc: 'Você tem uma partida salva em andamento. Deseja continuar de onde parou?',
@@ -514,6 +521,7 @@ const DICTIONARIES = {
     reasonThreeSixesPenalty: 'Penalidade: três 6 seguidos!',
     reasonRolledSix: 'Rolou 6',
     reasonCaptureOrFinish: 'Captura / Peça finalizada',
+    reasonKillStreakExtraRoll: 'Fúria {kills} Abates · Giro Extra!',
     reasonContinueNoWinner: 'Partida continua sem o vencedor!',
     reasonTimeout: 'Tempo esgotado',
     // Board floating callouts
@@ -579,6 +587,7 @@ const DICTIONARIES = {
     debugForceSemi: 'Semifinal',
     debugForceFinal: 'Final',
     debugSimSecondChance: 'Simular 2.ª Chance',
+    debugKillRevenge: 'Simular Vingança',
     debugStageForcedStatus: 'Abrindo fase do Torneio: {stage}...',
   },
   'en-US': {
@@ -830,6 +839,13 @@ const DICTIONARIES = {
     gameDeathsTitle: 'Times captured',
     gameFinishedTitle: 'Pieces finished',
     gameOverdriveTitle: 'Fatality / Overdrive Charge',
+    fatalityRevengeStamp: 'REVENGE!',
+    hudRevengeBadge: '⚔ Target',
+    hudRevengeTitle: 'Revenge target — eliminate to gain +1 dice charge',
+    hudExtraRollBadge: '+{count} ROLL',
+    gameMilestoneHunter: '{name} · {kills} kills! +1 Guardian Dice',
+    gameMilestoneRampage: '{name} · {kills} kills! +{rolls} Extra Roll & +1 Dice',
+    gameMilestoneApex: '{name} · {kills} kills! +{rolls} Extra Rolls & Dice 3/3',
     // Auto-Save Resume Modal
     resumeTitle: 'Resume Match?',
     resumeDesc: 'You have a saved match in progress. Pick up right where you left off?',
@@ -845,6 +861,7 @@ const DICTIONARIES = {
     reasonThreeSixesPenalty: 'Penalty: three 6s in a row!',
     reasonRolledSix: 'Rolled 6',
     reasonCaptureOrFinish: 'Capture / Piece finished',
+    reasonKillStreakExtraRoll: 'Rampage {kills} Kills · Extra Roll!',
     reasonContinueNoWinner: 'Match continues without the winner!',
     reasonTimeout: 'Time expired',
     // Board floating callouts
@@ -910,6 +927,7 @@ const DICTIONARIES = {
     debugForceSemi: 'Semifinal',
     debugForceFinal: 'Final',
     debugSimSecondChance: 'Sim 2nd Chance',
+    debugKillRevenge: 'Test Revenge',
     debugStageForcedStatus: 'Loading Tournament stage: {stage}...',
   },
 } as const;

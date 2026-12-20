@@ -24,6 +24,9 @@ These instructions apply to the whole repository. Read `README.md` for player-fa
 - Power markers and ordinary Ludo safe cells must remain distinct. Preserve the tested rune layout and avoid replacing safe Ludo cells.
 - A six has existing deployment/extra-turn behavior; do not change it while fixing power movement unless a dedicated rule change is intended and tested.
 - Pause must stop engine timers, the Blitz clock, Fatality timing and Phaser arena motion. New engine timeouts that should freeze during pause must use `GameEngine.scheduleGameTimeout` / `cancelGameTimeout`, not raw `setTimeout` / `clearTimeout`.
+- Match continuation after a winner (`WinManager.canContinueMatch`): in 3–4 player tables that include humans, only pause and offer "Continue" if at least one `HUMAN` player still has unfinished pieces. If the lone human finishes 1st against bots, conclude the match directly instead of asking the player to watch bots finish.
+- **Vingança (Revenge)** applies across all modes (`Classic`, `Quick`, `Blitz`, `Power`, `Tournament`): when a rival captures your piece, that rival's player ID is recorded in `player.revengeTargetIds`. Eliminating a marked revenge target clears that target ID, awards `+1` Guardian Dice charge (capped at 3), qualifies for Fatality even under `CRITICAL_ONLY` (still respecting `REDUCED`/`OFF`), and renders a crimson `VINGANÇA!` / `REVENGE!` callout and stamp in the Fatality sequence. Bots prioritize capturing or stalking vulnerable revenge targets without overriding home-finish (`willFinish`) priority.
+- **Kill Milestones** (`src/game/core/KillStreakRewards.ts`) reward cumulative captures across all modes: `3` kills awards `+1` Guardian Dice charge; `6` kills awards `+1` banked extra roll (`pendingExtraRolls`) and `+1` dice charge; `10` kills awards `+2` banked extra rolls and refills Guardian Dice charges to `3/3`; every `+4` kills beyond `10` (`14`, `18`, ...) awards `+2` banked extra rolls and `+1` dice charge. Banked extra rolls are consumed automatically on subsequent non-bonus turns (including no-move turns unless broken by 3 consecutive sixes) and emit `KILL_MILESTONE_AWARDED` / `EXTRA_TURN_AWARDED`.
 
 ## UI, mobile and accessibility
 
@@ -53,7 +56,7 @@ For gameplay, timing, localization, or state changes:
 4. For Android-facing changes, run `npx cap sync android` and `.\android\gradlew.bat -p android assembleDebug` on Windows.
 5. When visual validation is requested, use the in-game debug menu to get to the relevant state quickly and inspect the target phone/browser viewport. Clearly distinguish automated tests/build checks from physical-device testing.
 
-Current test coverage includes complete engine-driven games in Classic, Quick, Blitz, Power and Tournament, Power player abilities, terrain rune interactions, Fatality sequences, turn rules, stacks, sprite metrics and tournament progression.
+Current test coverage includes complete engine-driven games in Classic, Quick, Blitz, Power and Tournament, Power player abilities, terrain rune interactions, Fatality sequences, Vingança targeting/rewards, Kill Milestone extra rolls, solo-human win conclusion, turn rules, stacks, sprite metrics and tournament progression.
 
 ## Current known constraints
 

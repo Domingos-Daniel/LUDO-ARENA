@@ -22,6 +22,8 @@ export interface Player {
   consecutiveSixes: number;
   consecutiveBaseMisses: number;
   guardianDiceCharges: number;
+  pendingExtraRolls: number;
+  revengeTargetIds: string[];
   energy: number;
   overdrive: number;
   stats: {
@@ -82,6 +84,8 @@ export function createPlayer(
     consecutiveSixes: 0,
     consecutiveBaseMisses: 0,
     guardianDiceCharges: 3,
+    pendingExtraRolls: 0,
+    revengeTargetIds: [],
     energy: 100,
     overdrive: 0,
     stats: {

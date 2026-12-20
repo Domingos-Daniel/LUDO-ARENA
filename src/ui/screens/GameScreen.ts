@@ -169,6 +169,8 @@ export function createGameScreen(
               ${SKULL_ICON_SVG}
               <span id="stat-deaths-${player.color}">${player.stats.piecesLost ?? 0}</span>
             </span>
+            <span class="hud-revenge-badge" id="revenge-badge-${player.color}" title="${t('hudRevengeTitle')}" hidden>${t('hudRevengeBadge')}</span>
+            <span class="hud-extra-roll-pill tabular-nums" id="extra-roll-badge-${player.color}" hidden></span>
             <span class="hud-turn-badge" id="turn-badge-${player.color}"></span>
           </div>
         </div>
@@ -290,6 +292,10 @@ export function createGameScreen(
 
     <div class="fatality-vignette" id="fatality-vignette" aria-hidden="true"></div>
 
+    <div class="fatality-revenge-arena-callout" id="fatality-revenge-arena-callout" aria-hidden="true" hidden>
+      <span class="fatality-revenge-arena-text">${t('fatalityRevengeStamp')}</span>
+    </div>
+
     <div class="fatality-banner-overlay" id="fatality-banner-overlay" aria-live="assertive">
       <div class="fatality-banner-card" id="fatality-banner-card">
         <div class="fatality-banner-crest">
@@ -298,7 +304,10 @@ export function createGameScreen(
           <span class="fatality-portrait-slash" aria-hidden="true"></span>
         </div>
         <div class="fatality-banner-copy">
-          <span class="fatality-banner-tag" id="fatality-banner-tag">FATALITY</span>
+          <div class="fatality-banner-tag-row">
+            <span class="fatality-banner-tag" id="fatality-banner-tag">FATALITY</span>
+            <span class="fatality-revenge-stamp" id="fatality-revenge-stamp" hidden>${t('fatalityRevengeStamp')}</span>
+          </div>
           <span class="fatality-banner-guardian" id="fatality-banner-guardian"></span>
           <span class="fatality-banner-move" id="fatality-banner-move"></span>
           <button type="button" class="fatality-skip-btn" id="btn-skip-fatality" aria-label="${t('gameSkipAria')}">${t('gameSkip')}</button>
@@ -374,6 +383,8 @@ export function createGameScreen(
   const fatalityCardEl = container.querySelector('#fatality-banner-card') as HTMLElement;
   const fatalityAvatarEl = container.querySelector('#fatality-banner-avatar') as HTMLImageElement;
   const fatalityTagEl = container.querySelector('#fatality-banner-tag') as HTMLElement;
+  const fatalityRevengeStampEl = container.querySelector('#fatality-revenge-stamp') as HTMLElement | null;
+  const fatalityRevengeCalloutEl = container.querySelector('#fatality-revenge-arena-callout') as HTMLElement | null;
   const fatalityGuardianEl = container.querySelector('#fatality-banner-guardian') as HTMLElement;
   const fatalityMoveEl = container.querySelector('#fatality-banner-move') as HTMLElement;
   const skipFatalityBtn = container.querySelector('#btn-skip-fatality') as HTMLButtonElement;
@@ -448,12 +459,23 @@ export function createGameScreen(
   });
 
   const updateStatsHud = () => {
-    engine.getState().players.forEach((player) => {
+    const state = engine.getState();
+    const activePlayer = engine.getActivePlayer();
+    const referenceHuman =
+      activePlayer?.type === 'HUMAN'
+        ? activePlayer
+        : state.players.find((p) => p.type === 'HUMAN' && !p.isWinner) || activePlayer;
+    const referenceTargets = new Set(referenceHuman?.revengeTargetIds || []);
+
+    state.players.forEach((player) => {
+      const cardEl = container.querySelector(`#corner-hud-${player.color}`) as HTMLElement | null;
       const kEl = container.querySelector(`#stat-kills-${player.color}`);
       const dEl = container.querySelector(`#stat-deaths-${player.color}`);
       const fEl = container.querySelector(`#stat-finished-${player.color}`);
       const pctEl = container.querySelector(`#stat-pct-${player.color}`);
       const barEl = container.querySelector(`#stat-bar-${player.color}`) as HTMLElement | null;
+      const revengeEl = container.querySelector(`#revenge-badge-${player.color}`) as HTMLElement | null;
+      const extraRollEl = container.querySelector(`#extra-roll-badge-${player.color}`) as HTMLElement | null;
 
       const maxTotal = Math.max(1, player.pieces.length * 56);
       const currentProgress = player.pieces.reduce((sum, p) => sum + p.progress, 0);
@@ -464,6 +486,22 @@ export function createGameScreen(
       if (fEl) fEl.textContent = `P ${player.stats.piecesFinished}/${player.pieces.length}`;
       if (pctEl) pctEl.textContent = `${pct}%`;
       if (barEl) barEl.style.width = `${pct}%`;
+
+      const isRevengeTarget =
+        Boolean(referenceHuman) &&
+        player.id !== referenceHuman.id &&
+        !player.isWinner &&
+        referenceTargets.has(player.id);
+      cardEl?.classList.toggle('is-revenge-target', isRevengeTarget);
+      if (revengeEl) revengeEl.hidden = !isRevengeTarget;
+
+      const extraRolls = Math.max(0, player.pendingExtraRolls || 0);
+      if (extraRollEl) {
+        extraRollEl.hidden = extraRolls <= 0;
+        if (extraRolls > 0) {
+          extraRollEl.textContent = t('hudExtraRollBadge', { count: extraRolls });
+        }
+      }
     });
   };
 
@@ -1079,11 +1117,45 @@ export function createGameScreen(
   });
 
   events.on(
+    GameEventType.KILL_MILESTONE_AWARDED,
+    (data: {
+      player: Player;
+      kills: number;
+      milestone: { tier: 'HUNTER' | 'RAMPAGE' | 'APEX'; extraRollsAwarded: number };
+      extraRollsAdded: number;
+    }) => {
+      audio.playSfx('boost');
+      haptic.success();
+      if (data.milestone.tier === 'APEX') {
+        turnBannerEl.textContent = t('gameMilestoneApex', {
+          name: data.player.name,
+          kills: data.kills,
+          rolls: Math.max(2, data.extraRollsAdded || data.milestone.extraRollsAwarded),
+        });
+      } else if (data.milestone.tier === 'RAMPAGE') {
+        turnBannerEl.textContent = t('gameMilestoneRampage', {
+          name: data.player.name,
+          kills: data.kills,
+          rolls: Math.max(1, data.extraRollsAdded || data.milestone.extraRollsAwarded),
+        });
+      } else {
+        turnBannerEl.textContent = t('gameMilestoneHunter', {
+          name: data.player.name,
+          kills: data.kills,
+        });
+      }
+      updateStatsHud();
+      updateGuardianDiceUI();
+    }
+  );
+
+  events.on(
     GameEventType.FATALITY_STARTED,
     (data: {
       guardian: GuardianConfig;
       actingPlayer?: Player;
       sequence?: { totalDurationMs?: number };
+      isRevenge?: boolean;
       reduced?: boolean;
     }) => {
       clearRollingIndicators();
@@ -1091,7 +1163,10 @@ export function createGameScreen(
       rollBtnEl.disabled = true;
       trayCardEl.classList.remove('can-roll');
       const loc = getLocalizedGuardian(data.guardian.id);
-      turnBannerEl.textContent = `FATALITY · ${loc.fatalityName}`;
+      const isRevenge = Boolean(data.isRevenge);
+      turnBannerEl.textContent = isRevenge
+        ? `${t('fatalityRevengeStamp')} · FATALITY · ${loc.fatalityName}`
+        : `FATALITY · ${loc.fatalityName}`;
       fatalityVignetteEl?.classList.add('active');
 
       const speed = Math.max(0.5, engine.getSpeedMultiplier() || 1);
@@ -1099,10 +1174,24 @@ export function createGameScreen(
       const fxDurationMs = Math.max(1150, Math.round(rawDur / speed));
       fatalityScreenFx.start(data.guardian.id, fxDurationMs, Boolean(data.reduced));
 
+      if (fatalityRevengeCalloutEl) {
+        fatalityRevengeCalloutEl.hidden = !isRevenge;
+        fatalityRevengeCalloutEl.classList.remove('active');
+        if (isRevenge) {
+          requestAnimationFrame(() => {
+            fatalityRevengeCalloutEl.classList.add('active');
+          });
+        }
+      }
+
       if (fatalityOverlayElRef) {
         fatalityCardEl?.style.setProperty('--fatality-accent', data.guardian.corPrimaria);
         fatalityCardEl?.style.setProperty('--fatality-vfx', data.guardian.corVfx || data.guardian.corPrimaria);
         fatalityCardEl?.setAttribute('data-guardian', data.guardian.id);
+        fatalityCardEl?.classList.toggle('is-revenge', isRevenge);
+        if (fatalityRevengeStampEl) {
+          fatalityRevengeStampEl.hidden = !isRevenge;
+        }
         if (fatalityAvatarEl) {
           const nextPortrait =
             GUARDIAN_FATALITY_PORTRAIT_PATHS[data.guardian.id] || data.guardian.estados.hero;
@@ -1131,11 +1220,21 @@ export function createGameScreen(
     fatalityScreenFx.stop();
     fatalityVignetteEl?.classList.remove('active');
     fatalityOverlayElRef?.classList.remove('active');
+    fatalityCardEl?.classList.remove('is-revenge');
+    if (fatalityRevengeStampEl) fatalityRevengeStampEl.hidden = true;
+    if (fatalityRevengeCalloutEl) {
+      fatalityRevengeCalloutEl.classList.remove('active');
+      fatalityRevengeCalloutEl.hidden = true;
+    }
     updateHudTurn();
   });
 
-  events.on(GameEventType.PIECE_CAPTURED, () => {
+  events.on(GameEventType.PIECE_CAPTURED, (data?: { isRevenge?: boolean; actingPlayer?: Player }) => {
+    if (data?.isRevenge && engine.getFatalityMode() === 'OFF' && data.actingPlayer) {
+      turnBannerEl.textContent = `${t('fatalityRevengeStamp')} · ${data.actingPlayer.name}`;
+    }
     updateStatsHud();
+    updateGuardianDiceUI();
     persistMatchSnapshot(true);
   });
 

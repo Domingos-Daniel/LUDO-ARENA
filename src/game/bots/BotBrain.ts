@@ -50,7 +50,7 @@ export class BotBrain {
       }
     }
 
-    // 2. Impulse (+2): use during SELECTING_PIECE if it unlocks finish, capture, or rescues zero-move roll
+    // 2. Impulse (+2): use during SELECTING_PIECE if it unlocks finish, capture (especially revenge), or rescues zero-move roll
     if (phase === 'SELECTING_PIECE' && diceValue !== null && available.has('IMPULSE')) {
       const boostedMoves = this.moveValidator.getValidMoves(
         botPlayer,
@@ -84,8 +84,9 @@ export class BotBrain {
       }
     }
 
-    // 4. Swap: trade behind own piece for a far-ahead non-safe enemy piece
+    // 4. Swap: trade behind own piece for a far-ahead non-safe enemy piece (preferring revenge target)
     if (phase === 'BEFORE_ROLL' && !isEasy && available.has('SWAP')) {
+      const revengeSet = new Set(botPlayer.revengeTargetIds || []);
       const ownSwapCandidates = botPlayer.pieces
         .filter((p) => p.state === PieceState.BOARD && !this.moveValidator.isCellSafe(p.boardPosition))
         .sort((a, b) => a.progress - b.progress);
@@ -98,12 +99,16 @@ export class BotBrain {
             !p.isWall &&
             !this.moveValidator.isCellSafe(p.boardPosition)
         )
-        .sort((a, b) => b.progress - a.progress);
+        .sort((a, b) => {
+          const scoreA = a.progress + (revengeSet.has(a.playerId) ? 14 : 0);
+          const scoreB = b.progress + (revengeSet.has(b.playerId) ? 14 : 0);
+          return scoreB - scoreA;
+        });
 
       if (
         ownSwapCandidates.length > 0 &&
         enemySwapTargets.length > 0 &&
-        enemySwapTargets[0].progress >= ownSwapCandidates[0].progress + 10
+        enemySwapTargets[0].progress >= ownSwapCandidates[0].progress + 8
       ) {
         return { powerId: 'SWAP', targetPieceId: enemySwapTargets[0].id };
       }
@@ -155,21 +160,72 @@ export class BotBrain {
 
     switch (botPlayer.type) {
       case 'BOT_EASY':
-        return this.decideEasy(validPieces);
+        return this.decideEasy(botPlayer, validPieces, diceValue, allPlayers, baseDiceValue);
       case 'BOT_NORMAL':
-        return this.decideNormal(validPieces, diceValue, allPlayers, baseDiceValue);
+        return this.decideNormal(botPlayer, validPieces, diceValue, allPlayers, baseDiceValue);
       case 'BOT_HARD':
       default:
         return this.decideHard(botPlayer, validPieces, diceValue, allPlayers, baseDiceValue);
     }
   }
 
-  private decideEasy(validPieces: PieceModel[]): PieceModel {
+  private isRevengeCapture(
+    botPlayer: Player,
+    capturedPieceId: string | undefined,
+    allPlayers: Player[]
+  ): boolean {
+    if (!capturedPieceId) return false;
+    const revengeSet = new Set(botPlayer.revengeTargetIds || []);
+    if (revengeSet.size === 0) return false;
+    for (const opp of allPlayers) {
+      if (!revengeSet.has(opp.id)) continue;
+      if (opp.pieces.some((pc) => pc.id === capturedPieceId)) return true;
+    }
+    return false;
+  }
+
+  private countStalkedRevengeTargets(
+    botPlayer: Player,
+    boardPosition: number,
+    allPlayers: Player[]
+  ): number {
+    const revengeSet = new Set(botPlayer.revengeTargetIds || []);
+    if (revengeSet.size === 0 || boardPosition < 0) return 0;
+    let hits = 0;
+    for (const opp of allPlayers) {
+      if (!revengeSet.has(opp.id) || opp.isWinner) continue;
+      for (const opPiece of opp.pieces) {
+        if (opPiece.state !== PieceState.BOARD || opPiece.isWall) continue;
+        if (this.moveValidator.isCellSafe(opPiece.boardPosition)) continue;
+        const dist = (opPiece.boardPosition - boardPosition + 52) % 52;
+        if (dist >= 1 && dist <= 6) {
+          hits++;
+        }
+      }
+    }
+    return hits;
+  }
+
+  private decideEasy(
+    botPlayer: Player,
+    validPieces: PieceModel[],
+    diceValue: number,
+    allPlayers: Player[],
+    baseDiceValue: number
+  ): PieceModel {
+    // Even easy bots take a direct revenge capture if one is handed to them (50% focus), otherwise random
+    for (const piece of validPieces) {
+      const ev = this.moveValidator.evaluateMove(piece, diceValue, allPlayers, baseDiceValue);
+      if (ev.willCapture && this.isRevengeCapture(botPlayer, ev.capturedPieceId, allPlayers)) {
+        if (Math.random() < 0.65) return piece;
+      }
+    }
     const randomIndex = Math.floor(Math.random() * validPieces.length);
     return validPieces[randomIndex];
   }
 
   private decideNormal(
+    botPlayer: Player,
     validPieces: PieceModel[],
     diceValue: number,
     allPlayers: Player[],
@@ -180,29 +236,53 @@ export class BotBrain {
       if (evaluation.willFinish) return piece;
     }
 
+    // Prefer revenge capture first, then any capture
+    let normalCapturePiece: PieceModel | null = null;
     for (const piece of validPieces) {
       const evaluation = this.moveValidator.evaluateMove(piece, diceValue, allPlayers, baseDiceValue);
-      if (evaluation.willCapture) return piece;
+      if (evaluation.willCapture) {
+        if (this.isRevengeCapture(botPlayer, evaluation.capturedPieceId, allPlayers)) {
+          return piece;
+        }
+        if (!normalCapturePiece) normalCapturePiece = piece;
+      }
     }
+    if (normalCapturePiece) return normalCapturePiece;
 
     const basePiece = validPieces.find((p) => p.state === PieceState.BASE);
     if (basePiece && baseDiceValue === 6) return basePiece;
 
+    // Stalk revenge target if not sacrificing a safe-tile move
+    let bestSafe: PieceModel | null = null;
+    let bestHunter: PieceModel | null = null;
+    let bestHunterDist = 0;
+
     for (const piece of validPieces) {
       const evaluation = this.moveValidator.evaluateMove(piece, diceValue, allPlayers, baseDiceValue);
-      if (
-        evaluation.targetState === PieceState.BOARD &&
-        this.moveValidator.isCellSafe(evaluation.targetBoardPosition)
-      ) {
-        return piece;
+      if (evaluation.targetState === PieceState.BOARD) {
+        if (this.moveValidator.isCellSafe(evaluation.targetBoardPosition) && !bestSafe) {
+          bestSafe = piece;
+        }
+        const stalkHits = this.countStalkedRevengeTargets(
+          botPlayer,
+          evaluation.targetBoardPosition,
+          allPlayers
+        );
+        if (stalkHits > bestHunterDist) {
+          bestHunterDist = stalkHits;
+          bestHunter = piece;
+        }
       }
     }
+
+    if (bestHunter) return bestHunter;
+    if (bestSafe) return bestSafe;
 
     return [...validPieces].sort((a, b) => b.progress - a.progress)[0];
   }
 
   private decideHard(
-    _botPlayer: Player,
+    botPlayer: Player,
     validPieces: PieceModel[],
     diceValue: number,
     allPlayers: Player[],
@@ -215,8 +295,14 @@ export class BotBrain {
       const evaluation = this.moveValidator.evaluateMove(piece, diceValue, allPlayers, baseDiceValue);
       let score = 0;
 
+      // Stay focused on winning / finishing pieces first
       if (evaluation.willFinish) score += 1000;
-      if (evaluation.willCapture) score += 500;
+      if (evaluation.willCapture) {
+        score += 500;
+        if (this.isRevengeCapture(botPlayer, evaluation.capturedPieceId, allPlayers)) {
+          score += 380;
+        }
+      }
       if (piece.state === PieceState.BOARD && evaluation.targetState === PieceState.HOME_PATH) score += 250;
       if (piece.state === PieceState.BASE) score += 180;
       if (
@@ -224,6 +310,16 @@ export class BotBrain {
         this.moveValidator.isCellSafe(evaluation.targetBoardPosition)
       ) {
         score += 120;
+      }
+      if (evaluation.targetState === PieceState.BOARD) {
+        const stalkHits = this.countStalkedRevengeTargets(
+          botPlayer,
+          evaluation.targetBoardPosition,
+          allPlayers
+        );
+        if (stalkHits > 0) {
+          score += 145 + Math.min(2, stalkHits - 1) * 45;
+        }
       }
       if (piece.state === PieceState.BOARD && !this.moveValidator.isCellSafe(piece.boardPosition)) {
         if (this.isThreatenedByOpponents(piece, allPlayers)) score += 150;

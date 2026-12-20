@@ -97,6 +97,7 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
 
       <div class="debug-row">
         <button class="debug-btn-action primary" id="btn-force-kill-active">${t('debugKillActive')}</button>
+        <button class="debug-btn-action" id="btn-force-kill-revenge">${t('debugKillRevenge')}</button>
         <button class="debug-btn-action" id="btn-force-sixes">${t('debugThreeSixes')}</button>
         <button class="debug-btn-action" id="btn-force-win">${t('debugTestWin')}</button>
       </div>
@@ -157,9 +158,9 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
     haptic.medium();
   });
 
-  const triggerDebugKill = (style?: PieceStyleId) => {
+  const triggerDebugKill = (style?: PieceStyleId, forceRevenge: boolean = false) => {
     haptic.medium();
-    const res = engine.debugForceKill(style);
+    const res = engine.debugForceKill(style, forceRevenge);
     if (!res) {
       statusEl.textContent = t('debugKillFail');
       return;
@@ -221,7 +222,11 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
   });
 
   panel.querySelector('#btn-force-kill-active')?.addEventListener('click', () => {
-    triggerDebugKill(undefined);
+    triggerDebugKill(undefined, false);
+  });
+
+  panel.querySelector('#btn-force-kill-revenge')?.addEventListener('click', () => {
+    triggerDebugKill(undefined, true);
   });
 
   panel.querySelector('#btn-force-win')?.addEventListener('click', () => {

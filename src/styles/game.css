@@ -803,16 +803,100 @@
   padding: 2px 0;
 }
 
+.fatality-banner-card.is-revenge {
+  border-color: #ef4444;
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.94),
+    0 0 36px rgba(239, 68, 68, 0.65),
+    inset 0 1px 0 rgba(254, 202, 202, 0.35);
+}
+
+.fatality-banner-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  min-width: 0;
+}
+
 .fatality-banner-tag {
   font-family: var(--font-display);
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 900;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   color: #fca5a5;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.fatality-revenge-stamp {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #b91c1c 0%, #ef4444 55%, #dc2626 100%);
+  border: 1px solid #fecaca;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.78);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.fatality-revenge-arena-callout {
+  display: none;
+  position: fixed;
+  left: 50%;
+  top: 23%;
+  transform: translate(-50%, -50%) scale(0.75) rotate(-4deg);
+  z-index: calc(var(--z-modal) + 15);
+  pointer-events: none;
+  text-align: center;
+  opacity: 0;
+}
+
+.fatality-revenge-arena-callout:not([hidden]).active {
+  display: block;
+  animation: revengeCalloutSlam 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.fatality-revenge-arena-text {
+  display: inline-block;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 6.4vw, 2.75rem);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ff2e3d;
+  -webkit-text-stroke: 1.5px #220307;
+  paint-order: stroke fill;
+  text-shadow:
+    0 4px 0 #450a0a,
+    0 8px 24px rgba(0, 0, 0, 0.95),
+    0 0 26px rgba(239, 68, 68, 0.9);
+  transform: skewX(-8deg);
+}
+
+@keyframes revengeCalloutSlam {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -62%) scale(1.65) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -48%) scale(0.96) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(-3deg);
+  }
 }
 
 .fatality-banner-guardian {

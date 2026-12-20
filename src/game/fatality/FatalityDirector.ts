@@ -30,6 +30,7 @@ export interface FatalityTriggerContext {
   victimNearHome?: boolean;
   isLeader?: boolean;
   isCritical?: boolean;
+  isRevenge?: boolean;
   forced?: boolean;
   impactCoord?: { x: number; y: number };
   mode?: FatalityMode;
@@ -180,10 +181,11 @@ export class FatalityDirector {
     if (mode === 'OFF') return false;
     if (mode === 'ALWAYS' || mode === 'REDUCED') return true;
 
-    // CRITICAL_ONLY: trigger on forced/critical captures, leader takedowns, or deep-progress victims (>= 20 tiles)
+    // CRITICAL_ONLY: trigger on forced/critical/revenge captures, leader takedowns, or deep-progress victims (>= 20 tiles)
     return Boolean(
       context.forced ||
         context.isCritical ||
+        context.isRevenge ||
         context.victimNearHome ||
         context.isLeader ||
         (typeof context.victimProgress === 'number' && context.victimProgress >= 20)

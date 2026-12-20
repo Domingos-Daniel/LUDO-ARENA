@@ -102,9 +102,10 @@ Android 12 and later constrain the **native system splash** to the platform's ic
 - Improved Guardian visibility and sizing on the board, piece stacking, movement locomotion, dice feedback, terrain markers, status badges and capture/Fatality presentation.
 - Added/expanded tournament stages, Power mode player abilities and per-Guardian terrain rune profiles, with consumable/respawning cells and concise cell-help tooltips.
 - Corrected six deployment when a player has no piece active, Shield/Wall interactions, Impulse destination capture and rune resolution, pause/resume timing, and tooltip auto-dismissal.
+- Added the **Vingança (Revenge)** system across all modes (marking capturers as revenge targets, focused bot pursuit, `+1` Guardian Dice charge, crimson Fatality banner/callout), **Kill Milestone** rewards (`3`, `6`, `10`, and `+4` beyond `10` kills granting Guardian Dice charges and banked extra rolls), and automatic match conclusion when the sole human player finishes 1st against bots.
 - Added Android packaging, generated icon/splash resources from the supplied art, delayed splash dismissal until the app's first screen is ready, and background audio suspension.
 
-The latest gameplay validation completed with **46 passing tests**, including engine-driven complete games for all five modes. TypeScript lint and the Android debug build passed. A physical-device runtime check depends on an Android phone/emulator being connected; build success alone is not a device test.
+The test suite covers movement, capture, Vingança, Kill Milestones, all Power abilities, terrain runes, Fatality sequences, solo-human win completion, and full engine-driven games across all five modes. A physical-device runtime check depends on an Android phone/emulator being connected; build success alone is not a device test.
 
 ## Project map
 
