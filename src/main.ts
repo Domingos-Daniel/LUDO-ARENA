@@ -44,11 +44,21 @@ class App {
     window.setTimeout(() => void this.finishLaunchPresentation(), 7000);
 
     const params = new URLSearchParams(window.location.search);
+    const launchOverlay = document.getElementById('launch-splash-overlay');
     if (params.get('autostart') === '1') {
+      launchOverlay?.remove();
       this.renderScreen('GAME');
     } else {
+      launchOverlay?.addEventListener('click', () => this.dismissWebLaunchOverlay(), { once: true });
       this.renderScreen('MAIN_MENU');
     }
+  }
+
+  private dismissWebLaunchOverlay(): void {
+    const launchOverlay = document.getElementById('launch-splash-overlay');
+    if (!launchOverlay || launchOverlay.classList.contains('is-hidden')) return;
+    launchOverlay.classList.add('is-hidden');
+    window.setTimeout(() => launchOverlay.remove(), 320);
   }
 
   private setupServices(): void {
@@ -215,6 +225,8 @@ class App {
     } catch {
       // The plugin is a no-op on browser builds.
     }
+
+    window.setTimeout(() => this.dismissWebLaunchOverlay(), 650);
   }
 }
 
