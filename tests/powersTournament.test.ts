@@ -95,6 +95,7 @@ test('WALL blocks opponent passage on a single piece, resists capture, and expir
   p1.pieces[0].boardPosition = 3;
   p1.pieces[0].progress = 3;
   p1.pieces[0].isWall = true;
+  p1.pieces[0].shielded = true;
 
   // Opponent p2 at tile 1 trying to roll 4 (passing over tile 3) or 2 (landing on tile 3)
   p2.pieces[0].state = PieceState.BOARD;
@@ -110,6 +111,7 @@ test('WALL blocks opponent passage on a single piece, resists capture, and expir
   const capAttempt = captureMgr.executeCapture(3, p2, [p1, p2]);
   assert.equal(capAttempt.hasCaptured, false, 'Muralha piece cannot be captured');
   assert.equal(p1.pieces[0].state, PieceState.BOARD);
+  assert.equal(p1.pieces[0].shielded, true, 'Muralha already blocks the capture, so the shield remains available');
 
   // Verify GameEngine clears isWall at start of owner's turn
   const engine = new GameEngine(config, [p1, p2]);

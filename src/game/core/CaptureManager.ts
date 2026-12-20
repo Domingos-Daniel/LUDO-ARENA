@@ -32,7 +32,7 @@ export class CaptureManager {
         (p) => p.state === PieceState.BOARD && p.boardPosition === targetBoardPos
       );
 
-      if (atTarget.length === 1 && atTarget[0].shielded) {
+      if (atTarget.length === 1 && atTarget[0].shielded && !atTarget[0].isWall) {
         // Mist Shield absorbs 1 capture attempt and shatters
         atTarget[0].shielded = false;
         shieldBlocks.push({ piece: atTarget[0], player: opponent });

@@ -1,3 +1,4 @@
+import { App as CapacitorApp } from '@capacitor/app';
 import { StorageService } from './StorageService';
 
 export type SoundEffect =
@@ -168,6 +169,9 @@ export class AudioService {
   private static instance: AudioService;
   private ctx: AudioContext | null = null;
   private isInitialized = false;
+  private lifecycleListenersInstalled = false;
+  private isAppActive = true;
+  private resumeMusicAfterForeground = false;
 
   // Master & Bus Nodes (DynamicsCompressor eliminates clipping & keeps mix balanced)
   private musicBus: GainNode | null = null;
@@ -199,6 +203,7 @@ export class AudioService {
       this.ctx = new AudioContextClass();
 
       this.setupAudioGraph();
+      this.installLifecycleListeners();
 
       if (this.ctx.state === 'suspended') {
         const resume = () => {
@@ -217,6 +222,50 @@ export class AudioService {
       this.isInitialized = true;
     } catch (e) {
       console.warn('Web Audio not supported or failed to initialize', e);
+    }
+  }
+
+  private installLifecycleListeners(): void {
+    if (this.lifecycleListenersInstalled) return;
+    this.lifecycleListenersInstalled = true;
+    this.isAppActive = document.visibilityState !== 'hidden';
+
+    document.addEventListener('visibilitychange', () => {
+      this.setAppActive(document.visibilityState !== 'hidden');
+    });
+    window.addEventListener('pagehide', () => this.setAppActive(false));
+    window.addEventListener('pageshow', () => {
+      if (document.visibilityState !== 'hidden') this.setAppActive(true);
+    });
+
+    // Native appStateChange covers Android Activity backgrounding even when
+    // the WebView does not dispatch visibilitychange consistently.
+    void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      this.setAppActive(isActive);
+    }).catch(() => {
+      // The browser visibility and page lifecycle listeners remain the fallback.
+    });
+  }
+
+  private setAppActive(isActive: boolean): void {
+    if (this.isAppActive === isActive) return;
+    this.isAppActive = isActive;
+
+    if (!isActive) {
+      this.resumeMusicAfterForeground = this.isMusicPlaying && !this.isMusicMuted();
+      this.stopMusic();
+      if (this.ctx?.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+      return;
+    }
+
+    const shouldResumeMusic = this.resumeMusicAfterForeground && !this.isMusicMuted();
+    this.resumeMusicAfterForeground = false;
+    if (shouldResumeMusic && this.ctx?.state === 'suspended') {
+      void this.ctx.resume().then(() => {
+        if (this.isAppActive && !this.isMusicMuted()) this.startMusic(this.currentTheme);
+      }).catch(() => {});
     }
   }
 
@@ -323,6 +372,7 @@ export class AudioService {
   }
 
   public startMusic(theme: MusicTheme = this.currentTheme): void {
+    if (!this.isAppActive) return;
     const themeChanged = this.currentTheme !== theme;
     this.currentTheme = theme;
 
@@ -700,6 +750,7 @@ export class AudioService {
   }
 
   public playSfx(effect: SoundEffect): void {
+    if (!this.isAppActive) return;
     const settings = StorageService.getInstance().getSettings();
     if (settings.sfxVolume <= 0) return;
 

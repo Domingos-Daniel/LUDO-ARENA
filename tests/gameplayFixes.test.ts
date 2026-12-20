@@ -234,7 +234,10 @@ test('Human player with only 1 valid movable piece auto-moves even with Guardian
   RandomService.getInstance().forceNextRoll(3);
   assert.equal(engine.rollDice(), 3);
 
-  await new Promise((r) => setTimeout(r, 650));
+  const autoMoveDeadline = Date.now() + 3000;
+  while (!movedPieceId && Date.now() < autoMoveDeadline) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
   assert.equal(movedPieceId, p1.pieces[0].id, 'Sole valid piece must auto-move without waiting for tap');
   assert.equal(p1.pieces[0].progress, 4, 'Piece progress must advance from 1 to 4');
   engine.destroy();

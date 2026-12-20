@@ -65,6 +65,7 @@ interface PieceVisual {
   badgeText?: Phaser.GameObjects.Text;
   shieldGraphic?: Phaser.GameObjects.Graphics;
   powerRingGraphic?: Phaser.GameObjects.Graphics;
+  statusGraphic?: Phaser.GameObjects.Graphics;
 }
 
 interface ActiveFatalityDecal {
@@ -1701,7 +1702,10 @@ export class BoardScene extends Phaser.Scene {
         const powerRingGraphic = this.add.graphics();
         powerRingGraphic.setAlpha(0);
 
-        container.add([glowRing, shadow, teamBase, powerRingGraphic, pawnBody, badge, shieldGraphic]);
+        const statusGraphic = this.add.graphics();
+        statusGraphic.setAlpha(0);
+
+        container.add([glowRing, shadow, teamBase, powerRingGraphic, pawnBody, badge, shieldGraphic, statusGraphic]);
         container.setSize(76, 84);
         container.setInteractive({ useHandCursor: true });
 
@@ -1744,6 +1748,7 @@ export class BoardScene extends Phaser.Scene {
           badgeText,
           shieldGraphic,
           powerRingGraphic,
+          statusGraphic,
         };
         this.pieceVisuals.set(piece.id, visual);
         this.applyNormalizedSpriteSize(visual, initialState, targetHeight);
@@ -1942,11 +1947,32 @@ export class BoardScene extends Phaser.Scene {
         steps: boostSteps || profile.trapSteps,
       });
 
-      AudioService.getInstance().playSfx(data.effect === 'TRAP' || data.effect === 'POISON' ? 'powerShieldBlock' : 'powerUse');
-      HapticService.getInstance().medium();
-      this.spawnPowerRingPulse(x, y, profile.accent);
-      this.spawnPowerTerrainVfx(data.effect, x, y, profile.accent);
-      this.spawnPowerCallout(x, y, callout, `#${profile.accent.toString(16).padStart(6, '0')}`);
+      if (data.blockedByShield) {
+        const shieldedPiece = data.shieldBlockedPiece as PieceModel | undefined;
+        const allPieces = this.engine.getState().players.flatMap((candidate) => candidate.pieces);
+        const blockedPosition = shieldedPiece
+          ? this.engine.getBoardModel().getPiecePixelPosition(shieldedPiece, allPieces)
+          : null;
+        const blockedX = blockedPosition?.x ?? x;
+        const blockedY = blockedPosition?.y ?? y;
+        const effectName = t(`powerTerrainName${data.effect}` as Parameters<typeof t>[0]);
+        AudioService.getInstance().playSfx('powerShieldBlock');
+        HapticService.getInstance().medium();
+        this.spawnPowerRingPulse(blockedX, blockedY, 0x38bdf8);
+        this.spawnPowerTerrainVfx('SHIELD', blockedX, blockedY, 0x38bdf8);
+        this.spawnPowerCallout(
+          blockedX,
+          blockedY,
+          t('powerTerrainBlockedByShield', { effect: effectName }),
+          '#7dd3fc'
+        );
+      } else {
+        AudioService.getInstance().playSfx(data.effect === 'TRAP' || data.effect === 'POISON' ? 'powerShieldBlock' : 'powerUse');
+        HapticService.getInstance().medium();
+        this.spawnPowerRingPulse(x, y, profile.accent);
+        this.spawnPowerTerrainVfx(data.effect, x, y, profile.accent);
+        this.spawnPowerCallout(x, y, callout, `#${profile.accent.toString(16).padStart(6, '0')}`);
+      }
 
       if (data.effect === 'PORTAL' && data.fromPosition !== data.toPosition) {
         const visual = this.pieceVisuals.get(data.piece.id);
@@ -1964,7 +1990,10 @@ export class BoardScene extends Phaser.Scene {
               visual.container.setPosition(destinationX, destinationY);
               this.spawnPowerRingPulse(destinationX, destinationY, 0xa78bfa);
             },
-            onComplete: () => visual.container.setAlpha(1).setScale(1),
+            onComplete: () => {
+              visual.container.setAlpha(1).setScale(1);
+              this.updateAllPiecePositions();
+            },
           });
         }
         this.spawnPowerRingPulse(x, y, 0xa78bfa);
@@ -1974,6 +2003,7 @@ export class BoardScene extends Phaser.Scene {
           this.tweens.add({ targets: visual.container, angle: { from: -9, to: 9 }, duration: 90, yoyo: true, repeat: 3, onComplete: () => visual.container.setAngle(0) });
         }
         this.spawnPowerRingPulse(x, y, 0x84cc16);
+        this.updateAllPiecePositions();
       } else if (data.stepDelta !== 0) {
         const dir = Math.sign(data.stepDelta);
         const steps = Array.from({ length: Math.abs(data.stepDelta) }, (_, i) => {
@@ -2112,7 +2142,11 @@ export class BoardScene extends Phaser.Scene {
 
     events.on(
       GameEventType.SHIELD_CONSUMED,
-      (data: { piece?: PieceModel }) => {
+      (data: { piece?: PieceModel; reason?: string }) => {
+        if (data.reason === 'TERRAIN') {
+          this.updateAllPiecePositions();
+          return;
+        }
         AudioService.getInstance().playSfx('powerShieldBlock');
         HapticService.getInstance().medium();
         const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
@@ -2934,6 +2968,7 @@ export class BoardScene extends Phaser.Scene {
         if (visual.shieldGraphic) {
           visual.shieldGraphic.setAlpha(isSafe && group.length === 1 ? 0.95 : 0);
         }
+        this.syncPieceStatusIndicator(visual, piece, targetPos.scale);
 
         if (visual.powerRingGraphic) {
           visual.powerRingGraphic.clear();
@@ -2959,6 +2994,12 @@ export class BoardScene extends Phaser.Scene {
             visual.powerRingGraphic.lineStyle(1.5, 0xe0f2fe, 0.92);
             visual.powerRingGraphic.strokeEllipse(0, 2, 56, 23);
             visual.powerRingGraphic.setAlpha(1);
+          } else if (piece.frozen) {
+            visual.powerRingGraphic.fillStyle(0x155e75, 0.34);
+            visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
+            visual.powerRingGraphic.lineStyle(2.8, 0x67e8f9, 0.96);
+            visual.powerRingGraphic.strokeEllipse(0, 2, 54, 21);
+            visual.powerRingGraphic.setAlpha(1);
           } else if (hasImpulse) {
             visual.powerRingGraphic.lineStyle(2.4, 0xfacc15, 0.9);
             visual.powerRingGraphic.strokeEllipse(0, 2, 48, 18);
@@ -2974,6 +3015,65 @@ export class BoardScene extends Phaser.Scene {
           visual.powerRingGraphic.clear();
           visual.powerRingGraphic.setAlpha(0);
         }
+        if (visual.statusGraphic) {
+          visual.statusGraphic.clear();
+          visual.statusGraphic.setAlpha(0);
+        }
+      }
+    });
+  }
+
+  private syncPieceStatusIndicator(visual: PieceVisual, piece: PieceModel, targetScale: number): void {
+    const graphic = visual.statusGraphic;
+    if (!graphic) return;
+    graphic.clear();
+    const statuses = [
+      ...(piece.shielded ? [{ kind: 'shield', color: 0x38bdf8 }] : []),
+      ...(piece.frozen ? [{ kind: 'frozen', color: 0x67e8f9 }] : []),
+      ...(piece.isWall ? [{ kind: 'wall', color: 0xf59e0b }] : []),
+    ];
+    if (statuses.length === 0) {
+      graphic.setAlpha(0);
+      return;
+    }
+
+    // Inverse-scale the badge so the status stays legible when the board is
+    // reduced to a phone viewport, while the guardian art itself scales down.
+    const inverseScale = 1 / Math.max(0.42, targetScale);
+    const radius = 13;
+    const spacing = 27;
+    const badgeY = -Math.max(50, this.cellSize * 1.05);
+    graphic.setPosition(0, 0).setScale(inverseScale).setAlpha(1);
+    statuses.forEach((status, index) => {
+      const cx = (index - (statuses.length - 1) / 2) * spacing;
+      const cy = badgeY;
+      graphic.fillStyle(0x071326, 0.98).fillCircle(cx, cy, radius);
+      graphic.lineStyle(2.1, status.color, 1).strokeCircle(cx, cy, radius);
+      graphic.lineStyle(1.45, 0xfff7dc, 0.98);
+      if (status.kind === 'shield') {
+        const points = [
+          new Phaser.Math.Vector2(cx, cy - 8),
+          new Phaser.Math.Vector2(cx + 6, cy - 5),
+          new Phaser.Math.Vector2(cx + 5, cy + 2),
+          new Phaser.Math.Vector2(cx, cy + 8),
+          new Phaser.Math.Vector2(cx - 5, cy + 2),
+          new Phaser.Math.Vector2(cx - 6, cy - 5),
+        ];
+        graphic.fillStyle(status.color, 0.34).fillPoints(points, true).strokePoints(points, true);
+        graphic.lineBetween(cx - 3, cy, cx - 0.5, cy + 2.5);
+        graphic.lineBetween(cx - 0.5, cy + 2.5, cx + 4, cy - 3);
+      } else if (status.kind === 'frozen') {
+        for (let branch = 0; branch < 3; branch++) {
+          const angle = (branch * Math.PI) / 3;
+          const dx = Math.cos(angle) * 7;
+          const dy = Math.sin(angle) * 7;
+          graphic.lineBetween(cx - dx, cy - dy, cx + dx, cy + dy);
+        }
+      } else {
+        graphic.fillStyle(status.color, 0.52);
+        graphic.fillRoundedRect(cx - 7, cy - 6, 6, 5, 1).strokeRoundedRect(cx - 7, cy - 6, 6, 5, 1);
+        graphic.fillRoundedRect(cx + 1, cy - 6, 6, 5, 1).strokeRoundedRect(cx + 1, cy - 6, 6, 5, 1);
+        graphic.fillRoundedRect(cx - 3, cy + 1, 6, 5, 1).strokeRoundedRect(cx - 3, cy + 1, 6, 5, 1);
       }
     });
   }

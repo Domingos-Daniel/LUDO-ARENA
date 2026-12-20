@@ -30,7 +30,7 @@ test('terrain boost reports the exact number of remaining cells at the end of th
 });
 
 test('Power terrain effects are distinct, consumable, lethal, and respawn after three rounds', async () => {
-  const runLanding = async (pieceStart: number, pieceProgress: number, dice: number, ownerColor: PlayerColor, ownerStyle: 'PHOENIX' | 'ONI' | 'LEVIATHAN' | 'WYRM', actorStyle: 'PHOENIX' | 'ONI' | 'WYRM' = 'PHOENIX', victimPosition?: number) => {
+  const runLanding = async (pieceStart: number, pieceProgress: number, dice: number, ownerColor: PlayerColor, ownerStyle: 'PHOENIX' | 'ONI' | 'LEVIATHAN' | 'WYRM', actorStyle: 'PHOENIX' | 'ONI' | 'WYRM' = 'PHOENIX', victimPosition?: number, victimShielded = false, actorShielded = false) => {
     const config = getDefaultGameConfig('Power', 2);
     config.powersEnabled = false;
     const human = createPlayer('human', 'Você', PlayerColor.RED, 'HUMAN', 4, actorStyle);
@@ -41,16 +41,22 @@ test('Power terrain effects are distinct, consumable, lethal, and respawn after 
       victim.state = PieceState.BOARD;
       victim.boardPosition = victimPosition;
       victim.progress = victimPosition;
+      victim.shielded = victimShielded;
     }
     const piece = human.pieces[0];
     piece.state = PieceState.BOARD;
     piece.boardPosition = pieceStart;
     piece.progress = pieceProgress;
+    piece.shielded = actorShielded;
     const engine = new GameEngine(config, [human, guardianOwner]);
     engine.setSpeedMultiplier(3);
     let terrain: any;
+    let terrainTurn: number | null = null;
     let fatalityStarted = false;
-    engine.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (event) => { terrain = event; });
+    engine.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (event) => {
+      terrain = event;
+      terrainTurn = engine.getState().currentTurn;
+    });
     engine.getEvents().on(GameEventType.FATALITY_STARTED, () => { fatalityStarted = true; });
     engine.start();
     engine.setFatalityMode('REDUCED');
@@ -60,7 +66,7 @@ test('Power terrain effects are distinct, consumable, lethal, and respawn after 
     while (!terrain && Date.now() < landingDeadline) {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    const result = { position: piece.boardPosition, progress: piece.progress, state: piece.state, shielded: piece.shielded, isWall: piece.isWall, frozen: piece.frozen, victimState: victim.state, victimPosition: victim.boardPosition, captured: human.stats.piecesCaptured, fatalityStarted, terrain, engine };
+    const result = { position: piece.boardPosition, progress: piece.progress, state: piece.state, shielded: piece.shielded, isWall: piece.isWall, frozen: piece.frozen, frozenUntilTurn: piece.frozenUntilTurn, terrainTurn, victimState: victim.state, victimPosition: victim.boardPosition, victimShielded: victim.shielded, captured: human.stats.piecesCaptured, fatalityStarted, terrain, engine };
     return result;
   };
 
@@ -84,6 +90,14 @@ test('Power terrain effects are distinct, consumable, lethal, and respawn after 
   assert.equal(fatality.captured, 1);
   fatality.engine.destroy();
 
+  const shieldedFatality = await runLanding(4, 4, 2, PlayerColor.YELLOW, 'ONI', 'PHOENIX', 7, true);
+  assert.equal(shieldedFatality.terrain?.effect, 'FATALITY');
+  assert.equal(shieldedFatality.terrain?.blockedByShield, true, 'a shield absorbs one Fatality hit');
+  assert.equal(shieldedFatality.victimState, PieceState.BOARD, 'the shielded rival remains on the track');
+  assert.equal(shieldedFatality.victimShielded, false, 'the consumed shield is removed');
+  assert.equal(shieldedFatality.captured, 0);
+  shieldedFatality.engine.destroy();
+
   const blessedSecondRune = await runLanding(15, 15, 2, PlayerColor.GREEN, 'LEVIATHAN');
   assert.equal(blessedSecondRune.position, 17, 'the second guardian territory can grant a different protective effect');
   assert.equal(blessedSecondRune.terrain?.cellIndex, 17);
@@ -103,6 +117,13 @@ test('Power terrain effects are distinct, consumable, lethal, and respawn after 
   assert.equal(ownerTrap.terrain?.isOwner, true);
   ownerTrap.engine.destroy();
 
+  const shieldedTrap = await runLanding(4, 4, 2, PlayerColor.RED, 'ONI', 'ONI', undefined, false, true);
+  assert.equal(shieldedTrap.terrain?.effect, 'TRAP');
+  assert.equal(shieldedTrap.terrain?.blockedByShield, true, 'the shield cancels the next trap');
+  assert.equal(shieldedTrap.progress, 6, 'the trapped piece does not move backwards');
+  assert.equal(shieldedTrap.shielded, false, 'the trap consumes the shield');
+  shieldedTrap.engine.destroy();
+
   const trapped = await runLanding(30, 30, 2, PlayerColor.YELLOW, 'ONI');
   assert.equal(trapped.position, 30, 'a visitor triggers the exact same trap effect');
   assert.equal(trapped.progress, 30);
@@ -114,6 +135,7 @@ test('Power terrain effects are distinct, consumable, lethal, and respawn after 
   assert.equal(poisoned.position, 4);
   assert.equal(poisoned.terrain?.effect, 'POISON');
   assert.equal(poisoned.frozen, true);
+  assert.equal(poisoned.frozenUntilTurn, (poisoned.terrainTurn ?? 0) + 2, 'poison freezes the piece through its next own turn');
   poisoned.engine.destroy();
 
   const portal = await runLanding(8, 8, 2, PlayerColor.YELLOW, 'LEVIATHAN');

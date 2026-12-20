@@ -759,8 +759,18 @@ export class GameEngine {
     let stepDelta = 0;
     let effect = profile.effect;
     let fatalityTarget: { piece: PieceModel; player: Player; victimProgress: number; isLeader: boolean; impactCoord: BoardPixelCoord } | null = null;
+    let blockedByShield = false;
+    let shieldBlockedPiece: PieceModel | null = null;
 
-    if (effect === 'TRAP') {
+    if (piece.shielded && (effect === 'TRAP' || effect === 'POISON' || effect === 'FATALITY')) {
+      piece.shielded = false;
+      blockedByShield = true;
+      shieldBlockedPiece = piece;
+    }
+
+    if (blockedByShield) {
+      // A shield absorbs one hostile terrain hit and the rune is still consumed.
+    } else if (effect === 'TRAP') {
       const nextProgress = Math.max(0, piece.progress - profile.trapSteps);
       stepDelta = nextProgress - piece.progress;
       piece.progress = nextProgress;
@@ -785,27 +795,25 @@ export class GameEngine {
       piece.boardPosition = destination;
       piece.progress = (destination - COLOR_PATHS[piece.color].startIndex + 52) % 52;
     } else if (effect === 'FATALITY') {
-      const target = allowFatality
+      const distanceToRune = (rivalPiece: PieceModel) => Math.min(
+        (rivalPiece.boardPosition - targetPosition + 52) % 52,
+        (targetPosition - rivalPiece.boardPosition + 52) % 52
+      );
+      const nearbyTargets = allowFatality
         ? this.state.players
             .filter((candidate) => candidate.id !== player.id && !candidate.isWinner)
             .flatMap((candidate) => candidate.pieces
               .filter((rivalPiece) =>
                 rivalPiece.state === PieceState.BOARD &&
-                !rivalPiece.shielded &&
-                !rivalPiece.isWall &&
                 candidate.pieces.filter((ally) => ally.state === PieceState.BOARD && ally.boardPosition === rivalPiece.boardPosition).length === 1 &&
                 !SAFE_CELL_INDICES.includes(rivalPiece.boardPosition) &&
-                Math.min(
-                  (rivalPiece.boardPosition - targetPosition + 52) % 52,
-                  (targetPosition - rivalPiece.boardPosition + 52) % 52
-                ) <= 5
+                distanceToRune(rivalPiece) <= 5
               )
               .map((rivalPiece) => ({ player: candidate, piece: rivalPiece })))
-            .sort((a, b) =>
-              Math.min((a.piece.boardPosition - targetPosition + 52) % 52, (targetPosition - a.piece.boardPosition + 52) % 52) -
-              Math.min((b.piece.boardPosition - targetPosition + 52) % 52, (targetPosition - b.piece.boardPosition + 52) % 52)
-            )[0]
-        : undefined;
+            .sort((a, b) => distanceToRune(a.piece) - distanceToRune(b.piece))
+        : [];
+      const target = nearbyTargets.find(({ piece: rivalPiece }) => !rivalPiece.shielded && !rivalPiece.isWall);
+      const shieldedTarget = nearbyTargets.find(({ piece: rivalPiece }) => rivalPiece.shielded && !rivalPiece.isWall);
       if (target) {
         const victimProgress = target.piece.progress;
         const ownerProgress = target.player.pieces.reduce((sum, rivalPiece) => sum + rivalPiece.progress, 0);
@@ -831,6 +839,10 @@ export class GameEngine {
             y: (victimCoord.gridY + 0.5) * (this.boardModel.size / 15),
           },
         };
+      } else if (shieldedTarget) {
+        shieldedTarget.piece.shielded = false;
+        shieldBlockedPiece = shieldedTarget.piece;
+        blockedByShield = true;
       } else {
         const nextProgress = piece.progress + getTerrainBoostSteps(piece.progress);
         stepDelta = nextProgress - piece.progress;
@@ -855,6 +867,18 @@ export class GameEngine {
       respawnRound: this.terrainRound + 3,
     });
 
+    if (blockedByShield && shieldBlockedPiece) {
+      const shieldedPlayer = this.state.players.find((candidate) => candidate.id === shieldBlockedPiece?.playerId) ?? owner;
+      this.events.emit(GameEventType.SHIELD_CONSUMED, {
+        actingPlayer: player,
+        victimPlayer: shieldedPlayer,
+        piece: shieldBlockedPiece,
+        boardPosition: shieldBlockedPiece.boardPosition,
+        reason: 'TERRAIN',
+        blockedEffect: effect,
+      });
+    }
+
     this.events.emit(GameEventType.POWER_TERRAIN_TRIGGERED, {
       player,
       owner,
@@ -868,6 +892,9 @@ export class GameEngine {
       isOwner,
       markerId: marker.id,
       runeIndex,
+      blockedByShield,
+      shieldBlockedPieceId: shieldBlockedPiece?.id ?? null,
+      shieldBlockedPiece,
     });
     return fatalityTarget;
   }
