@@ -1,8 +1,28 @@
 import path from 'path';
 import { defineConfig } from 'vite';
 
+const rewriteCssAssetUrls = () => ({
+  name: 'rewrite-css-asset-urls',
+  enforce: 'post' as const,
+  generateBundle(
+    _opts: unknown,
+    bundle: Record<string, { type: string; fileName: string; source?: string | Uint8Array }>
+  ) {
+    for (const item of Object.values(bundle)) {
+      if (item.type === 'asset' && item.fileName.endsWith('.css') && typeof item.source === 'string') {
+        item.source = item.source
+          .replaceAll("url('/assets/", "url('./")
+          .replaceAll('url("/assets/', 'url("./')
+          .replaceAll('url(/assets/', 'url(./');
+      }
+    }
+  },
+});
+
 export default defineConfig(() => {
   return {
+    base: './',
+    plugins: [rewriteCssAssetUrls()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

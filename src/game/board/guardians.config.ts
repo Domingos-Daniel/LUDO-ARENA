@@ -100,8 +100,8 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#63B3ED',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/chrono-scarab-atlas.webp',
-      fatalitySheet: '/assets/sprites/fatalities/chrono-scarab-fatality.png',
+      baseAtlas: './assets/sprites/guardians/chrono-scarab-atlas.webp',
+      fatalitySheet: './assets/sprites/fatalities/chrono-scarab-fatality.png',
     },
     defaultFacing: 'right',
     animations: {
@@ -134,8 +134,8 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#38BDF8',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/void-leviathan-atlas.webp',
-      fatalitySheet: '/assets/sprites/fatalities/void-leviathan-fatality.png',
+      baseAtlas: './assets/sprites/guardians/void-leviathan-atlas.webp',
+      fatalitySheet: './assets/sprites/fatalities/void-leviathan-fatality.png',
     },
     defaultFacing: 'right',
     animations: {
@@ -168,8 +168,8 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#FB923C',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/solar-phoenix-atlas.webp',
-      fatalitySheet: '/assets/sprites/fatalities/solar-phoenix-fatality.png',
+      baseAtlas: './assets/sprites/guardians/solar-phoenix-atlas.webp',
+      fatalitySheet: './assets/sprites/fatalities/solar-phoenix-fatality.png',
     },
     defaultFacing: 'right',
     animations: {
@@ -202,8 +202,8 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#A855F7',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/shadow-oni-atlas.webp',
-      fatalitySheet: '/assets/sprites/fatalities/shadow-oni-fatality.png',
+      baseAtlas: './assets/sprites/guardians/shadow-oni-atlas.webp',
+      fatalitySheet: './assets/sprites/fatalities/shadow-oni-fatality.png',
     },
     defaultFacing: 'right',
     animations: {
@@ -236,8 +236,8 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#C084FC',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/astral-golem-atlas.webp',
-      fatalitySheet: '/assets/sprites/fatalities/astral-golem-fatality.png',
+      baseAtlas: './assets/sprites/guardians/astral-golem-atlas.webp',
+      fatalitySheet: './assets/sprites/fatalities/astral-golem-fatality.png',
     },
     defaultFacing: 'right',
     animations: {
@@ -270,8 +270,8 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
       vfx: '#84CC16',
     },
     assets: {
-      baseAtlas: '/assets/sprites/guardians/venomous-wyrm-atlas.webp',
-      fatalitySheet: '/assets/sprites/fatalities/venomous-wyrm-fatality.png',
+      baseAtlas: './assets/sprites/guardians/venomous-wyrm-atlas.webp',
+      fatalitySheet: './assets/sprites/fatalities/venomous-wyrm-fatality.png',
     },
     defaultFacing: 'right',
     animations: {
@@ -451,14 +451,14 @@ function parseHexColor(hex: string): number {
 function mapCameraPreset(preset: GuardianManifest['fatality']['cameraPreset']): FatalityCameraPreset {
   switch (preset) {
     case 'top-vortex':
-      return { zoom: 1.22, shakeIntensity: 0.025, shakeDurationMs: 460, vignetteAlpha: 0.65 };
+      return { zoom: 2.45, shakeIntensity: 0.024, shakeDurationMs: 460, vignetteAlpha: 0.8 };
     case 'vertical-pillar':
-      return { zoom: 1.24, shakeIntensity: 0.026, shakeDurationMs: 480, vignetteAlpha: 0.65 };
+      return { zoom: 2.5, shakeIntensity: 0.026, shakeDurationMs: 480, vignetteAlpha: 0.8 };
     case 'dramatic-shake':
-      return { zoom: 1.25, shakeIntensity: 0.03, shakeDurationMs: 520, vignetteAlpha: 0.68 };
+      return { zoom: 2.55, shakeIntensity: 0.028, shakeDurationMs: 520, vignetteAlpha: 0.84 };
     case 'zoom-pan':
     default:
-      return { zoom: 1.2, shakeIntensity: 0.022, shakeDurationMs: 420, vignetteAlpha: 0.65 };
+      return { zoom: 2.38, shakeIntensity: 0.022, shakeDurationMs: 420, vignetteAlpha: 0.78 };
   }
 }
 
@@ -638,7 +638,7 @@ export function getStepHopDurationMs(isBaseExit: boolean, speedMultiplier: numbe
  * Shared dramatic scale factor for Fatality showdown staging (1.35x-1.55x).
  */
 export function getFatalityStageScale(reduced: boolean): number {
-  return reduced ? 1.24 : 1.46;
+  return reduced ? 1.24 : 1.54;
 }
 
 export type LocomotionMode = 'slither' | 'glide' | 'hover' | 'swoop' | 'stomp' | 'levitate';
@@ -781,17 +781,17 @@ export interface FatalityBeat {
 }
 
 export const PHOENIX_NOBASE_TEXTURE_KEY = 'guardian-phoenix-nobase-strip';
-export const PHOENIX_NOBASE_STRIP_PATH = '/assets/sprites/fatalities/nobase/phoenix-nobase-strip.png';
+export const PHOENIX_NOBASE_STRIP_PATH = './assets/sprites/fatalities/nobase/phoenix-nobase-strip.png';
 export const PHOENIX_NOBASE_FRAME_WIDTH = 192;
 export const PHOENIX_NOBASE_FRAME_HEIGHT = 150;
 
 export const GUARDIAN_FATALITY_PORTRAIT_PATHS: Record<GuardianId, string> = {
-  'shadow-oni': '/assets/sprites/fatalities/portraits/shadow-oni-face.png',
-  'void-leviathan': '/assets/sprites/fatalities/portraits/void-leviathan-face.png',
-  'venomous-wyrm': '/assets/sprites/fatalities/portraits/venomous-wyrm-face.png',
-  'solar-phoenix': '/assets/sprites/fatalities/portraits/solar-phoenix-face.png',
-  'astral-golem': '/assets/sprites/fatalities/portraits/astral-golem-face.png',
-  'chrono-scarab': '/assets/sprites/fatalities/portraits/chrono-scarab-face.png',
+  'shadow-oni': './assets/sprites/fatalities/portraits/shadow-oni-face.png',
+  'void-leviathan': './assets/sprites/fatalities/portraits/void-leviathan-face.png',
+  'venomous-wyrm': './assets/sprites/fatalities/portraits/venomous-wyrm-face.png',
+  'solar-phoenix': './assets/sprites/fatalities/portraits/solar-phoenix-face.png',
+  'astral-golem': './assets/sprites/fatalities/portraits/astral-golem-face.png',
+  'chrono-scarab': './assets/sprites/fatalities/portraits/chrono-scarab-face.png',
 };
 
 /**
@@ -850,6 +850,63 @@ export const GUARDIAN_FATALITY_BEATS: Record<GuardianId, FatalityBeat[]> = {
   ],
 };
 
+export interface GuardianShowcasePoseSpec {
+  idleFrame: string;
+  highlightFrame: string;
+  idleStrip: AnimationState;
+  highlightStrip: AnimationState;
+  footOriginY: number;
+}
+
+/**
+ * Menu showcase poses drawn exclusively from each Guardian's single sharp baseAtlas
+ * so idle and highlight share the exact same design, size, and grounded foot origin.
+ */
+export const GUARDIAN_SHOWCASE_POSES: Record<GuardianId, GuardianShowcasePoseSpec> = {
+  'chrono-scarab': {
+    idleFrame: 'idle_0',
+    highlightFrame: 'allyJubilee_1',
+    idleStrip: 'idle',
+    highlightStrip: 'allyJubilee',
+    footOriginY: 0.958,
+  },
+  'void-leviathan': {
+    idleFrame: 'idle_0',
+    highlightFrame: 'allyJubilee_1',
+    idleStrip: 'idle',
+    highlightStrip: 'allyJubilee',
+    footOriginY: 0.958,
+  },
+  'solar-phoenix': {
+    idleFrame: 'idle_0',
+    highlightFrame: 'strike_3',
+    idleStrip: 'idle',
+    highlightStrip: 'fatality',
+    footOriginY: 0.958,
+  },
+  'shadow-oni': {
+    idleFrame: 'idle_0',
+    highlightFrame: 'allyJubilee_1',
+    idleStrip: 'idle',
+    highlightStrip: 'allyJubilee',
+    footOriginY: 0.958,
+  },
+  'astral-golem': {
+    idleFrame: 'idle_0',
+    highlightFrame: 'allyJubilee_1',
+    idleStrip: 'idle',
+    highlightStrip: 'allyJubilee',
+    footOriginY: 0.958,
+  },
+  'venomous-wyrm': {
+    idleFrame: 'idle_0',
+    highlightFrame: 'allyJubilee_1',
+    idleStrip: 'idle',
+    highlightStrip: 'allyJubilee',
+    footOriginY: 0.958,
+  },
+};
+
 export function getAtlasTextureKey(id: GuardianId): string {
   return `guardian-atlas-${id}`;
 }
@@ -870,7 +927,7 @@ function buildLegacyConfig(manifest: GuardianManifest): GuardianConfig {
 
   const fatalityFrames: FatalityFrameSpec[] = Array.from({ length: frameCount }, (_, idx) => ({
     key: `fatality-${id}-${idx + 1}`,
-    path: `/assets/sprites/fatalities/${id}_frame_${idx + 1}.png`,
+    path: `./assets/sprites/fatalities/${id}_frame_${idx + 1}.png`,
     durationMs: stepDuration,
     label: labels[idx] || `Etapa ${idx + 1}`,
   }));
@@ -888,11 +945,11 @@ function buildLegacyConfig(manifest: GuardianManifest): GuardianConfig {
     corPrimariaHex: parseHexColor(manifest.colors.vfx || manifest.colors.primary),
     corSecundariaHex: parseHexColor(manifest.colors.secondary),
     estados: {
-      idle: `/assets/sprites/guardians/${id}_idle.png`,
-      attack1: `/assets/sprites/guardians/${id}_idle.png`,
-      attack2: `/assets/sprites/guardians/${id}_idle.png`,
-      skill: `/assets/sprites/guardians/${id}_idle.png`,
-      hero: `/assets/sprites/guardians/${id}_hero.png`,
+      idle: `./assets/sprites/guardians/${id}_idle.png`,
+      attack1: `./assets/sprites/guardians/${id}_idle.png`,
+      attack2: `./assets/sprites/guardians/${id}_idle.png`,
+      skill: `./assets/sprites/guardians/${id}_idle.png`,
+      hero: `./assets/sprites/guardians/${id}_hero.png`,
     },
     assets: manifest.assets,
     animations: manifest.animations,

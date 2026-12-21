@@ -1227,9 +1227,19 @@ function drawCosmicSingularity(
   }
 }
 
+function isLowTierOrMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const mobile = window.innerWidth <= 720;
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
+  const mem = typeof navigator !== 'undefined' ? ((navigator as unknown as { deviceMemory?: number }).deviceMemory || 8) : 8;
+  return mobile || cores <= 4 || mem <= 4;
+}
+
 function seedParticlesForGuardian(guardianId: GuardianId, w: number, h: number): Particle[] {
   const list: Particle[] = [];
-  const count = guardianId === 'chrono-scarab' ? 42 : guardianId === 'solar-phoenix' ? 44 : 38;
+  const lowTier = isLowTierOrMobileDevice();
+  const baseCount = guardianId === 'chrono-scarab' ? 42 : guardianId === 'solar-phoenix' ? 44 : 38;
+  const count = lowTier ? Math.max(18, Math.round(baseCount * 0.56)) : baseCount;
   for (let i = 0; i < count; i++) {
     if (guardianId === 'void-leviathan') {
       const isMist = i % 3 === 0;
@@ -1369,6 +1379,8 @@ export class FatalityScreenFx {
   private particles: Particle[] = [];
   private acidDrips: AcidDrip[] = [];
   private lastTs = 0;
+  private emaFrameMs = 16.6;
+  private qualityDropped = false;
 
   constructor() {
     this.el = document.createElement('canvas');
@@ -1385,6 +1397,8 @@ export class FatalityScreenFx {
     this.active = true;
     this.startTs = performance.now();
     this.lastTs = this.startTs;
+    this.emaFrameMs = 16.6;
+    this.qualityDropped = false;
     this.resize();
     this.particles = seedParticlesForGuardian(guardianId, this.el.width, this.el.height);
     this.acidDrips = createAcidDrips();
@@ -1428,7 +1442,13 @@ export class FatalityScreenFx {
       return;
     }
 
-    const dt = Math.min(0.05, Math.max(0.008, (now - this.lastTs) / 1000));
+    const rawDeltaMs = Math.max(1, now - this.lastTs);
+    this.emaFrameMs = this.emaFrameMs * 0.85 + Math.min(100, rawDeltaMs) * 0.15;
+    if (!this.qualityDropped && this.emaFrameMs > 28 && this.particles.length > 14) {
+      this.qualityDropped = true;
+      this.particles = this.particles.slice(0, Math.max(12, Math.floor(this.particles.length * 0.55)));
+    }
+    const dt = Math.min(0.05, Math.max(0.008, rawDeltaMs / 1000));
     this.lastTs = now;
     const w = this.el.width;
     const h = this.el.height;

@@ -4,7 +4,7 @@ import { GameEventType } from '../../game/core/GameEvents';
 import { GameConfig } from '../../game/core/GameConfig';
 import { TurnPhase } from '../../game/core/GameState';
 import { Player, createPlayer } from '../../game/players/Player';
-import { PlayerColor } from '../../game/board/PieceState';
+import { PieceModel, PieceState, PlayerColor } from '../../game/board/PieceState';
 import { getCreatureHeroPath } from '../../game/board/PieceCatalog';
 import { getGuardianHomePalette } from '../../game/board/guardianHomePalette';
 import {
@@ -312,8 +312,16 @@ export function createGameScreen(
           </div>
           <span class="fatality-banner-guardian" id="fatality-banner-guardian"></span>
           <span class="fatality-banner-move" id="fatality-banner-move"></span>
-          <button type="button" class="fatality-skip-btn" id="btn-skip-fatality" aria-label="${t('gameSkipAria')}">${t('gameSkip')}</button>
         </div>
+        <button type="button" class="fatality-skip-btn" id="btn-skip-fatality" aria-label="${t('gameSkipAria')}">${t('gameSkip')}</button>
+      </div>
+    </div>
+
+    <div class="piece-picker-backdrop" id="piece-picker-backdrop" hidden>
+      <div class="piece-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="piece-picker-title">
+        <h3 class="piece-picker-title" id="piece-picker-title">${t('pickerTitle')}</h3>
+        <div class="piece-picker-list" id="piece-picker-list"></div>
+        <button type="button" class="piece-picker-cancel" id="piece-picker-cancel">${t('pickerCancel')}</button>
       </div>
     </div>
 
@@ -652,7 +660,56 @@ export function createGameScreen(
         },
       });
 
-      phaserGame.scene.start('BoardScene', { engine });
+      const pickerBackdrop = container.querySelector('#piece-picker-backdrop') as HTMLElement | null;
+      const pickerList = container.querySelector('#piece-picker-list') as HTMLElement | null;
+      const pickerCancel = container.querySelector('#piece-picker-cancel') as HTMLButtonElement | null;
+      const closePiecePicker = () => {
+        if (pickerBackdrop) pickerBackdrop.hidden = true;
+        if (pickerList) pickerList.innerHTML = '';
+      };
+      pickerCancel?.addEventListener('click', closePiecePicker);
+      pickerBackdrop?.addEventListener('click', (ev) => {
+        if (ev.target === pickerBackdrop) closePiecePicker();
+      });
+
+      const openPiecePicker = (candidates: PieceModel[]) => {
+        if (!pickerBackdrop || !pickerList) return;
+        pickerList.innerHTML = '';
+        candidates.forEach((cand) => {
+          const owner = engine.getState().players.find((p) => p.id === cand.playerId);
+          if (!owner) return;
+          const loc = getLocalizedGuardian(normalizeGuardianId(owner.pieceStyle));
+          const pal = getGuardianHomePalette(owner.pieceStyle);
+          const posText =
+            cand.state === PieceState.BASE
+              ? t('pickerPieceBase')
+              : cand.state === PieceState.HOME_PATH
+                ? t('pickerPieceHome', { step: cand.homeProgress + 1 })
+                : t('pickerPieceTrack', { pos: cand.boardPosition + 1 });
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'piece-picker-item';
+          btn.style.setProperty('--picker-accent', pal.accent);
+          btn.innerHTML = `
+            <span class="piece-picker-dot" style="background:${pal.accent}"></span>
+            <img class="piece-picker-thumb" src="${getCreatureHeroPath(owner.pieceStyle)}" alt="" />
+            <span class="piece-picker-copy">
+              <strong>${loc.name} #${cand.index + 1}</strong>
+              <small>${owner.name} · ${posText}</small>
+            </span>
+          `;
+          btn.addEventListener('click', () => {
+            closePiecePicker();
+            if (engine.isInputBlocked()) return;
+            haptic.medium();
+            engine.movePiece(cand.id);
+          });
+          pickerList.appendChild(btn);
+        });
+        pickerBackdrop.hidden = false;
+      };
+
+      phaserGame.scene.start('BoardScene', { engine, onAmbiguousPieceTap: openPiecePicker });
       if (resumeSnapshot) {
         engine.startResumed();
       } else {
@@ -1196,6 +1253,7 @@ export function createGameScreen(
       turnBannerEl.textContent = isRevenge
         ? `${t('fatalityRevengeStamp')} · FATALITY · ${loc.fatalityName}`
         : `FATALITY · ${loc.fatalityName}`;
+      container.classList.add('is-fatality-active');
       fatalityVignetteEl?.classList.add('active');
 
       const speed = Math.max(0.5, engine.getSpeedMultiplier() || 1);
@@ -1247,6 +1305,7 @@ export function createGameScreen(
   events.on(GameEventType.FATALITY_ENDED, () => {
     audio.stopFatalityAudio();
     fatalityScreenFx.stop();
+    container.classList.remove('is-fatality-active');
     fatalityVignetteEl?.classList.remove('active');
     fatalityOverlayElRef?.classList.remove('active');
     fatalityCardEl?.classList.remove('is-revenge');

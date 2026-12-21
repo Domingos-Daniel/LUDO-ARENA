@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   AnimationState,
   GUARDIAN_IDS,
+  GUARDIAN_SHOWCASE_POSES,
   GUARDIAN_SPRITE_METRICS,
   computeNormalizedSpriteSize,
   getFatalityStageScale,
@@ -10,6 +13,8 @@ import {
   getStepHopDurationMs,
   resolveFlipXForTarget,
 } from '../src/game/board/guardians.config';
+import { getCreatureHeroPath } from '../src/game/board/PieceCatalog';
+import { sampleShowcaseFlourish } from '../src/ui/components/GuardianShowcaseCanvas';
 
 const ALL_STATES: AnimationState[] = [
   'idle',
@@ -114,4 +119,43 @@ test('getFatalityStageScale elevates full-mode combatants into 1.35x-1.55x range
 
   assert.ok(full >= 1.35 && full <= 1.55, `Expected 1.35..1.55, got ${full}`);
   assert.ok(reduced > 1.0 && reduced < full);
+});
+
+test('GUARDIAN_SHOWCASE_POSES uses consistent footOriginY and valid frames in each atlas JSON', () => {
+  for (const gid of GUARDIAN_IDS) {
+    const pose = GUARDIAN_SHOWCASE_POSES[gid];
+    assert.equal(pose.footOriginY, 0.958);
+    const atlasJsonPath = path.join(process.cwd(), 'public', 'assets', 'sprites', 'guardians', `${gid}-atlas.json`);
+    const atlasData = JSON.parse(fs.readFileSync(atlasJsonPath, 'utf-8')) as { frames: Record<string, unknown> };
+    assert.ok(atlasData.frames[pose.idleFrame], `Missing ${pose.idleFrame} in ${gid}-atlas.json`);
+    assert.ok(atlasData.frames[pose.highlightFrame], `Missing ${pose.highlightFrame} in ${gid}-atlas.json`);
+    assert.ok(
+      getCreatureHeroPath(gid).endsWith(`${gid}_idle.png`),
+      `Expected clean atlas-matched idle thumbnail for ${gid}`
+    );
+  }
+});
+
+test('sampleShowcaseFlourish swaps frames cleanly at jump peak with squash and brief flash (zero overlap)', () => {
+  const crouch = sampleShowcaseFlourish(0.16, 1.35);
+  assert.equal(crouch.pose, 'idle');
+  assert.ok(crouch.scaleX > 1 && crouch.scaleY < 1, 'anticipation crouch squashes horizontally');
+
+  const justBeforePeak = sampleShowcaseFlourish(0.33 * 1.35, 1.35);
+  assert.equal(justBeforePeak.pose, 'idle');
+  assert.ok(justBeforePeak.liftNorm < -0.1, 'rises near jump apex before switching');
+
+  const atPeak = sampleShowcaseFlourish(0.35 * 1.35, 1.35);
+  assert.equal(atPeak.pose, 'highlight');
+  assert.ok(atPeak.flashAlpha > 0.5, 'short bright glow fires at jump-peak frame swap');
+
+  const landing = sampleShowcaseFlourish(0.55 * 1.35, 1.35);
+  assert.equal(landing.pose, 'highlight');
+  assert.ok(landing.scaleX > 1 && landing.scaleY < 1, 'landing applies squash');
+
+  const settled = sampleShowcaseFlourish(1.4, 1.35);
+  assert.equal(settled.pose, 'idle');
+  assert.equal(settled.scaleX, 1);
+  assert.equal(settled.scaleY, 1);
+  assert.equal(settled.flashAlpha, 0);
 });

@@ -99,7 +99,7 @@ export function getGuardianAtlasKeys(styleOrGuardian: string | null | undefined)
 
 export function getCreatureHeroPath(styleId?: string | null): string {
   const cfg = getGuardianConfig(normalizeGuardianId(styleId));
-  return cfg.estados.hero;
+  return cfg.estados.idle;
 }
 
 export interface PawnPalette {

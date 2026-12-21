@@ -63,6 +63,7 @@ interface PieceVisual {
   pieceIndex: number;
   badge?: Phaser.GameObjects.Container;
   badgeText?: Phaser.GameObjects.Text;
+  badgePips?: Phaser.GameObjects.Graphics;
   shieldGraphic?: Phaser.GameObjects.Image;
   powerRingGraphic?: Phaser.GameObjects.Graphics;
   statusGraphic?: Phaser.GameObjects.Graphics;
@@ -111,12 +112,15 @@ export class BoardScene extends Phaser.Scene {
   private climaxVisualPlayed = false;
   private victoryCeremonyTimer?: Phaser.Time.TimerEvent;
 
+  private onAmbiguousPieceTap?: (pieces: PieceModel[]) => void;
+
   constructor() {
     super({ key: 'BoardScene' });
   }
 
-  public init(data: { engine: GameEngine }): void {
+  public init(data: { engine: GameEngine; onAmbiguousPieceTap?: (pieces: PieceModel[]) => void }): void {
     this.engine = data.engine;
+    this.onAmbiguousPieceTap = data.onAmbiguousPieceTap;
     this.boardSize = this.engine.getBoardModel().size;
     this.cellSize = this.boardSize / 15;
   }
@@ -210,7 +214,8 @@ export class BoardScene extends Phaser.Scene {
 
     const width = this.scale.width;
     const height = this.scale.height;
-    const frameSpan = this.boardSize + 30;
+    const isMobileViewport = width < 700;
+    const frameSpan = this.boardSize + (isMobileViewport ? 14 : 30);
     const availW = Math.max(200, width - 2);
     const availH = Math.max(200, height - 2);
     const scale = Math.min(availW / frameSpan, availH / frameSpan);
@@ -219,6 +224,21 @@ export class BoardScene extends Phaser.Scene {
     if (!this.engine?.isInputBlocked()) {
       cam.setZoom(scale);
       cam.centerOn(this.boardSize / 2, this.boardSize / 2);
+    }
+    this.pieceVisuals.forEach((visual) => {
+      this.syncPieceHitArea(visual.container, visual.restScale);
+    });
+  }
+
+  private syncPieceHitArea(container: Phaser.GameObjects.Container, scale: number): void {
+    const safeZoom = Math.max(0.25, this.baseCameraZoom * Math.max(0.35, scale));
+    const minBoardPx = Math.round(46 / safeZoom);
+    const hitW = Math.min(132, Math.max(76, minBoardPx));
+    const hitH = Math.min(144, Math.max(84, minBoardPx));
+    container.setSize(hitW, hitH);
+    const hitArea = container.input?.hitArea as Phaser.Geom.Rectangle | undefined;
+    if (hitArea && typeof hitArea.setTo === 'function') {
+      hitArea.setTo(-hitW / 2, -hitH / 2, hitW, hitH);
     }
   }
 
@@ -244,11 +264,11 @@ export class BoardScene extends Phaser.Scene {
 
     if (!this.textures.exists('ludo-badge-bg')) {
       const g = this.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(0x0c172b, 0.96);
-      g.fillRoundedRect(2, 2, 20, 16, 5);
-      g.lineStyle(1.4, 0xeab308, 1);
-      g.strokeRoundedRect(2, 2, 20, 16, 5);
-      g.generateTexture('ludo-badge-bg', 24, 20);
+      g.fillStyle(0x071122, 0.96);
+      g.fillRoundedRect(1, 1, 44, 16, 8);
+      g.lineStyle(1.4, 0xfde68a, 0.92);
+      g.strokeRoundedRect(1, 1, 44, 16, 8);
+      g.generateTexture('ludo-badge-bg', 46, 18);
       g.destroy();
     }
 
@@ -309,16 +329,26 @@ export class BoardScene extends Phaser.Scene {
 
     this.engine.getState().players.forEach((player) => {
       const seatPal = this.getSeatPalette(player.color);
+      const gid = normalizeGuardianId(player.pieceStyle);
+      const needsContrastLift =
+        gid === 'shadow-oni' ||
+        gid === 'astral-golem' ||
+        gid === 'chrono-scarab' ||
+        gid === 'void-leviathan';
       const key = `ludo-team-base-${player.color}`;
       if (this.textures.exists(key)) this.textures.remove(key);
       const g = this.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(seatPal.darkHex, 0.36);
-      g.fillEllipse(26, 11, 42, 14);
-      g.lineStyle(2.6, seatPal.accentHex, 0.96);
-      g.strokeEllipse(26, 11, 42, 14);
-      g.lineStyle(1.2, 0xfde68a, 0.62);
-      g.strokeEllipse(26, 11, 45, 16);
-      g.generateTexture(key, 52, 22);
+      // Soft dark cushion behind feet for strong contrast on light or colored tiles
+      g.fillStyle(0x020617, needsContrastLift ? 0.72 : 0.56);
+      g.fillEllipse(28, 13, 48, 19);
+      // Luminous inner rim tint matching player Guardian
+      g.fillStyle(seatPal.primaryHex, needsContrastLift ? 0.36 : 0.24);
+      g.fillEllipse(28, 12, 42, 15);
+      g.lineStyle(3.2, seatPal.accentHex, 1);
+      g.strokeEllipse(28, 12, 44, 16);
+      g.lineStyle(1.3, seatPal.lightHex, 0.85);
+      g.strokeEllipse(28, 12, 49, 20);
+      g.generateTexture(key, 56, 26);
       g.destroy();
     });
 
@@ -1967,12 +1997,12 @@ export class BoardScene extends Phaser.Scene {
         glowRing.setAlpha(0).setVisible(false);
 
         // Soft sculpted ground contact shadow directly beneath feet (shared cached texture)
-        const shadow = this.add.image(0, 4, 'ludo-piece-shadow').setAlpha(0.56);
+        const shadow = this.add.image(0, 4, 'ludo-piece-shadow').setAlpha(0.72);
 
-        // Crisp subtle guardian-tinted team rim ring (shared texture per team color, hidden in yard/throne)
+        // Crisp guardian-tinted team rim ring on track/home cells (courtyard pedestals already frame BASE pieces)
         const teamBaseVisible = piece.state !== PieceState.BASE && piece.state !== PieceState.FINISHED;
-        const teamBase = this.add.image(0, 2, `ludo-team-base-${piece.color}`);
-        teamBase.setAlpha(teamBaseVisible ? 0.92 : 0).setVisible(teamBaseVisible);
+        const teamBase = this.add.image(0, 3, `ludo-team-base-${piece.color}`);
+        teamBase.setAlpha(teamBaseVisible ? 0.98 : 0).setVisible(teamBaseVisible);
 
         // Animated Guardian sprite anchored by its feet inside pawnBody for smooth 60fps squash/hop/jubilee/fatality
         const pawnBody = this.add.container(0, 0);
@@ -1984,16 +2014,17 @@ export class BoardScene extends Phaser.Scene {
         const pawnSprite = this.add.sprite(0, 6, baseAtlasKey, initialFrame);
         pawnBody.add(pawnSprite);
 
-        // Multi-piece stack badge (shared cached frame + text)
+        // Multi-piece stack badge showing each Guardian's color pip (instead of only "x4")
         const badge = this.add.container(22, -46);
         const badgeBg = this.add.image(0, 0, 'ludo-badge-bg');
-        const badgeText = this.add.text(0, 0, 'x2', {
-          fontSize: '10px',
+        const badgePips = this.add.graphics();
+        const badgeText = this.add.text(0, 0, '', {
+          fontSize: '9px',
           fontFamily: 'Plus Jakarta Sans, sans-serif',
           fontStyle: 'bold',
           color: '#fde68a',
         }).setOrigin(0.5);
-        badge.add([badgeBg, badgeText]);
+        badge.add([badgeBg, badgePips, badgeText]);
         badge.setAlpha(0).setVisible(false);
 
         // Subtle gold shield indicator on safe cells (shared cached texture)
@@ -2047,6 +2078,7 @@ export class BoardScene extends Phaser.Scene {
           pieceIndex: piece.index,
           badge,
           badgeText,
+          badgePips,
           shieldGraphic,
           powerRingGraphic,
           statusGraphic,
@@ -2091,6 +2123,26 @@ export class BoardScene extends Phaser.Scene {
 
     if (activePlayer.type !== 'HUMAN') return;
     if (!state.validPieceIds.includes(piece.id)) return;
+
+    // Detect ambiguous overlapping valid pieces on the same tile / tight cluster on mobile
+    const allPieces = state.players.flatMap((p) => p.pieces);
+    const sameSpotValid = allPieces.filter((other) => {
+      if (!state.validPieceIds.includes(other.id)) return false;
+      if (other.id === piece.id) return true;
+      if (other.state === PieceState.BOARD && piece.state === PieceState.BOARD) {
+        return other.boardPosition === piece.boardPosition;
+      }
+      if (other.state === PieceState.HOME_PATH && piece.state === PieceState.HOME_PATH) {
+        return other.color === piece.color && other.homeProgress === piece.homeProgress;
+      }
+      return false;
+    });
+
+    if (sameSpotValid.length > 1 && this.onAmbiguousPieceTap) {
+      HapticService.getInstance().light();
+      this.onAmbiguousPieceTap(sameSpotValid);
+      return;
+    }
 
     HapticService.getInstance().medium();
 
@@ -3294,6 +3346,7 @@ export class BoardScene extends Phaser.Scene {
       visual.restX = targetPos.x;
       visual.restY = targetPos.y;
       visual.restScale = targetPos.scale;
+      this.syncPieceHitArea(visual.container, targetPos.scale);
 
       if (
         Math.abs(visual.container.x - targetPos.x) > 0.4 ||
@@ -3340,15 +3393,32 @@ export class BoardScene extends Phaser.Scene {
         const isFirstInGroup = group[0]?.id === piece.id;
 
         if (group.length > 1 && isFirstInGroup && visual.badge && visual.badgeText) {
-          visual.badgeText.setText(`x${group.length}`);
+          // Render distinct color-coded pips for every Guardian in the stack (2..4)
+          visual.badgeText.setText('');
+          if (visual.badgePips) {
+            visual.badgePips.clear();
+            const count = Math.min(4, group.length);
+            const spacing = count >= 4 ? 9 : 10;
+            const startX = -((count - 1) * spacing) / 2;
+            group.slice(0, 4).forEach((member, idx) => {
+              const memberPal = this.getSeatPalette(member.color);
+              const px = startX + idx * spacing;
+              visual.badgePips!.fillStyle(memberPal.accentHex, 1);
+              visual.badgePips!.fillCircle(px, 0, 3.8);
+              visual.badgePips!.lineStyle(1.1, 0x020617, 0.95);
+              visual.badgePips!.strokeCircle(px, 0, 3.8);
+            });
+          } else {
+            visual.badgeText.setText(`x${group.length}`);
+          }
           // Keep badge crisp and cell-bounded regardless of scaled piece cluster or viewport
           const invScale = 1 / Math.max(0.42, targetPos.scale);
           const cellOrigin = this.engine.getBoardModel().gridToPixel(
             MAIN_PATH_GRID_COORDS[piece.boardPosition].gridX,
             MAIN_PATH_GRID_COORDS[piece.boardPosition].gridY
           );
-          const badgeOffsetX = Math.max(11, this.cellSize * 0.42);
-          const badgeOffsetY = -Math.max(13, this.cellSize * 0.48);
+          const badgeOffsetX = 0;
+          const badgeOffsetY = -Math.max(17, this.cellSize * 0.56);
           visual.badge.setScale(invScale);
           visual.badge.setPosition(
             (badgeOffsetX - (targetPos.x - cellOrigin.x)) * invScale,
@@ -3600,23 +3670,35 @@ export class BoardScene extends Phaser.Scene {
     this.activeFatalityImpactCoord = { x: ix, y: iy };
     this.climaxVisualPlayed = false;
 
+    // Hide stack pip badges during zoomed Fatality so scaled pips never overlap fighters or callouts
+    this.pieceVisuals.forEach((v) => {
+      if (v.badge) {
+        v.badge.setAlpha(0).setVisible(false);
+      }
+    });
+
     // Signature floor fracture / puddle / temporal rings persisted for 2 full rounds
     this.spawnSignatureFatalityDecal(ix, iy, guardian.id);
 
     // 1. Dark vignette layer ABOVE innocent board pieces, BELOW spotlight showdown stage
+    // Sized well beyond board edges so ~2.5x corner zoom never exposes a bright seam.
     const vignette = this.add.rectangle(
       this.boardSize / 2,
       this.boardSize / 2,
-      this.boardSize + 360,
-      this.boardSize + 360,
-      0x030712,
+      this.boardSize + 1200,
+      this.boardSize + 1200,
+      0x02050e,
       0
     );
     this.fatalityVignetteLayer.add(vignette);
     this.fatalityVignette = vignette;
 
     const mobile = window.matchMedia('(max-width: 699px)').matches;
-    const targetAlpha = sequence.reduced ? 0.3 : mobile ? Math.min(0.43, guardian.cameraPreset.vignetteAlpha) : guardian.cameraPreset.vignetteAlpha;
+    const targetAlpha = sequence.reduced
+      ? 0.42
+      : mobile
+        ? Math.min(0.76, guardian.cameraPreset.vignetteAlpha)
+        : guardian.cameraPreset.vignetteAlpha;
     this.tweens.add({
       targets: vignette,
       alpha: targetAlpha,
@@ -3626,17 +3708,21 @@ export class BoardScene extends Phaser.Scene {
 
     // Elevate Victim onto spotlight stage at dramatic scale, framed cleanly opposite Attacker
     const offsetDir = attackerVisual && attackerVisual.container.x <= ix ? -1 : 1;
-    const stageSpread = mobile ? 46 : 34;
-    const stageVictimX = ix - offsetDir * stageSpread;
-    const stageAttackerX = ix + offsetDir * stageSpread;
+    const stageSpread = mobile ? 36 : 34;
+    const edgeMargin = 44;
+    const rawVictimX = ix - offsetDir * stageSpread;
+    const rawAttackerX = ix + offsetDir * stageSpread;
+    const stageVictimX = Math.max(edgeMargin, Math.min(this.boardSize - edgeMargin, rawVictimX));
+    const stageAttackerX = Math.max(edgeMargin, Math.min(this.boardSize - edgeMargin, rawAttackerX));
+    const stageY = Math.max(edgeMargin + 10, Math.min(this.boardSize - edgeMargin, iy));
 
     victimVisual.activeMoveToken++;
     this.stopLivingIdleAnimation(victimVisual);
     this.tweens.killTweensOf(victimVisual.container);
     this.tweens.killTweensOf(victimVisual.pawnBody);
     this.reparentToLayer(victimVisual.container, this.fatalityStageLayer);
-    victimVisual.container.setPosition(stageVictimX, iy);
-    victimVisual.container.setScale(stageScale * 0.96);
+    victimVisual.container.setPosition(stageVictimX, stageY);
+    victimVisual.container.setScale(stageScale * 0.78);
     victimVisual.pawnSprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     this.fatalityTimers.push(
       this.time.delayedCall(sequence.hitstopMs, () => {
@@ -3647,7 +3733,7 @@ export class BoardScene extends Phaser.Scene {
     );
 
     // Elevate Attacker onto spotlight stage above Victim & lock facing BEFORE beat 1!
-    // Uses clean baseAtlas 3-beat frames (zero baked chess pawns, attacker NEVER disappears/shrinks!)
+    // Uses clean baseAtlas 6-beat frames (zero baked chess pawns, attacker NEVER disappears/shrinks!)
     if (attackerVisual) {
       attackerVisual.activeMoveToken++;
       attackerVisual.isMoving = false;
@@ -3656,9 +3742,10 @@ export class BoardScene extends Phaser.Scene {
       this.tweens.killTweensOf(attackerVisual.pawnBody);
       attackerVisual.styleId = guardian.styleId;
       this.reparentToLayer(attackerVisual.container, this.fatalityStageLayer);
+      this.fatalityStageLayer.bringToTop(attackerVisual.container);
 
-      attackerVisual.container.setPosition(stageAttackerX, iy);
-      attackerVisual.container.setScale(stageScale);
+      attackerVisual.container.setPosition(stageAttackerX, stageY);
+      attackerVisual.container.setScale(sequence.reduced ? stageScale : stageScale * 1.12);
       attackerVisual.pawnBody.setAlpha(1);
       attackerVisual.pawnBody.setPosition(0, 0);
 
@@ -3682,11 +3769,16 @@ export class BoardScene extends Phaser.Scene {
       });
     }
 
-    // Smooth camera zoom + pan centered on capture point
+    // Smooth ~2.5x camera zoom + pan centered on capture point, clamped cleanly for corner targets
     const cam = this.cameras.main;
     if (cam && !sequence.reduced) {
       const targetZoom = this.baseCameraZoom * guardian.cameraPreset.zoom;
-      cam.pan(ix, iy, Math.round(240 / speed), 'Cubic.easeOut', true);
+      const halfViewW = Math.min(this.boardSize * 0.45, this.scale.width / (2 * Math.max(0.25, targetZoom)));
+      const halfViewH = Math.min(this.boardSize * 0.45, this.scale.height / (2 * Math.max(0.25, targetZoom)));
+      const focusX = (stageAttackerX + stageVictimX) * 0.5;
+      const panX = Math.max(halfViewW, Math.min(this.boardSize - halfViewW, focusX));
+      const panY = Math.max(halfViewH, Math.min(this.boardSize - halfViewH, stageY));
+      cam.pan(panX, panY, Math.round(240 / speed), 'Cubic.easeOut', true);
       cam.zoomTo(targetZoom, Math.round(260 / speed), 'Cubic.easeOut', true);
     }
 
@@ -3780,23 +3872,26 @@ export class BoardScene extends Phaser.Scene {
     guardian: GuardianConfig,
     sequence: ActiveFatalitySequence
   ): void {
+    // On mobile the slim top banner card already shows the Fatality name cleanly;
+    // skipping the zoomed in-canvas duplicate prevents text from covering the attacker.
+    if (window.matchMedia('(max-width: 699px)').matches) return;
     const localized = getLocalizedGuardian(guardian.id);
     const callout = this.trackFatalityNode(
       this.add.text(ix, iy - 92, `${localized.fatalityName.toUpperCase()}!`, {
-        fontSize: '16px',
+        fontSize: '15px',
         fontFamily: 'Fraunces, Georgia, serif',
         fontStyle: 'bold',
         color: '#fde68a',
         stroke: '#090d16',
-        strokeThickness: 6,
+        strokeThickness: 5,
       }).setOrigin(0.5)
     );
     this.fatalityStageLayer.add(callout);
     this.tweens.add({
       targets: callout,
       y: iy - 130,
-      scaleX: 1.16,
-      scaleY: 1.16,
+      scaleX: 1.12,
+      scaleY: 1.12,
       alpha: 0,
       duration: Math.max(520, sequence.totalDurationMs - sequence.hitstopMs),
       ease: 'Cubic.easeOut',
@@ -3893,6 +3988,28 @@ export class BoardScene extends Phaser.Scene {
 
         if (beat.shake && cam) {
           cam.shake(Math.round(Math.min(480, beatDurMs * 1.1) / speed), beat.shake);
+        }
+
+        // Reactive victim flinch, recoil squash & impact flash on heavy beats
+        if (victimVisual.container.scene && (beat.shake || beat.fxCue === 'impact' || beat.fxCue === 'show')) {
+          this.tweens.add({
+            targets: victimVisual.pawnBody,
+            x: dirSign * 9,
+            scaleX: 1.16,
+            scaleY: 0.82,
+            angle: dirSign * 14,
+            duration: Math.max(55, Math.round(85 / speed)),
+            yoyo: true,
+            ease: 'Quad.easeOut',
+          });
+          victimVisual.pawnSprite.setTint(0xffccd5).setTintMode(Phaser.TintModes.FILL);
+          this.fatalityTimers.push(
+            this.time.delayedCall(Math.max(55, Math.round(90 / speed)), () => {
+              if (victimVisual.pawnSprite.scene) {
+                victimVisual.pawnSprite.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
+              }
+            })
+          );
         }
 
         // Per-guardian signature physical motion for each beat
@@ -4300,7 +4417,7 @@ export class BoardScene extends Phaser.Scene {
   ): void {
     const targetLayer = this.fatalityStageLayer;
     const mobile = window.matchMedia('(max-width: 699px)').matches;
-    const detailScale = mobile ? 0.58 : 1;
+    const detailScale = mobile ? 0.48 : 0.88;
     const flash = this.trackFatalityNode(
       this.add.image(x, y - 10, 'ludo-fx-spark').setTint(0xffffff).setScale(2).setAlpha(mobile ? 0.42 : 0.55)
     );

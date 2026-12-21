@@ -55,14 +55,14 @@ function mixHex(a: string, b: string, ratio: number): string {
  */
 const GUARDIAN_HOME_VARIANTS: Record<GuardianId, { primary: string; secondary: string; glow: string }> = {
   'chrono-scarab': {
-    primary: '#9e6f1d',
-    secondary: '#1d4ed8',
-    glow: '#f4c763',
+    primary: '#b8831f',
+    secondary: '#2563eb',
+    glow: '#fde047',
   },
   'void-leviathan': {
-    primary: '#0e7490',
-    secondary: '#0f766e',
-    glow: '#38bdf8',
+    primary: '#0d9488',
+    secondary: '#0284c7',
+    glow: '#7dd3fc',
   },
   'solar-phoenix': {
     primary: '#c2410c',
@@ -70,14 +70,14 @@ const GUARDIAN_HOME_VARIANTS: Record<GuardianId, { primary: string; secondary: s
     glow: '#fb923c',
   },
   'shadow-oni': {
-    primary: '#6d28d9',
-    secondary: '#15803d',
-    glow: '#c084fc',
+    primary: '#7c3aed',
+    secondary: '#16a34a',
+    glow: '#e9d5ff',
   },
   'astral-golem': {
-    primary: '#7e22ce',
-    secondary: '#475569',
-    glow: '#d8b4fe',
+    primary: '#9333ea',
+    secondary: '#64748b',
+    glow: '#f3e8ff',
   },
   'venomous-wyrm': {
     primary: '#4d7c0f',
