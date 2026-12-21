@@ -2,7 +2,8 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
-import { getLocalizedGuardian, getLocalizedModeName, t } from '../../services/I18nService';
+import { getLocalizedAchievement, getLocalizedGuardian, getLocalizedModeName, t } from '../../services/I18nService';
+import { getAchievementDefinition } from '../../game/progression/Achievements';
 import {
   PIECE_STYLES,
   PieceStyleId,
@@ -167,6 +168,9 @@ export function createMainMenu(): HTMLElement {
   };
 
   const musicMuted = audio.isMusicMuted();
+  const achievementsState = storage.getAchievementsState();
+  const equippedBadge = getAchievementDefinition(achievementsState.equippedBadgeId);
+  const equippedBadgeLoc = equippedBadge ? getLocalizedAchievement(equippedBadge.id) : null;
   const menuModes: Array<{ id: GameModeType; title: string; mark: string; accent: string }> = [
     { id: 'Classic', title: t('modeClassicTitle'), mark: '✦', accent: '#f5c451' },
     { id: 'Quick', title: t('modeQuickTitle'), mark: '➤', accent: '#49d6ba' },
@@ -176,10 +180,26 @@ export function createMainMenu(): HTMLElement {
   container.innerHTML = `
     <div class="realms-menu-shell">
       <header class="realms-menu-topbar">
-        <button class="realms-profile-plate" id="user-badge" aria-label="${t('menuProfileAria')}">
-          <div class="avatar-circle">${initials}</div>
+        <button class="realms-profile-plate" id="user-badge" aria-label="${t('menuProfileAria')}" ${
+          equippedBadgeLoc ? `title="${equippedBadgeLoc.title}"` : ''
+        }>
+          <div class="avatar-badge-wrap">
+            <div class="avatar-circle">${initials}</div>
+            ${
+              equippedBadge && equippedBadgeLoc
+                ? `<span class="menu-equipped-crest" style="--badge-accent: ${equippedBadge.accentColor};" aria-hidden="true">${equippedBadge.iconSvg}</span>`
+                : ''
+            }
+          </div>
           <div class="user-info">
-            <span class="user-name">${playerName}</span>
+            <div class="user-name-row">
+              <span class="user-name">${playerName}</span>
+              ${
+                equippedBadge && equippedBadgeLoc
+                  ? `<span class="menu-equipped-pill" style="--badge-accent: ${equippedBadge.accentColor};">${equippedBadgeLoc.title}</span>`
+                  : ''
+              }
+            </div>
             <span class="user-level tabular-nums">${stats.gamesWon} ${t('winsShort')} · ${stats.gamesPlayed} ${t('matchesShort')}</span>
           </div>
         </button>

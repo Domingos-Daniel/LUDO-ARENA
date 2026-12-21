@@ -1,5 +1,6 @@
 import { GuardianId, normalizeGuardianId } from '../game/board/guardians.config';
 import { GameModeType } from '../game/core/GameConfig';
+import type { AchievementId, AchievementTier } from '../game/progression/Achievements';
 import { StorageService } from './StorageService';
 
 export type AppLanguage = 'pt-BR' | 'en-US';
@@ -249,6 +250,114 @@ const GUARDIAN_TRANSLATIONS: Record<AppLanguage, Record<GuardianId, LocalizedGua
   },
 };
 
+export interface LocalizedAchievementCopy {
+  title: string;
+  desc: string;
+}
+
+const ACHIEVEMENT_TRANSLATIONS: Record<AppLanguage, Record<AchievementId, LocalizedAchievementCopy>> = {
+  'pt-BR': {
+    FIRST_MATCH: {
+      title: 'Primeiro Duelo',
+      desc: 'Conclua a sua primeira partida em qualquer modo.',
+    },
+    FIRST_VICTORY: {
+      title: 'Trono Inaugural',
+      desc: 'Conquiste a sua primeira vitória na mesa.',
+    },
+    TEN_WINS: {
+      title: 'Soberano dos Reinos',
+      desc: 'Alcance 10 vitórias acumuladas.',
+    },
+    HUNTER_CAPTURES: {
+      title: 'Caçador da Arena',
+      desc: 'Capture 15 peças rivais em suas partidas.',
+    },
+    APEX_CAPTURES: {
+      title: 'Algoz Implacável',
+      desc: 'Alcance 50 capturas acumuladas.',
+    },
+    SIXES_LUCK: {
+      title: 'Bênção do Seis',
+      desc: 'Role o número 6 um total de 25 vezes.',
+    },
+    FINISH_RUNNERS: {
+      title: 'Corredor Celestial',
+      desc: 'Leve 20 peças próprias até o Trono Central.',
+    },
+    REVENGE_PAYBACK: {
+      title: 'Troco Imediato',
+      desc: 'Elimine um rival marcado com Vingança.',
+    },
+    POWER_TACTICIAN: {
+      title: 'Mestre Arcano',
+      desc: 'Vença uma partida no modo Poderes.',
+    },
+    BLITZ_SURVIVOR: {
+      title: 'Reflexo Relâmpago',
+      desc: 'Vença uma partida no modo Blitz cronometrado.',
+    },
+    TOURNEY_CHAMPION: {
+      title: 'Campeão da Copa',
+      desc: 'Conquiste a Final do modo Torneio.',
+    },
+    GUARDIAN_ROSTER: {
+      title: 'Colecionador de Lendas',
+      desc: 'Jogue partidas completas com 3 Guardiões diferentes.',
+    },
+  },
+  'en-US': {
+    FIRST_MATCH: {
+      title: 'First Skirmish',
+      desc: 'Complete your first match in any mode.',
+    },
+    FIRST_VICTORY: {
+      title: 'Claimed the Throne',
+      desc: 'Earn your very first table victory.',
+    },
+    TEN_WINS: {
+      title: 'Realm Sovereign',
+      desc: 'Reach 10 cumulative match wins.',
+    },
+    HUNTER_CAPTURES: {
+      title: 'Arena Hunter',
+      desc: 'Capture 15 rival pawns across matches.',
+    },
+    APEX_CAPTURES: {
+      title: 'Apex Executioner',
+      desc: 'Reach 50 cumulative captures.',
+    },
+    SIXES_LUCK: {
+      title: 'Sixfold Fortune',
+      desc: 'Roll a 6 a total of 25 times.',
+    },
+    FINISH_RUNNERS: {
+      title: 'Throne Runner',
+      desc: 'Bring 20 of your own pawns into the Center Throne.',
+    },
+    REVENGE_PAYBACK: {
+      title: 'Sweet Vengeance',
+      desc: 'Eliminate a rival marked as your Revenge target.',
+    },
+    POWER_TACTICIAN: {
+      title: 'Arcane Tactician',
+      desc: 'Win a match in Powers mode.',
+    },
+    BLITZ_SURVIVOR: {
+      title: 'Blitz Reflexes',
+      desc: 'Win a timed Blitz match.',
+    },
+    TOURNEY_CHAMPION: {
+      title: 'Cup Champion',
+      desc: 'Win the Tournament Final and claim the Crown.',
+    },
+    GUARDIAN_ROSTER: {
+      title: 'Legend Collector',
+      desc: 'Finish matches using 3 different Guardians.',
+    },
+  },
+};
+
 const DICTIONARIES = {
   'pt-BR': {
     // Common
@@ -452,6 +561,27 @@ const DICTIONARIES = {
     profileWins: 'Vitórias',
     profileCaptures: 'Capturas',
     profileSavedToast: 'Nome salvo com sucesso.',
+    profileAchievementsSection: 'Conquistas e Emblemas',
+    profileAchievementsProgress: '{unlocked}/{total} desbloqueadas',
+    profileEquippedNone: 'Nenhum emblema equipado',
+    profileEquippedLabel: 'Emblema: {title}',
+    achievementFilterAll: 'Todas',
+    achievementFilterUnlocked: 'Desbloqueadas',
+    achievementFilterLocked: 'Bloqueadas',
+    achievementEmptyUnlocked: 'Nenhuma conquista desbloqueada ainda. Jogue partidas para ganhar seus primeiros emblemas.',
+    achievementEmptyLocked: 'Todas as conquistas foram desbloqueadas!',
+    achievementEquipBtn: 'Equipar',
+    achievementEquippedBtn: 'Equipado',
+    achievementLockedBtn: 'Bloqueada',
+    achievementEquippedToast: 'Emblema equipado: {title}',
+    achievementUnequippedToast: 'Emblema removido do perfil.',
+    achievementUnlockedToast: 'Conquista desbloqueada: {title}',
+    resultsAchievementsTitle: 'Novos Emblemas Desbloqueados',
+    resultsViewProfileBtn: 'Ver no Perfil',
+    tierCOMMON: 'Comum',
+    tierRARE: 'Rara',
+    tierEPIC: 'Épica',
+    tierMYTHIC: 'Mítica',
     // Game HUD & Controls
     gamePreparing: 'Preparando mesa',
     gameLoading: 'Carregando...',
@@ -812,6 +942,27 @@ const DICTIONARIES = {
     profileWins: 'Wins',
     profileCaptures: 'Captures',
     profileSavedToast: 'Name saved.',
+    profileAchievementsSection: 'Achievements & Badges',
+    profileAchievementsProgress: '{unlocked}/{total} unlocked',
+    profileEquippedNone: 'No badge equipped',
+    profileEquippedLabel: 'Badge: {title}',
+    achievementFilterAll: 'All',
+    achievementFilterUnlocked: 'Unlocked',
+    achievementFilterLocked: 'Locked',
+    achievementEmptyUnlocked: 'No achievements unlocked yet. Play matches to earn your first badges.',
+    achievementEmptyLocked: 'All achievements have been unlocked!',
+    achievementEquipBtn: 'Equip',
+    achievementEquippedBtn: 'Equipped',
+    achievementLockedBtn: 'Locked',
+    achievementEquippedToast: 'Equipped badge: {title}',
+    achievementUnequippedToast: 'Badge removed from profile.',
+    achievementUnlockedToast: 'Achievement unlocked: {title}',
+    resultsAchievementsTitle: 'New Badges Unlocked',
+    resultsViewProfileBtn: 'View in Profile',
+    tierCOMMON: 'Common',
+    tierRARE: 'Rare',
+    tierEPIC: 'Epic',
+    tierMYTHIC: 'Mythic',
     // Game HUD & Controls
     gamePreparing: 'Preparing table',
     gameLoading: 'Loading...',
@@ -1054,4 +1205,25 @@ export function formatOrdinalRank(rank: number, langOverride?: AppLanguage): str
     }
   }
   return `${rank}º`;
+}
+
+export function getLocalizedAchievement(
+  id: AchievementId,
+  langOverride?: AppLanguage
+): LocalizedAchievementCopy {
+  const lang = langOverride || getLanguage();
+  return ACHIEVEMENT_TRANSLATIONS[lang]?.[id] || ACHIEVEMENT_TRANSLATIONS['pt-BR'][id];
+}
+
+export function getLocalizedAchievementTier(
+  tier: AchievementTier,
+  langOverride?: AppLanguage
+): string {
+  const map: Record<AchievementTier, TranslationKey> = {
+    COMMON: 'tierCOMMON',
+    RARE: 'tierRARE',
+    EPIC: 'tierEPIC',
+    MYTHIC: 'tierMYTHIC',
+  };
+  return t(map[tier], undefined, langOverride);
 }

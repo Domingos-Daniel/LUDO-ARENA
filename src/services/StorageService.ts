@@ -62,6 +62,17 @@ import {
   SAVED_MATCH_SCHEMA_VERSION,
   isValidSavedMatchSnapshot,
 } from '../game/core/SavedMatch';
+import type { GameModeType } from '../game/core/GameConfig';
+import {
+  AchievementDefinition,
+  AchievementId,
+  AchievementsState,
+  applyModeWinCounter,
+  createDefaultAchievementsState,
+  equipAchievementBadge,
+  evaluateAchievements,
+  normalizeAchievementsState,
+} from '../game/progression/Achievements';
 
 const STORAGE_KEYS = {
   SETTINGS: 'ludo_arena_settings',
@@ -73,6 +84,7 @@ const STORAGE_KEYS = {
   TOURNAMENT: 'ludo_arena_tournament_v1',
   POWER_HAND: 'ludo_arena_power_hand_v1',
   SAVED_MATCH: 'ludo_arena_saved_match_v1',
+  ACHIEVEMENTS: 'ludo_arena_achievements_v1',
 };
 
 export class StorageService {
@@ -296,5 +308,87 @@ export class StorageService {
     } catch {
       delete this.memoryFallback[STORAGE_KEYS.SAVED_MATCH];
     }
+  }
+
+  public getAchievementsState(): AchievementsState {
+    try {
+      const raw = this.getItem(STORAGE_KEYS.ACHIEVEMENTS);
+      return raw ? normalizeAchievementsState(JSON.parse(raw)) : createDefaultAchievementsState();
+    } catch {
+      return createDefaultAchievementsState();
+    }
+  }
+
+  public saveAchievementsState(state: AchievementsState): void {
+    try {
+      this.setItem(STORAGE_KEYS.ACHIEVEMENTS, JSON.stringify(normalizeAchievementsState(state)));
+    } catch (err) {
+      console.warn('StorageService: failed to save achievements state', err);
+    }
+  }
+
+  public syncAchievements(): AchievementDefinition[] {
+    const state = this.getAchievementsState();
+    const stats = this.getStats();
+    const mastery = this.getGuardianMastery().records || {};
+    const { nextState, newlyUnlocked } = evaluateAchievements(state, stats, mastery);
+    if (newlyUnlocked.length > 0) {
+      this.saveAchievementsState(nextState);
+    }
+    return newlyUnlocked;
+  }
+
+  public recordMatchAchievements(mode?: GameModeType, isHumanWin: boolean = false): AchievementDefinition[] {
+    const state = this.getAchievementsState();
+    const updatedState: AchievementsState = {
+      ...state,
+      counters: applyModeWinCounter(state.counters, mode, isHumanWin),
+    };
+    const stats = this.getStats();
+    const mastery = this.getGuardianMastery().records || {};
+    const { nextState, newlyUnlocked } = evaluateAchievements(updatedState, stats, mastery);
+    this.saveAchievementsState(nextState);
+    return newlyUnlocked;
+  }
+
+  public recordRevengeCaptureAchievement(): AchievementDefinition[] {
+    const state = this.getAchievementsState();
+    const updatedState: AchievementsState = {
+      ...state,
+      counters: {
+        ...state.counters,
+        revengeKills: state.counters.revengeKills + 1,
+      },
+    };
+    const stats = this.getStats();
+    const mastery = this.getGuardianMastery().records || {};
+    const { nextState, newlyUnlocked } = evaluateAchievements(updatedState, stats, mastery);
+    this.saveAchievementsState(nextState);
+    return newlyUnlocked;
+  }
+
+  public recordTournamentChampionAchievement(): AchievementDefinition[] {
+    const state = this.getAchievementsState();
+    const updatedState: AchievementsState = {
+      ...state,
+      counters: {
+        ...state.counters,
+        tournamentChampionships: state.counters.tournamentChampionships + 1,
+      },
+    };
+    const stats = this.getStats();
+    const mastery = this.getGuardianMastery().records || {};
+    const { nextState, newlyUnlocked } = evaluateAchievements(updatedState, stats, mastery);
+    this.saveAchievementsState(nextState);
+    return newlyUnlocked;
+  }
+
+  public equipBadge(badgeId: AchievementId | null): boolean {
+    const state = this.getAchievementsState();
+    const { nextState, equipped } = equipAchievementBadge(state, badgeId);
+    if (equipped) {
+      this.saveAchievementsState(nextState);
+    }
+    return equipped;
   }
 }

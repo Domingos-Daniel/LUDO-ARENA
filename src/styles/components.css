@@ -236,6 +236,37 @@
   pointer-events: none;
 }
 
+.quick-toast.achievement-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 380px);
+  border-color: var(--badge-accent, var(--accent-bright));
+  background: linear-gradient(155deg, rgba(20, 35, 62, 0.96) 0%, rgba(10, 18, 34, 0.98) 100%);
+  box-shadow:
+    var(--shadow-md),
+    0 0 18px color-mix(in srgb, var(--badge-accent, var(--accent)) 28%, transparent);
+  animation: toastFade 3100ms ease forwards;
+}
+
+.achievement-toast-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--badge-accent, var(--accent-bright));
+  background: color-mix(in srgb, var(--badge-accent, var(--accent)) 18%, #0b162a);
+  border: 1px solid color-mix(in srgb, var(--badge-accent, var(--accent)) 55%, transparent);
+}
+
+.achievement-toast-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
 @keyframes toastFade {
   0% { opacity: 0; transform: translate(-50%, 10px); }
   12% { opacity: 1; transform: translate(-50%, 0); }

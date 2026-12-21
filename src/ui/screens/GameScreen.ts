@@ -24,7 +24,8 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
-import { formatOrdinalRank, getLocalizedGuardian, getLocalizedModeName, t } from '../../services/I18nService';
+import { formatOrdinalRank, getLocalizedAchievement, getLocalizedGuardian, getLocalizedModeName, t } from '../../services/I18nService';
+import type { AchievementDefinition, AchievementId } from '../../game/progression/Achievements';
 import { createDebugPanel } from '../components/DebugPanel';
 import { Dice3D } from '../components/Dice3D';
 import { FatalityScreenFx, warmFatalityScreenFx } from '../components/FatalityScreenFx';
@@ -1326,9 +1327,35 @@ export function createGameScreen(
     updateHudTurn();
   });
 
+  const sessionUnlockedIds: AchievementId[] = [];
+  const registerUnlockedAchievements = (unlockedList: AchievementDefinition[], announceToast: boolean = true) => {
+    if (!unlockedList || unlockedList.length === 0) return;
+    unlockedList.forEach((ach) => {
+      if (!sessionUnlockedIds.includes(ach.id)) {
+        sessionUnlockedIds.push(ach.id);
+      }
+    });
+    if (!announceToast || typeof document === 'undefined') return;
+    const first = unlockedList[0];
+    const loc = getLocalizedAchievement(first.id);
+    const toast = document.createElement('div');
+    toast.className = 'quick-toast achievement-toast';
+    toast.style.setProperty('--badge-accent', first.accentColor);
+    toast.innerHTML = `
+      <span class="achievement-toast-icon">${first.iconSvg}</span>
+      <span>${t('achievementUnlockedToast', { title: loc.title })}</span>
+    `;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 3100);
+  };
+
   events.on(GameEventType.PIECE_CAPTURED, (data?: { isRevenge?: boolean; actingPlayer?: Player }) => {
     if (data?.isRevenge && engine.getFatalityMode() === 'OFF' && data.actingPlayer) {
       turnBannerEl.textContent = `${t('fatalityRevengeStamp')} · ${data.actingPlayer.name}`;
+    }
+    if (data?.isRevenge && data?.actingPlayer?.type === 'HUMAN') {
+      const unlocked = storage.recordRevengeCaptureAchievement();
+      registerUnlockedAchievements(unlocked, true);
     }
     updateStatsHud();
     updateGuardianDiceUI();
@@ -1449,6 +1476,8 @@ export function createGameScreen(
         isHumanWin,
         primaryHuman.stats.piecesCaptured
       );
+      const newlyUnlocked = storage.recordMatchAchievements(currentConfig.mode, isHumanWin);
+      registerUnlockedAchievements(newlyUnlocked, true);
     }
 
     if (resultsNavTimer) clearTimeout(resultsNavTimer);
@@ -1464,6 +1493,7 @@ export function createGameScreen(
         elapsedMs,
         diceRolls,
         config: currentConfig,
+        unlockedAchievements: [...sessionUnlockedIds],
       });
     }, 1500);
   });

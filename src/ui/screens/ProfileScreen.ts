@@ -2,7 +2,36 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
-import { t } from '../../services/I18nService';
+import {
+  getLocalizedAchievement,
+  getLocalizedAchievementTier,
+  t,
+} from '../../services/I18nService';
+import {
+  AchievementId,
+  EvaluatedAchievement,
+  evaluateAchievements,
+  getAchievementDefinition,
+} from '../../game/progression/Achievements';
+
+type AchievementFilter = 'ALL' | 'UNLOCKED' | 'LOCKED';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(message: string): void {
+  const toast = document.createElement('div');
+  toast.className = 'quick-toast';
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 2200);
+}
 
 export function createProfileScreen(): HTMLElement {
   const container = document.createElement('div');
@@ -14,19 +43,198 @@ export function createProfileScreen(): HTMLElement {
   const nav = NavigationService.getInstance();
   const storage = StorageService.getInstance();
 
+  storage.syncAchievements();
+
   const stats = storage.getStats();
+  const masteryRecords = storage.getGuardianMastery().records || {};
   const rawSavedName = storage.getPlayerName();
   const playerName =
     rawSavedName === 'Jogador 1' || rawSavedName === 'Player 1'
       ? t('defaultPlayerName')
       : rawSavedName;
-  const initials = playerName
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0].toUpperCase())
-    .join('') || 'LA';
+  const safePlayerName = escapeHtml(playerName);
+  const initials =
+    playerName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0].toUpperCase())
+      .join('') || 'LA';
   const winRate = stats.gamesPlayed > 0 ? Math.round((stats.gamesWon / stats.gamesPlayed) * 100) : 0;
+
+  let activeFilter: AchievementFilter = 'ALL';
+
+  const renderHeroEquipped = () => {
+    const heroAvatarWrap = container.querySelector('#profile-avatar-wrap') as HTMLElement | null;
+    const equippedLine = container.querySelector('#profile-equipped-caption') as HTMLElement | null;
+    const achState = storage.getAchievementsState();
+    const equippedDef = getAchievementDefinition(achState.equippedBadgeId);
+
+    if (heroAvatarWrap) {
+      const existingCrest = heroAvatarWrap.querySelector('.profile-equipped-crest');
+      existingCrest?.remove();
+      if (equippedDef) {
+        const loc = getLocalizedAchievement(equippedDef.id);
+        const crest = document.createElement('span');
+        crest.className = 'profile-equipped-crest';
+        crest.style.setProperty('--badge-accent', equippedDef.accentColor);
+        crest.title = loc.title;
+        crest.setAttribute('aria-label', t('profileEquippedLabel', { title: loc.title }));
+        crest.innerHTML = equippedDef.iconSvg;
+        heroAvatarWrap.appendChild(crest);
+      }
+    }
+
+    if (equippedLine) {
+      if (equippedDef) {
+        const loc = getLocalizedAchievement(equippedDef.id);
+        equippedLine.textContent = t('profileEquippedLabel', { title: loc.title });
+        equippedLine.classList.add('has-badge');
+      } else {
+        equippedLine.textContent = t('profileEquippedNone');
+        equippedLine.classList.remove('has-badge');
+      }
+    }
+  };
+
+  const renderAchievementsSection = () => {
+    const section = container.querySelector('#profile-achievements-section') as HTMLElement | null;
+    if (!section) return;
+
+    const achState = storage.getAchievementsState();
+    const { evaluated } = evaluateAchievements(achState, stats, masteryRecords);
+    const unlockedCount = evaluated.filter((item) => item.unlocked).length;
+    const totalCount = evaluated.length;
+    const overallPct = Math.round((unlockedCount / Math.max(1, totalCount)) * 100);
+
+    const filtered: EvaluatedAchievement[] = evaluated.filter((item) => {
+      if (activeFilter === 'UNLOCKED') return item.unlocked;
+      if (activeFilter === 'LOCKED') return !item.unlocked;
+      return true;
+    });
+
+    const emptyCopy =
+      activeFilter === 'UNLOCKED'
+        ? t('achievementEmptyUnlocked')
+        : activeFilter === 'LOCKED'
+          ? t('achievementEmptyLocked')
+          : '';
+
+    section.innerHTML = `
+      <div class="achievements-section-header">
+        <label class="setup-section-title">${t('profileAchievementsSection')}</label>
+        <span class="achievements-counter-pill tabular-nums">${t('profileAchievementsProgress', {
+          unlocked: unlockedCount,
+          total: totalCount,
+        })}</span>
+      </div>
+
+      <div class="achievements-summary-card">
+        <div class="achievements-summary-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${totalCount}" aria-valuenow="${unlockedCount}">
+          <div class="achievements-summary-fill" style="width: ${overallPct}%;"></div>
+        </div>
+        <div class="achievements-filter-tabs" role="tablist" aria-label="${t('profileAchievementsSection')}">
+          <button type="button" role="tab" class="achievements-tab-btn ${activeFilter === 'ALL' ? 'active' : ''}" data-filter="ALL" aria-selected="${activeFilter === 'ALL'}">${t('achievementFilterAll')}</button>
+          <button type="button" role="tab" class="achievements-tab-btn ${activeFilter === 'UNLOCKED' ? 'active' : ''}" data-filter="UNLOCKED" aria-selected="${activeFilter === 'UNLOCKED'}">${t('achievementFilterUnlocked')}</button>
+          <button type="button" role="tab" class="achievements-tab-btn ${activeFilter === 'LOCKED' ? 'active' : ''}" data-filter="LOCKED" aria-selected="${activeFilter === 'LOCKED'}">${t('achievementFilterLocked')}</button>
+        </div>
+      </div>
+
+      ${
+        filtered.length === 0
+          ? `<div class="achievements-empty-state" id="achievements-empty-state">${emptyCopy}</div>`
+          : `
+        <div class="achievements-grid" id="achievements-grid">
+          ${filtered
+            .map((item) => {
+              const loc = getLocalizedAchievement(item.definition.id);
+              const tierLabel = getLocalizedAchievementTier(item.definition.tier);
+              const stateClass = item.equipped
+                ? 'is-unlocked is-equipped'
+                : item.unlocked
+                  ? 'is-unlocked'
+                  : 'is-locked';
+              const actionText = item.equipped
+                ? t('achievementEquippedBtn')
+                : item.unlocked
+                  ? t('achievementEquipBtn')
+                  : t('achievementLockedBtn');
+              return `
+                <article
+                  class="achievement-card ${stateClass}"
+                  data-achievement-id="${item.definition.id}"
+                  style="--badge-accent: ${item.definition.accentColor};"
+                >
+                  <div class="achievement-card-top">
+                    <div class="achievement-emblem-box">
+                      ${item.definition.iconSvg}
+                    </div>
+                    <div class="achievement-card-meta">
+                      <span class="achievement-tier-label">${tierLabel}</span>
+                      <h3 class="achievement-title">${loc.title}</h3>
+                    </div>
+                  </div>
+                  <p class="achievement-desc">${loc.desc}</p>
+                  <div class="achievement-progress-row">
+                    <div class="achievement-progress-track">
+                      <div class="achievement-progress-fill" style="width: ${item.percent}%;"></div>
+                    </div>
+                    <span class="achievement-progress-nums tabular-nums">${item.current}/${item.target}</span>
+                  </div>
+                  <div class="achievement-card-actions">
+                    <button
+                      type="button"
+                      class="achievement-equip-btn ${item.equipped ? 'is-equipped' : ''}"
+                      data-equip-id="${item.definition.id}"
+                      aria-pressed="${item.equipped}"
+                      ${item.unlocked ? '' : 'disabled'}
+                    >
+                      ${actionText}
+                    </button>
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      }
+    `;
+
+    section.querySelectorAll<HTMLButtonElement>('.achievements-tab-btn').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        const nextFilter = tabBtn.dataset.filter as AchievementFilter;
+        if (!nextFilter || nextFilter === activeFilter) return;
+        audio.playSfx('button');
+        haptic.light();
+        activeFilter = nextFilter;
+        renderAchievementsSection();
+      });
+    });
+
+    section.querySelectorAll<HTMLButtonElement>('.achievement-equip-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.dataset.equipId as AchievementId | undefined;
+        if (!targetId) return;
+        const currentState = storage.getAchievementsState();
+        const isAlreadyEquipped = currentState.equippedBadgeId === targetId;
+        const ok = storage.equipBadge(isAlreadyEquipped ? null : targetId);
+        if (!ok) return;
+
+        audio.playSfx('button');
+        haptic.light();
+        renderHeroEquipped();
+        renderAchievementsSection();
+
+        if (isAlreadyEquipped) {
+          showToast(t('achievementUnequippedToast'));
+        } else {
+          const loc = getLocalizedAchievement(targetId);
+          showToast(t('achievementEquippedToast', { title: loc.title }));
+        }
+      });
+    });
+  };
 
   container.innerHTML = `
     <header class="screen-top-nav">
@@ -44,10 +252,13 @@ export function createProfileScreen(): HTMLElement {
 
     <main class="setup-scroll-container">
       <div class="results-header" style="margin-top: 8px;">
-        <div class="avatar-circle" style="width: 72px; height: 72px; font-size: 1.5rem; margin-bottom: 10px;">
-          ${initials}
+        <div class="profile-avatar-wrap" id="profile-avatar-wrap">
+          <div class="avatar-circle" style="width: 72px; height: 72px; font-size: 1.5rem;">
+            ${escapeHtml(initials)}
+          </div>
         </div>
-        <h2 class="screen-title">${playerName}</h2>
+        <h2 class="screen-title" id="profile-hero-name" style="margin-top: 10px;">${safePlayerName}</h2>
+        <p class="profile-equipped-caption" id="profile-equipped-caption"></p>
         <div class="meta-inline" style="margin-top: 4px;">
           <span class="tabular-nums">${t('profileWinRate', { pct: winRate })}</span>
           <span class="meta-sep" aria-hidden="true">·</span>
@@ -62,7 +273,7 @@ export function createProfileScreen(): HTMLElement {
             type="text"
             id="profile-name-input"
             class="slot-name-input"
-            value="${playerName}"
+            value="${safePlayerName}"
             maxlength="16"
             aria-label="${t('setupPlayerNameLabel')}"
           />
@@ -87,8 +298,13 @@ export function createProfileScreen(): HTMLElement {
           </div>
         </div>
       </section>
+
+      <section class="setup-section profile-achievements-section" id="profile-achievements-section"></section>
     </main>
   `;
+
+  renderHeroEquipped();
+  renderAchievementsSection();
 
   container.querySelector('#btn-profile-back')?.addEventListener('click', () => {
     audio.playSfx('button');
@@ -97,15 +313,19 @@ export function createProfileScreen(): HTMLElement {
   });
 
   const nameInput = container.querySelector('#profile-name-input') as HTMLInputElement;
+  const heroNameEl = container.querySelector('#profile-hero-name') as HTMLElement | null;
   container.querySelector('#btn-save-profile-name')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
     storage.savePlayerName(nameInput.value);
-    const toast = document.createElement('div');
-    toast.className = 'quick-toast';
-    toast.textContent = t('profileSavedToast');
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 2200);
+    const updatedName = storage.getPlayerName();
+    if (heroNameEl) {
+      heroNameEl.textContent =
+        updatedName === 'Jogador 1' || updatedName === 'Player 1'
+          ? t('defaultPlayerName')
+          : updatedName;
+    }
+    showToast(t('profileSavedToast'));
   });
 
   return container;

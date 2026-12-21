@@ -16,9 +16,20 @@ import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
 import { RandomService } from '../../services/RandomService';
-import { formatOrdinalRank, getLocalizedGuardian, t } from '../../services/I18nService';
+import {
+  formatOrdinalRank,
+  getLocalizedAchievement,
+  getLocalizedAchievementTier,
+  getLocalizedGuardian,
+  t,
+} from '../../services/I18nService';
 import type { DiceRollHistogram } from '../../game/core/GameState';
 import { computeDiceRollStats, formatMatchDuration } from '../../game/core/SavedMatch';
+import {
+  AchievementDefinition,
+  AchievementId,
+  getAchievementDefinition,
+} from '../../game/progression/Achievements';
 
 export interface ResultsScreenData {
   winner: Player;
@@ -28,6 +39,7 @@ export interface ResultsScreenData {
   config?: GameConfig;
   elapsedMs?: number;
   diceRolls?: DiceRollHistogram;
+  unlockedAchievements?: AchievementId[];
 }
 
 const CROWN_SVG = `
@@ -87,12 +99,23 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   const savedTourney = data?.config?.mode === 'Tournament' ? storage.getTournamentState() : null;
   let tourneyState: TournamentState | null = savedTourney;
+  const newlyUnlockedSet = new Set<AchievementId>(
+    Array.isArray(data?.unlockedAchievements) ? data.unlockedAchievements : []
+  );
 
   if (tourneyState && tourneyState.status === 'IN_PROGRESS') {
     const resolved = resolveTournamentMatchResult(tourneyState, sortedPlayers, primaryHuman?.id);
     tourneyState = resolved.nextState;
     storage.saveTournamentState(tourneyState);
+    if (tourneyState.status === 'CHAMPION') {
+      const champUnlocks = storage.recordTournamentChampionAchievement();
+      champUnlocks.forEach((a) => newlyUnlockedSet.add(a.id));
+    }
   }
+
+  const newlyUnlockedDefs: AchievementDefinition[] = Array.from(newlyUnlockedSet)
+    .map((id) => getAchievementDefinition(id))
+    .filter((def): def is AchievementDefinition => Boolean(def));
 
   const isTournament = Boolean(tourneyState);
   const humanRank =
@@ -165,6 +188,35 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     `
       : '';
 
+  const unlockedBadgesHtml =
+    newlyUnlockedDefs.length > 0
+      ? `
+      <div class="results-achievements-card" id="results-achievements-card" role="region" aria-label="${t('resultsAchievementsTitle')}">
+        <div class="results-achievements-head">
+          <h3 class="ranking-title">${t('resultsAchievementsTitle')}</h3>
+          <button type="button" class="results-achievements-link" id="btn-results-profile">${t('resultsViewProfileBtn')}</button>
+        </div>
+        <div class="results-achievements-list">
+          ${newlyUnlockedDefs
+            .map((ach) => {
+              const loc = getLocalizedAchievement(ach.id);
+              return `
+                <div class="results-achievement-chip" style="--badge-accent: ${ach.accentColor};">
+                  <span class="results-achievement-icon">${ach.iconSvg}</span>
+                  <div class="results-achievement-copy">
+                    <span class="results-achievement-tier">${getLocalizedAchievementTier(ach.tier)}</span>
+                    <strong class="results-achievement-name">${loc.title}</strong>
+                    <span class="results-achievement-desc">${loc.desc}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `
+      : '';
+
   container.innerHTML = `
     <canvas class="results-confetti-canvas" id="results-confetti-canvas" aria-hidden="true"></canvas>
     <div class="results-inner">
@@ -179,6 +231,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
       <main class="results-body">
         ${secondChanceHtml}
+        ${unlockedBadgesHtml}
 
         <div class="ranking-card">
           <h3 class="ranking-title">${t('resultsStandings')}</h3>
@@ -488,6 +541,16 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       return;
     }
     nav.navigate('PLAYER_SETUP', { mode: data?.config?.mode || 'Classic' });
+  });
+
+  container.querySelector('#btn-results-profile')?.addEventListener('click', () => {
+    stopConfetti();
+    audio.playSfx('button');
+    haptic.light();
+    if (tourneyState && (tourneyState.status === 'CHAMPION' || tourneyState.status === 'ELIMINATED')) {
+      storage.clearTournamentState();
+    }
+    nav.navigate('PROFILE');
   });
 
   container.querySelector('#btn-results-menu')?.addEventListener('click', () => {

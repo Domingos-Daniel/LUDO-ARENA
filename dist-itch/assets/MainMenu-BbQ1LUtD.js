@@ -1,28 +1,28 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./FatalityPreviewCanvas-DuCvMCzZ.js","./index-Dt_oUpPZ.js","./index-DoXUQNvq.css","./GuardianShowcaseCanvas-D5D642Wk.js"])))=>i.map(i=>d[i]);
-import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as le,P as v,d as re,_ as oe,e as he}from"./index-Dt_oUpPZ.js";import{H as fe}from"./HapticService-BNYeHKp5.js";import{c as Se}from"./GuardianShowcaseCanvas-D5D642Wk.js";const ce=`
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./FatalityPreviewCanvas-CCsyztgX.js","./index-DRkTan1V.js","./index-aNGuVAWd.css","./GuardianShowcaseCanvas-YBfC8xJL.js"])))=>i.map(i=>d[i]);
+import{A as ye,N as he,t as e,n as le,g as L,a as re,b as C,f as fe,c as Se,d as $e,S as we,e as oe,P as v,h as ce,_ as de,i as ke}from"./index-DRkTan1V.js";import{H as xe}from"./HapticService-D9LgbBet.js";import{c as Le}from"./GuardianShowcaseCanvas-YBfC8xJL.js";const ue=`
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 18V5l12-2v13"/>
     <circle cx="6" cy="18" r="3"/>
     <circle cx="18" cy="16" r="3"/>
   </svg>
-`,de=`
+`,pe=`
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 18V5l12-2v13"/>
     <circle cx="6" cy="18" r="3"/>
     <circle cx="18" cy="16" r="3"/>
     <line x1="3" y1="3" x2="21" y2="21"/>
   </svg>
-`;function Le(){var F,D,V,U,z,K,Q,Y,Z,J,W,X,ee,ae,te,se;const t=document.createElement("div");t.className="screen-view menu-screen menu-realms-screen active",t.id="screen-main-menu";const h=ge.getInstance(),s=ve.getInstance(),l=fe.getInstance(),p=be.getInstance(),L=h.getPlayerName(),T=L==="Jogador 1"||L==="Player 1"?e("defaultPlayerName"):L,A=h.getStats();let r=ie(h.getPieceStyle()),b="Classic";const d=h.getSavedMatch(),f=d?d.players.find(a=>a.type==="HUMAN")||d.players[0]:null,E=f?k(f.pieceStyle):null,ue=d&&f&&E?`
+`;function Pe(){var V,U,z,K,Q,Y,Z,J,W,X,ee,ae,te,ie,se,ne;const t=document.createElement("div");t.className="screen-view menu-screen menu-realms-screen active",t.id="screen-main-menu";const b=we.getInstance(),i=ye.getInstance(),l=xe.getInstance(),p=he.getInstance(),E=b.getPlayerName(),H=E==="Jogador 1"||E==="Player 1"?e("defaultPlayerName"):E,I=b.getStats();let r=le(b.getPieceStyle()),g="Classic";const d=b.getSavedMatch(),S=d?d.players.find(a=>a.type==="HUMAN")||d.players[0]:null,q=S?L(S.pieceStyle):null,me=d&&S&&q?`
     <div class="modal-backdrop open" id="resume-match-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
       <div class="modal-card resume-match-card">
         <button type="button" class="resume-close-btn" id="btn-close-resume-modal" aria-label="${e("close")}" title="${e("close")}">×</button>
         <div class="resume-match-header">
           <div class="resume-guardian-avatar">
-            <img src="${ne(f.pieceStyle)}" alt="${E.name}" />
+            <img src="${re(S.pieceStyle)}" alt="${q.name}" />
           </div>
           <div class="resume-match-head-copy">
             <h3 class="modal-title" id="resume-modal-title">${e("resumeTitle")}</h3>
-            <span class="resume-mode-tag">${x(d.config.mode)} · ${E.name}</span>
+            <span class="resume-mode-tag">${C(d.config.mode)} · ${q.name}</span>
           </div>
         </div>
         <p class="modal-desc resume-modal-desc">${e("resumeDesc")}</p>
@@ -32,15 +32,15 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
             <span class="resume-stat-lbl">${e("resumeTurnLabel")}</span>
           </div>
           <div class="resume-stat-cell">
-            <span class="resume-stat-val">${ye(d.elapsedMs)}</span>
+            <span class="resume-stat-val">${fe(d.elapsedMs)}</span>
             <span class="resume-stat-lbl">${e("resumeTimeLabel")}</span>
           </div>
           <div class="resume-stat-cell">
-            <span class="resume-stat-val">${f.stats.piecesCaptured}</span>
+            <span class="resume-stat-val">${S.stats.piecesCaptured}</span>
             <span class="resume-stat-lbl">${e("resumeKillsLabel")}</span>
           </div>
           <div class="resume-stat-cell">
-            <span class="resume-stat-val">${f.stats.piecesLost??0}</span>
+            <span class="resume-stat-val">${S.stats.piecesLost??0}</span>
             <span class="resume-stat-lbl">${e("resumeDeathsLabel")}</span>
           </div>
         </div>
@@ -50,18 +50,18 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
         </div>
       </div>
     </div>
-  `:"",pe=T.split(" ").filter(Boolean).slice(0,2).map(a=>a[0].toUpperCase()).join("")||"LA",H=(a=re(r))=>{const i=le(a.id),c=k(a.id);return`
-      <div class="guardian-plaque" style="--guardian-accent: ${i.corPrimaria};">
+  `:"",ve=H.split(" ").filter(Boolean).slice(0,2).map(a=>a[0].toUpperCase()).join("")||"LA",_=(a=ce(r))=>{const s=oe(a.id),c=L(a.id);return`
+      <div class="guardian-plaque" style="--guardian-accent: ${s.corPrimaria};">
         <span class="guardian-plaque-title">${e("menuGuardianCurrent")} · ${c.rarity}</span>
       </div>
 
-      <div class="guardian-pedestal-stage" style="--guardian-accent: ${i.corPrimaria};">
+      <div class="guardian-pedestal-stage" style="--guardian-accent: ${s.corPrimaria};">
         <div class="guardian-aura" aria-hidden="true"></div>
         <div class="guardian-canvas-slot" id="guardian-showcase-slot" title="${e("menuTapToAnimate")}"></div>
         <div class="guardian-rune-ring" aria-hidden="true"></div>
       </div>
 
-      <div class="guardian-roster-card" style="--guardian-accent: ${i.corPrimaria};">
+      <div class="guardian-roster-card" style="--guardian-accent: ${s.corPrimaria};">
         <div class="guardian-carousel-row">
           <button class="guardian-arrow-btn" id="btn-guardian-prev" aria-label="${e("menuPrevGuardian")}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
@@ -70,14 +70,14 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
           </button>
 
           <div class="guardian-mini-strip" role="radiogroup" aria-label="${e("menuChooseGuardian")}">
-            ${v.map(n=>{const o=k(n.id);return`
+            ${v.map(n=>{const o=L(n.id);return`
                 <button
                   type="button"
                   class="guardian-mini-tile ${n.id===r?"active":""}"
                   data-guardian-id="${n.id}"
                   title="${o.name} · ${o.fatalityName}"
                 >
-                  <img src="${ne(n.id)}" alt="${o.name}" referrerPolicy="no-referrer" />
+                  <img src="${re(n.id)}" alt="${o.name}" referrerPolicy="no-referrer" />
                 </button>
               `}).join("")}
           </div>
@@ -100,25 +100,31 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
           </button>
         </div>
       </div>
-    `},C=s.isMusicMuted(),me=[{id:"Classic",title:e("modeClassicTitle"),mark:"✦",accent:"#f5c451"},{id:"Quick",title:e("modeQuickTitle"),mark:"➤",accent:"#49d6ba"},{id:"Power",title:e("modePowerTitle"),mark:"✧",accent:"#c18cff"}];t.innerHTML=`
+    `},M=i.isMusicMuted(),be=b.getAchievementsState(),y=Se(be.equippedBadgeId),x=y?$e(y.id):null,ge=[{id:"Classic",title:e("modeClassicTitle"),mark:"✦",accent:"#f5c451"},{id:"Quick",title:e("modeQuickTitle"),mark:"➤",accent:"#49d6ba"},{id:"Power",title:e("modePowerTitle"),mark:"✧",accent:"#c18cff"}];t.innerHTML=`
     <div class="realms-menu-shell">
       <header class="realms-menu-topbar">
-        <button class="realms-profile-plate" id="user-badge" aria-label="${e("menuProfileAria")}">
-          <div class="avatar-circle">${pe}</div>
+        <button class="realms-profile-plate" id="user-badge" aria-label="${e("menuProfileAria")}" ${x?`title="${x.title}"`:""}>
+          <div class="avatar-badge-wrap">
+            <div class="avatar-circle">${ve}</div>
+            ${y&&x?`<span class="menu-equipped-crest" style="--badge-accent: ${y.accentColor};" aria-hidden="true">${y.iconSvg}</span>`:""}
+          </div>
           <div class="user-info">
-            <span class="user-name">${T}</span>
-            <span class="user-level tabular-nums">${A.gamesWon} ${e("winsShort")} · ${A.gamesPlayed} ${e("matchesShort")}</span>
+            <div class="user-name-row">
+              <span class="user-name">${H}</span>
+              ${y&&x?`<span class="menu-equipped-pill" style="--badge-accent: ${y.accentColor};">${x.title}</span>`:""}
+            </div>
+            <span class="user-level tabular-nums">${I.gamesWon} ${e("winsShort")} · ${I.gamesPlayed} ${e("matchesShort")}</span>
           </div>
         </button>
 
         <div class="realms-topbar-actions">
           <button
-            class="btn-icon ${C?"":"is-music-on"}"
+            class="btn-icon ${M?"":"is-music-on"}"
             id="btn-toggle-music-menu"
-            aria-label="${C?e("menuMusicOffAria"):e("menuMusicOnAria")}"
+            aria-label="${M?e("menuMusicOffAria"):e("menuMusicOnAria")}"
             title="${e("menuMusicTitle")}"
           >
-            ${C?de:ce}
+            ${M?pe:ue}
           </button>
           <button class="btn-icon" id="nav-profile" aria-label="${e("menuProfileAria")}">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -157,10 +163,10 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
           <section class="realms-mode-picker" aria-label="${e("modesTitle")}">
             <h2 class="realms-mode-picker-title">${e("modesTitle")}</h2>
             <div class="realms-mode-options" role="group" aria-label="${e("modesTitle")}">
-              ${me.map(a=>`
-                <button type="button" class="realms-mode-option ${a.id===b?"selected":""} ${a.id==="Power"?"is-featured":""}"
+              ${ge.map(a=>`
+                <button type="button" class="realms-mode-option ${a.id===g?"selected":""} ${a.id==="Power"?"is-featured":""}"
                   style="--mode-accent: ${a.accent};"
-                  data-mode-id="${a.id}" aria-pressed="${a.id===b}">
+                  data-mode-id="${a.id}" aria-pressed="${a.id===g}">
                   <span class="realms-mode-mark" aria-hidden="true">${a.mark}</span>
                   <span>${a.title}</span>
                   ${a.id==="Power"?`<span class="realms-mode-featured-badge">${e("modeFeaturedBadge")}</span>`:""}
@@ -175,7 +181,7 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
                 <polygon points="5 3 19 12 5 21 5 3"/>
               </svg>
               <span>${e("menuPlay")}</span>
-              <span class="realms-play-mode-label">${x(b)}</span>
+              <span class="realms-play-mode-label">${C(g)}</span>
             </button>
 
             <button class="realms-rail-btn" id="btn-modes" aria-label="${e("menuModes")}">
@@ -230,7 +236,7 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
         </aside>
 
         <section class="realms-guardian-showcase" id="guardian-showcase-mount">
-          ${H()}
+          ${_()}
         </section>
       </div>
     </div>
@@ -265,5 +271,5 @@ import{A as ve,N as be,t as e,n as ie,g as k,a as ne,b as x,f as ye,S as ge,c as
         </div>
       </div>
     </div>
-    ${ue}
-  `;const y=t.querySelector("#guardian-showcase-mount"),S=t.querySelector("#btn-toggle-music-menu"),w=t.querySelector("#fatality-preview-modal"),$=t.querySelector("#menu-help-modal");(F=t.querySelector("#btn-menu-help"))==null||F.addEventListener("click",()=>{s.playSfx("button"),$==null||$.classList.add("open")}),(D=t.querySelector("#btn-close-menu-help"))==null||D.addEventListener("click",()=>{s.playSfx("button"),$==null||$.classList.remove("open")});const M=t.querySelector("#fatality-preview-card"),I=t.querySelector("#preview-guardian-title"),_=t.querySelector("#preview-fatality-name"),G=t.querySelector("#fatality-preview-stage"),N=t.querySelector("#preview-fatality-step"),B=t.querySelector("#preview-fatality-desc");let u=null;const O=()=>{const a=y.querySelector("#guardian-showcase-slot");a&&(u?u.setGuardian(r):u=Se(r),a.innerHTML="",a.appendChild(u.canvas))};let g=null;const R=async()=>{const a=le(r),i=k(r);if(M==null||M.style.setProperty("--guardian-accent",a.corPrimaria),I&&(I.textContent=`${i.name} · ${i.rarity}`),_&&(_.textContent=i.fatalityName),B&&(B.textContent=i.fatalityDesc),u==null||u.setPaused(!0),s.playSfx(a.sfxKey),l.medium(),!g){const{createFatalityPreviewCanvas:c}=await oe(async()=>{const{createFatalityPreviewCanvas:n}=await import("./FatalityPreviewCanvas-DuCvMCzZ.js").then(o=>o.a);return{createFatalityPreviewCanvas:n}},__vite__mapDeps([0,1,2,3]),import.meta.url);if(!t.isConnected||!G)return;g=c(n=>{N&&(N.textContent=n)}),G.appendChild(g.canvas)}g.play(r)};(V=t.querySelector("#btn-replay-fatality-preview"))==null||V.addEventListener("click",()=>{R()}),(U=t.querySelector("#btn-close-fatality-preview"))==null||U.addEventListener("click",()=>{s.playSfx("button"),g==null||g.stop(),u==null||u.setPaused(!1),w==null||w.classList.remove("open")}),S==null||S.addEventListener("click",()=>{l.light();const a=s.toggleMusic();S.innerHTML=a?ce:de,S.classList.toggle("is-music-on",a),S.setAttribute("aria-label",a?e("menuMusicOnAria"):e("menuMusicOffAria")),a&&s.playSfx("button")});const P=a=>{r=ie(a),h.savePieceStyle(r),y&&(y.innerHTML=H(re(r)),j(),O())},j=()=>{var a,i,c;y.querySelectorAll(".guardian-mini-tile").forEach(n=>{n.addEventListener("click",()=>{const o=n.getAttribute("data-guardian-id");s.playSfx("button"),l.light(),P(o)})}),(a=y.querySelector("#btn-guardian-prev"))==null||a.addEventListener("click",()=>{const n=v.findIndex(q=>q.id===r),o=v[(n-1+v.length)%v.length];s.playSfx("button"),l.light(),P(o.id)}),(i=y.querySelector("#btn-guardian-next"))==null||i.addEventListener("click",()=>{const n=v.findIndex(q=>q.id===r),o=v[(n+1)%v.length];s.playSfx("button"),l.light(),P(o.id)}),(c=y.querySelector("#btn-preview-fatality"))==null||c.addEventListener("click",()=>{w==null||w.classList.add("open"),R()})};j(),O(),(typeof window<"u"&&"requestIdleCallback"in window?a=>window.requestIdleCallback(a,{timeout:1400}):a=>window.setTimeout(a,900))(()=>{if(!t.isConnected)return;const a=he(r);oe(()=>import("./FatalityPreviewCanvas-DuCvMCzZ.js").then(i=>i.a),__vite__mapDeps([0,1,2,3]),import.meta.url).then(i=>i.preloadFatalityAssets(r,[a])).catch(()=>{})});const m=t.querySelector("#resume-match-modal");if(m&&d){const a=()=>m.classList.remove("open");(z=t.querySelector("#btn-close-resume-modal"))==null||z.addEventListener("click",()=>{s.playSfx("button"),l.light(),a()}),(K=t.querySelector("#btn-open-resume"))==null||K.addEventListener("click",()=>{s.playSfx("button"),l.light(),m.classList.add("open")}),m.addEventListener("click",i=>{i.target===m&&a()}),(Q=t.querySelector("#btn-resume-saved-match"))==null||Q.addEventListener("click",()=>{s.playSfx("button"),l.medium(),m.classList.remove("open"),p.navigate("GAME",{resumeSnapshot:d})}),(Y=t.querySelector("#btn-discard-saved-match"))==null||Y.addEventListener("click",()=>{s.playSfx("button"),l.light(),h.clearSavedMatch(),m.classList.remove("open"),window.setTimeout(()=>m.remove(),220)})}return t.querySelectorAll(".realms-mode-option").forEach(a=>{a.addEventListener("click",()=>{var c;b=a.dataset.modeId,t.querySelectorAll(".realms-mode-option").forEach(n=>{const o=n===a;n.classList.toggle("selected",o),n.setAttribute("aria-pressed",String(o))});const i=t.querySelector(".realms-play-mode-label");i&&(i.textContent=x(b)),(c=t.querySelector("#btn-play"))==null||c.setAttribute("aria-label",`${e("menuPlay")} · ${x(b)}`),s.playSfx("button"),l.light()})}),(Z=t.querySelector("#btn-play"))==null||Z.addEventListener("click",()=>{s.playSfx("button"),l.medium(),p.navigate("PLAYER_SETUP",{mode:b})}),(J=t.querySelector("#btn-classic-quick"))==null||J.addEventListener("click",()=>{s.playSfx("button"),l.light(),p.navigate("PLAYER_SETUP",{mode:"Classic"})}),(W=t.querySelector("#btn-modes"))==null||W.addEventListener("click",()=>{s.playSfx("button"),l.light(),p.navigate("MODE_SELECT")}),(X=t.querySelector("#user-badge"))==null||X.addEventListener("click",()=>{s.playSfx("button"),l.light(),p.navigate("PROFILE")}),(ee=t.querySelector("#nav-profile"))==null||ee.addEventListener("click",()=>{s.playSfx("button"),l.light(),p.navigate("PROFILE")}),(ae=t.querySelector("#btn-menu-profile"))==null||ae.addEventListener("click",()=>{s.playSfx("button"),l.light(),p.navigate("PROFILE")}),(te=t.querySelector("#btn-quick-settings"))==null||te.addEventListener("click",()=>{s.playSfx("button"),l.light(),p.navigate("SETTINGS")}),(se=t.querySelector("#nav-settings"))==null||se.addEventListener("click",()=>{s.playSfx("button"),l.light(),p.navigate("SETTINGS")}),t}export{Le as createMainMenu};
+    ${me}
+  `;const h=t.querySelector("#guardian-showcase-mount"),$=t.querySelector("#btn-toggle-music-menu"),w=t.querySelector("#fatality-preview-modal"),k=t.querySelector("#menu-help-modal");(V=t.querySelector("#btn-menu-help"))==null||V.addEventListener("click",()=>{i.playSfx("button"),k==null||k.classList.add("open")}),(U=t.querySelector("#btn-close-menu-help"))==null||U.addEventListener("click",()=>{i.playSfx("button"),k==null||k.classList.remove("open")});const P=t.querySelector("#fatality-preview-card"),B=t.querySelector("#preview-guardian-title"),G=t.querySelector("#preview-fatality-name"),N=t.querySelector("#fatality-preview-stage"),O=t.querySelector("#preview-fatality-step"),R=t.querySelector("#preview-fatality-desc");let u=null;const j=()=>{const a=h.querySelector("#guardian-showcase-slot");a&&(u?u.setGuardian(r):u=Le(r),a.innerHTML="",a.appendChild(u.canvas))};let f=null;const D=async()=>{const a=oe(r),s=L(r);if(P==null||P.style.setProperty("--guardian-accent",a.corPrimaria),B&&(B.textContent=`${s.name} · ${s.rarity}`),G&&(G.textContent=s.fatalityName),R&&(R.textContent=s.fatalityDesc),u==null||u.setPaused(!0),i.playSfx(a.sfxKey),l.medium(),!f){const{createFatalityPreviewCanvas:c}=await de(async()=>{const{createFatalityPreviewCanvas:n}=await import("./FatalityPreviewCanvas-CCsyztgX.js").then(o=>o.a);return{createFatalityPreviewCanvas:n}},__vite__mapDeps([0,1,2,3]),import.meta.url);if(!t.isConnected||!N)return;f=c(n=>{O&&(O.textContent=n)}),N.appendChild(f.canvas)}f.play(r)};(z=t.querySelector("#btn-replay-fatality-preview"))==null||z.addEventListener("click",()=>{D()}),(K=t.querySelector("#btn-close-fatality-preview"))==null||K.addEventListener("click",()=>{i.playSfx("button"),f==null||f.stop(),u==null||u.setPaused(!1),w==null||w.classList.remove("open")}),$==null||$.addEventListener("click",()=>{l.light();const a=i.toggleMusic();$.innerHTML=a?ue:pe,$.classList.toggle("is-music-on",a),$.setAttribute("aria-label",a?e("menuMusicOnAria"):e("menuMusicOffAria")),a&&i.playSfx("button")});const A=a=>{r=le(a),b.savePieceStyle(r),h&&(h.innerHTML=_(ce(r)),F(),j())},F=()=>{var a,s,c;h.querySelectorAll(".guardian-mini-tile").forEach(n=>{n.addEventListener("click",()=>{const o=n.getAttribute("data-guardian-id");i.playSfx("button"),l.light(),A(o)})}),(a=h.querySelector("#btn-guardian-prev"))==null||a.addEventListener("click",()=>{const n=v.findIndex(T=>T.id===r),o=v[(n-1+v.length)%v.length];i.playSfx("button"),l.light(),A(o.id)}),(s=h.querySelector("#btn-guardian-next"))==null||s.addEventListener("click",()=>{const n=v.findIndex(T=>T.id===r),o=v[(n+1)%v.length];i.playSfx("button"),l.light(),A(o.id)}),(c=h.querySelector("#btn-preview-fatality"))==null||c.addEventListener("click",()=>{w==null||w.classList.add("open"),D()})};F(),j(),(typeof window<"u"&&"requestIdleCallback"in window?a=>window.requestIdleCallback(a,{timeout:1400}):a=>window.setTimeout(a,900))(()=>{if(!t.isConnected)return;const a=ke(r);de(()=>import("./FatalityPreviewCanvas-CCsyztgX.js").then(s=>s.a),__vite__mapDeps([0,1,2,3]),import.meta.url).then(s=>s.preloadFatalityAssets(r,[a])).catch(()=>{})});const m=t.querySelector("#resume-match-modal");if(m&&d){const a=()=>m.classList.remove("open");(Q=t.querySelector("#btn-close-resume-modal"))==null||Q.addEventListener("click",()=>{i.playSfx("button"),l.light(),a()}),(Y=t.querySelector("#btn-open-resume"))==null||Y.addEventListener("click",()=>{i.playSfx("button"),l.light(),m.classList.add("open")}),m.addEventListener("click",s=>{s.target===m&&a()}),(Z=t.querySelector("#btn-resume-saved-match"))==null||Z.addEventListener("click",()=>{i.playSfx("button"),l.medium(),m.classList.remove("open"),p.navigate("GAME",{resumeSnapshot:d})}),(J=t.querySelector("#btn-discard-saved-match"))==null||J.addEventListener("click",()=>{i.playSfx("button"),l.light(),b.clearSavedMatch(),m.classList.remove("open"),window.setTimeout(()=>m.remove(),220)})}return t.querySelectorAll(".realms-mode-option").forEach(a=>{a.addEventListener("click",()=>{var c;g=a.dataset.modeId,t.querySelectorAll(".realms-mode-option").forEach(n=>{const o=n===a;n.classList.toggle("selected",o),n.setAttribute("aria-pressed",String(o))});const s=t.querySelector(".realms-play-mode-label");s&&(s.textContent=C(g)),(c=t.querySelector("#btn-play"))==null||c.setAttribute("aria-label",`${e("menuPlay")} · ${C(g)}`),i.playSfx("button"),l.light()})}),(W=t.querySelector("#btn-play"))==null||W.addEventListener("click",()=>{i.playSfx("button"),l.medium(),p.navigate("PLAYER_SETUP",{mode:g})}),(X=t.querySelector("#btn-classic-quick"))==null||X.addEventListener("click",()=>{i.playSfx("button"),l.light(),p.navigate("PLAYER_SETUP",{mode:"Classic"})}),(ee=t.querySelector("#btn-modes"))==null||ee.addEventListener("click",()=>{i.playSfx("button"),l.light(),p.navigate("MODE_SELECT")}),(ae=t.querySelector("#user-badge"))==null||ae.addEventListener("click",()=>{i.playSfx("button"),l.light(),p.navigate("PROFILE")}),(te=t.querySelector("#nav-profile"))==null||te.addEventListener("click",()=>{i.playSfx("button"),l.light(),p.navigate("PROFILE")}),(ie=t.querySelector("#btn-menu-profile"))==null||ie.addEventListener("click",()=>{i.playSfx("button"),l.light(),p.navigate("PROFILE")}),(se=t.querySelector("#btn-quick-settings"))==null||se.addEventListener("click",()=>{i.playSfx("button"),l.light(),p.navigate("SETTINGS")}),(ne=t.querySelector("#nav-settings"))==null||ne.addEventListener("click",()=>{i.playSfx("button"),l.light(),p.navigate("SETTINGS")}),t}export{Pe as createMainMenu};
