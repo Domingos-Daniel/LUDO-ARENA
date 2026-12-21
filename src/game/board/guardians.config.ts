@@ -575,7 +575,9 @@ export function getMobilePieceTargetHeightPx(
   const metrics = GUARDIAN_SPRITE_METRICS[guardian];
   const prominence = guardian === 'solar-phoenix' || guardian === 'astral-golem' || guardian === 'shadow-oni' ? 1.05 : 1;
   const cellRatio = Math.max(0.75, Math.min(1.4, cellSize / 48));
-  if (area === 'center') return Math.round(metrics.centerHeightPx * 0.68 * cellRatio);
+  // BoardModel applies the alcove stack scale to finished pieces later.
+  // Keep the target at its authored center size here so it is not shrunk twice.
+  if (area === 'center') return Math.round(metrics.centerHeightPx * cellRatio);
   if (area === 'yard') return Math.round(metrics.yardHeightPx * 1.02 * prominence * cellRatio);
   return Math.round(metrics.targetHeightPx * 0.9 * prominence * cellRatio);
 }

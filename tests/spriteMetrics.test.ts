@@ -67,7 +67,7 @@ test('mobile piece height stays cell-sized and gives a small legibility correcti
   assert.equal(phoenix, 64);
   assert.equal(golem, 64);
   assert.equal(oni, 62);
-  assert.equal(getMobilePieceTargetHeightPx('solar-phoenix', 'center', cellSize), 39, 'center presentation keeps its existing scale');
+  assert.equal(getMobilePieceTargetHeightPx('solar-phoenix', 'center', cellSize), 58, 'center target avoids shrinking twice before the alcove position scale is applied');
   assert.ok(getMobilePieceTargetHeightPx('solar-phoenix', 'yard', cellSize) > getMobilePieceTargetHeightPx('chrono-scarab', 'yard', cellSize));
   for (const stackScale of [0.6, 0.52, 0.48]) {
     assert.ok(phoenix * stackScale < cellSize, `three and four piece stacks stay below one tile in height at scale ${stackScale}`);
