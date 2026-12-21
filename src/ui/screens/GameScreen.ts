@@ -758,12 +758,15 @@ export function createGameScreen(
       phaserGame.destroy(true);
       phaserGame = null;
     }
+    audio.setArenaTempoScale(1);
     engine.destroy();
   };
 
   const events = engine.getEvents();
 
   events.on(GameEventType.TURN_STARTED, () => {
+    const tempo = engine.getDynamicTempoFactor();
+    audio.setArenaTempoScale(1 + (tempo - 1) * 0.4);
     updateHudTurn();
     persistMatchSnapshot(true);
   });
@@ -1243,6 +1246,7 @@ export function createGameScreen(
       sequence?: { totalDurationMs?: number };
       isRevenge?: boolean;
       reduced?: boolean;
+      impactCoord?: { x: number; y: number };
     }) => {
       clearRollingIndicators();
       dice3D.setCanRoll(false);
@@ -1250,6 +1254,9 @@ export function createGameScreen(
       trayCardEl.classList.remove('can-roll');
       const loc = getLocalizedGuardian(data.guardian.id);
       const isRevenge = Boolean(data.isRevenge);
+      const boardSize = Math.max(1, engine.getBoardModel().size || 720);
+      const impactY = data.impactCoord?.y ?? boardSize * 0.6;
+      const dockBottom = impactY / boardSize < 0.56;
       turnBannerEl.textContent = isRevenge
         ? `${t('fatalityRevengeStamp')} · FATALITY · ${loc.fatalityName}`
         : `FATALITY · ${loc.fatalityName}`;
@@ -1262,6 +1269,7 @@ export function createGameScreen(
       fatalityScreenFx.start(data.guardian.id, fxDurationMs, Boolean(data.reduced));
 
       if (fatalityRevengeCalloutEl) {
+        fatalityRevengeCalloutEl.classList.toggle('dock-bottom', dockBottom);
         fatalityRevengeCalloutEl.hidden = !isRevenge;
         fatalityRevengeCalloutEl.classList.remove('active');
         if (isRevenge) {
@@ -1272,6 +1280,7 @@ export function createGameScreen(
       }
 
       if (fatalityOverlayElRef) {
+        fatalityOverlayElRef.classList.toggle('dock-bottom', dockBottom);
         fatalityCardEl?.style.setProperty('--fatality-accent', data.guardian.corPrimaria);
         fatalityCardEl?.style.setProperty('--fatality-vfx', data.guardian.corVfx || data.guardian.corPrimaria);
         fatalityCardEl?.setAttribute('data-guardian', data.guardian.id);
@@ -1307,11 +1316,11 @@ export function createGameScreen(
     fatalityScreenFx.stop();
     container.classList.remove('is-fatality-active');
     fatalityVignetteEl?.classList.remove('active');
-    fatalityOverlayElRef?.classList.remove('active');
+    fatalityOverlayElRef?.classList.remove('active', 'dock-bottom');
     fatalityCardEl?.classList.remove('is-revenge');
     if (fatalityRevengeStampEl) fatalityRevengeStampEl.hidden = true;
     if (fatalityRevengeCalloutEl) {
-      fatalityRevengeCalloutEl.classList.remove('active');
+      fatalityRevengeCalloutEl.classList.remove('active', 'dock-bottom');
       fatalityRevengeCalloutEl.hidden = true;
     }
     updateHudTurn();

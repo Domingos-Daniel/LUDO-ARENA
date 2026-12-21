@@ -396,3 +396,65 @@ test('BotBrain hunts Vingança capture over normal capture, while preserving wil
     'Normal bot must keep focus on finishing a piece over chasing revenge'
   );
 });
+
+test('BotBrain does not sacrifice safe tiles just to stalk a Vingança target', () => {
+  const cfg = getDefaultGameConfig('Classic', 4);
+  const mv = new MoveValidator(cfg);
+  const brain = new BotBrain(mv);
+
+  const bot = createPlayer('bot1', 'Luna', PlayerColor.RED, 'BOT_NORMAL', 4);
+  const nemesis = createPlayer('nem', 'Thor', PlayerColor.GREEN, 'HUMAN', 4);
+  bot.revengeTargetIds = [nemesis.id];
+  const all = [bot, nemesis];
+
+  const redStart = COLOR_PATHS[PlayerColor.RED].startIndex;
+  // Find a safe cell reachable by a roll of 2 from piece 0
+  let safeOrigin = redStart;
+  for (let i = 0; i < 52; i++) {
+    if (mv.isCellSafe((i + 2) % 52) && !mv.isCellSafe(i)) {
+      safeOrigin = i;
+      break;
+    }
+  }
+  bot.pieces[0].state = PieceState.BOARD;
+  bot.pieces[0].boardPosition = safeOrigin;
+  bot.pieces[0].progress = 12;
+
+  // Piece 1 can move +2 onto an unsafe tile that stalks nemesis (3 tiles ahead)
+  const stalkOrigin = (safeOrigin + 20) % 52;
+  const stalkTarget = (stalkOrigin + 2) % 52;
+  bot.pieces[1].state = PieceState.BOARD;
+  bot.pieces[1].boardPosition = stalkOrigin;
+  bot.pieces[1].progress = 10;
+
+  nemesis.pieces[0].state = PieceState.BOARD;
+  nemesis.pieces[0].boardPosition = (stalkTarget + 3) % 52;
+  nemesis.pieces[0].progress = 15;
+
+  const picked = brain.selectBestMove(bot, [bot.pieces[0], bot.pieces[1]], 2, all, 2);
+  assert.equal(
+    picked?.id,
+    bot.pieces[0].id,
+    'Normal bot must prioritize safe-tile safety over stalking a revenge target'
+  );
+});
+
+test('GameEngine escalates pacing dynamically as matches grow longer and near endgame', () => {
+  const engine = new GameEngine(getDefaultGameConfig('Classic', 4));
+  const state = (engine as any).state;
+
+  state.currentTurn = 2;
+  assert.equal(engine.getDynamicTempoFactor(), 1, 'Opening turns stay at baseline 1.0x tempo');
+
+  state.currentTurn = 36;
+  const midTempo = engine.getDynamicTempoFactor();
+  assert.ok(midTempo > 1.15 && midTempo < 1.35, `Mid-game tempo should ramp up smoothly, got ${midTempo}`);
+
+  state.currentTurn = 80;
+  state.players[0].stats.piecesFinished = 3;
+  const endgameTempo = engine.getDynamicTempoFactor();
+  assert.ok(endgameTempo > midTempo && endgameTempo <= 1.45, `Endgame tempo should accelerate further up to 1.45x, got ${endgameTempo}`);
+  assert.ok(engine.getEffectiveSpeedMultiplier() <= 3, 'Effective speed stays clamped at 3x');
+
+  engine.destroy();
+});

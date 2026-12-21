@@ -26,7 +26,7 @@ export interface UserStats {
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
-  musicVolume: 0.7,
+  musicVolume: 0.85,
   sfxVolume: 0.8,
   hapticsEnabled: true,
   animationSpeed: 'NORMAL',

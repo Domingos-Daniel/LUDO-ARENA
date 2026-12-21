@@ -392,7 +392,7 @@ export class GameEngine {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
             this.endTurn(false);
           }
-        }, getNoMovesDelayMs(this.speedMultiplier));
+        }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
         return;
       }
 
@@ -408,7 +408,7 @@ export class GameEngine {
           );
           if (chosen) this.movePiece(chosen.id);
           else this.endTurn(false);
-        }, getBotMoveDelayMs(this.speedMultiplier));
+        }, getBotMoveDelayMs(this.getEffectiveSpeedMultiplier()));
       } else if (
         validPieces.length === 1 &&
         (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
@@ -418,7 +418,7 @@ export class GameEngine {
           if (myToken === this.turnToken && this.state.phase === TurnPhase.SELECTING_PIECE) {
             this.movePiece(sole.id);
           }
-        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
       }
       return;
     }
@@ -435,7 +435,7 @@ export class GameEngine {
           return;
         }
         this.rollDice();
-      }, getBotPreRollDelayMs(this.speedMultiplier));
+      }, getBotPreRollDelayMs(this.getEffectiveSpeedMultiplier()));
     }
   }
 
@@ -593,7 +593,7 @@ export class GameEngine {
         }
         if (myToken !== this.turnToken || this.state.phase !== TurnPhase.WAITING_FOR_ROLL) return;
         this.rollDice();
-      }, getBotPreRollDelayMs(this.speedMultiplier));
+      }, getBotPreRollDelayMs(this.getEffectiveSpeedMultiplier()));
     }
   }
 
@@ -603,6 +603,25 @@ export class GameEngine {
 
   public getSpeedMultiplier(): number {
     return this.speedMultiplier;
+  }
+
+  /**
+   * Escalates match pacing smoothly as turns accumulate or players approach victory,
+   * keeping late matches energetic instead of sluggish.
+   */
+  public getDynamicTempoFactor(): number {
+    const turns = Math.max(0, this.state.currentTurn || 0);
+    const turnRamp = turns <= 8 ? 0 : Math.min(1, (turns - 8) / 56) * 0.34;
+    const maxFinished = this.state.players.reduce(
+      (max, p) => Math.max(max, p.stats.piecesFinished || 0),
+      0
+    );
+    const endgameBonus = maxFinished >= 3 ? 0.12 : maxFinished >= 2 ? 0.06 : 0;
+    return Math.min(1.45, 1 + turnRamp + endgameBonus);
+  }
+
+  public getEffectiveSpeedMultiplier(): number {
+    return Math.max(0.5, Math.min(3, this.speedMultiplier * this.getDynamicTempoFactor()));
   }
 
   /**
@@ -662,7 +681,7 @@ export class GameEngine {
     });
 
     const myToken = this.turnToken;
-    const rollSettleMs = getDiceRollDurationMs(this.speedMultiplier);
+    const rollSettleMs = getDiceRollDurationMs(this.getEffectiveSpeedMultiplier());
 
     // 3 consecutive sixes penalty rule: resolve cleanly right after dice lands
     if (this.config.extraTurnOnSix && this.state.consecutiveSixes >= this.config.maxConsecutiveSixes) {
@@ -677,7 +696,7 @@ export class GameEngine {
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false, t('reasonThreeSixesPenalty'));
-        }, getNoMovesDelayMs(this.speedMultiplier));
+        }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
       }, rollSettleMs);
       return value;
     }
@@ -759,7 +778,7 @@ export class GameEngine {
             if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
               this.startTurn();
             }
-          }, getExtraTurnDelayMs(this.speedMultiplier));
+          }, getExtraTurnDelayMs(this.getEffectiveSpeedMultiplier()));
           return;
         }
 
@@ -773,14 +792,14 @@ export class GameEngine {
             if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
               this.startTurn();
             }
-          }, getExtraTurnDelayMs(this.speedMultiplier));
+          }, getExtraTurnDelayMs(this.getEffectiveSpeedMultiplier()));
           return;
         }
 
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           this.endTurn(false);
-        }, getNoMovesDelayMs(this.speedMultiplier));
+        }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
         return;
       }
 
@@ -806,7 +825,7 @@ export class GameEngine {
           ) {
             this.movePiece(mandatoryBaseExit.id);
           }
-        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
         return;
       }
 
@@ -826,7 +845,7 @@ export class GameEngine {
           ) {
             this.movePiece(solePiece.id);
           }
-        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
       }
 
       // If bot, choose and execute move after dice result has settled
@@ -846,7 +865,7 @@ export class GameEngine {
           } else {
             this.endTurn(false);
           }
-        }, getBotMoveDelayMs(this.speedMultiplier));
+        }, getBotMoveDelayMs(this.getEffectiveSpeedMultiplier()));
       }
     }, rollSettleMs);
 
@@ -918,8 +937,8 @@ export class GameEngine {
     let hasCaptureImpact = false;
     const isBaseExit = previousState === 'BASE';
     const hopLandMs = isBaseExit
-      ? getStepHopDurationMs(true, this.speedMultiplier)
-      : Math.max(1, steps.length) * getStepHopDurationMs(false, this.speedMultiplier);
+      ? getStepHopDurationMs(true, this.getEffectiveSpeedMultiplier())
+      : Math.max(1, steps.length) * getStepHopDurationMs(false, this.getEffectiveSpeedMultiplier());
 
     const myToken = this.turnToken;
     const finishMoveTurn = () => {
@@ -931,7 +950,7 @@ export class GameEngine {
         });
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) this.startTurn();
-        }, getExtraTurnDelayMs(this.speedMultiplier));
+        }, getExtraTurnDelayMs(this.getEffectiveSpeedMultiplier()));
       } else if ((activePlayer.pendingExtraRolls || 0) > 0) {
         activePlayer.pendingExtraRolls--;
         this.events.emit(GameEventType.EXTRA_TURN_AWARDED, {
@@ -940,7 +959,7 @@ export class GameEngine {
         });
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) this.startTurn();
-        }, getExtraTurnDelayMs(this.speedMultiplier));
+        }, getExtraTurnDelayMs(this.getEffectiveSpeedMultiplier()));
       } else {
         this.endTurn(false);
       }
@@ -1088,7 +1107,7 @@ export class GameEngine {
 
     // If no capture occurred, resolve turn normally right after piece landing
     if (!hasCaptureImpact) {
-      const animDuration = hopLandMs + getPostMoveSettleMs(this.speedMultiplier);
+      const animDuration = hopLandMs + getPostMoveSettleMs(this.getEffectiveSpeedMultiplier());
       this.botTimeout = this.scheduleGameTimeout(finalizeMoveTurn, animDuration);
     }
 
@@ -1544,7 +1563,7 @@ export class GameEngine {
       forced,
       impactCoord,
       mode,
-      speedMultiplier: this.speedMultiplier,
+      speedMultiplier: this.getEffectiveSpeedMultiplier(),
     });
 
     if (!startedSeq) {
@@ -1616,7 +1635,7 @@ export class GameEngine {
       if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
         this.startTurn();
       }
-    }, getInterTurnDelayMs(this.speedMultiplier));
+    }, getInterTurnDelayMs(this.getEffectiveSpeedMultiplier()));
   }
 
   private advanceGuardianTerrainRound(): void {
@@ -2437,7 +2456,7 @@ export class GameEngine {
       consecutiveSixes: this.state.consecutiveSixes,
     });
 
-    const rollSettleMs = getDiceRollDurationMs(this.speedMultiplier);
+    const rollSettleMs = getDiceRollDurationMs(this.getEffectiveSpeedMultiplier());
     this.botTimeout = this.scheduleGameTimeout(() => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
       this.state.phase = TurnPhase.SELECTING_PIECE;
@@ -2458,7 +2477,7 @@ export class GameEngine {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
             this.endTurn(false);
           }
-        }, getNoMovesDelayMs(this.speedMultiplier));
+        }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
       } else if (
         validPieces.length === 1 &&
         (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
@@ -2472,7 +2491,7 @@ export class GameEngine {
           ) {
             this.movePiece(solePiece.id);
           }
-        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
       }
     }, rollSettleMs);
     return true;
@@ -2515,7 +2534,7 @@ export class GameEngine {
       consecutiveSixes: this.state.consecutiveSixes,
     });
 
-    const rollSettleMs = getDiceRollDurationMs(this.speedMultiplier);
+    const rollSettleMs = getDiceRollDurationMs(this.getEffectiveSpeedMultiplier());
     this.botTimeout = this.scheduleGameTimeout(() => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
       this.state.phase = TurnPhase.SELECTING_PIECE;
@@ -2536,7 +2555,7 @@ export class GameEngine {
           if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
             this.endTurn(false);
           }
-        }, getNoMovesDelayMs(this.speedMultiplier));
+        }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
       } else if (
         validPieces.length === 1 &&
         (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
@@ -2550,7 +2569,7 @@ export class GameEngine {
           ) {
             this.movePiece(solePiece.id);
           }
-        }, getHumanAutoMoveDelayMs(this.speedMultiplier));
+        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
       }
     }, rollSettleMs);
     return true;

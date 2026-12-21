@@ -286,7 +286,22 @@ test('Respeita modos de acessibilidade (REDUCED, CRITICAL_ONLY, OFF) e fallback 
   });
   assert.ok(fullSeq);
   const fullDuration = fullSeq.totalDurationMs;
-  assert.ok(fullDuration >= 4000, 'a full Fatality should leave room for setup, attack, impact and aftermath');
+  assert.ok(
+    fullDuration >= 2200 && fullDuration <= 2800,
+    `Solar Phoenix full Fatality should stay crisp (~2.5s), got ${fullDuration}ms`
+  );
+  director.cancel();
+
+  const scarabSeq = director.start({
+    guardianOrStyle: 'chrono-scarab',
+    capturedPieceId: 'p2-0',
+    mode: 'ALWAYS',
+  });
+  assert.ok(scarabSeq);
+  assert.ok(
+    scarabSeq.totalDurationMs >= 2200 && scarabSeq.totalDurationMs <= 2800,
+    `Chrono-Scarab full Fatality should stay crisp (~2.5s), got ${scarabSeq.totalDurationMs}ms`
+  );
   director.cancel();
 
   const reducedSeq = director.start({

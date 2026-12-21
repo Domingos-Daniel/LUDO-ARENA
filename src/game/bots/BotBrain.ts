@@ -100,8 +100,8 @@ export class BotBrain {
             !this.moveValidator.isCellSafe(p.boardPosition)
         )
         .sort((a, b) => {
-          const scoreA = a.progress + (revengeSet.has(a.playerId) ? 14 : 0);
-          const scoreB = b.progress + (revengeSet.has(b.playerId) ? 14 : 0);
+          const scoreA = a.progress + (revengeSet.has(a.playerId) ? 6 : 0);
+          const scoreB = b.progress + (revengeSet.has(b.playerId) ? 6 : 0);
           return scoreB - scoreA;
         });
 
@@ -213,11 +213,11 @@ export class BotBrain {
     allPlayers: Player[],
     baseDiceValue: number
   ): PieceModel {
-    // Even easy bots take a direct revenge capture if one is handed to them (50% focus), otherwise random
+    // Easy bots take a direct revenge capture only occasionally (35% focus), otherwise random
     for (const piece of validPieces) {
       const ev = this.moveValidator.evaluateMove(piece, diceValue, allPlayers, baseDiceValue);
       if (ev.willCapture && this.isRevengeCapture(botPlayer, ev.capturedPieceId, allPlayers)) {
-        if (Math.random() < 0.65) return piece;
+        if (Math.random() < 0.35) return piece;
       }
     }
     const randomIndex = Math.floor(Math.random() * validPieces.length);
@@ -263,20 +263,23 @@ export class BotBrain {
         if (this.moveValidator.isCellSafe(evaluation.targetBoardPosition) && !bestSafe) {
           bestSafe = piece;
         }
-        const stalkHits = this.countStalkedRevengeTargets(
-          botPlayer,
-          evaluation.targetBoardPosition,
-          allPlayers
-        );
-        if (stalkHits > bestHunterDist) {
-          bestHunterDist = stalkHits;
-          bestHunter = piece;
+        // Only stalk revenge targets with non-deep pieces so bots finish matches instead of looping
+        if (piece.progress < 42) {
+          const stalkHits = this.countStalkedRevengeTargets(
+            botPlayer,
+            evaluation.targetBoardPosition,
+            allPlayers
+          );
+          if (stalkHits > bestHunterDist) {
+            bestHunterDist = stalkHits;
+            bestHunter = piece;
+          }
         }
       }
     }
 
-    if (bestHunter) return bestHunter;
     if (bestSafe) return bestSafe;
+    if (bestHunter) return bestHunter;
 
     return [...validPieces].sort((a, b) => b.progress - a.progress)[0];
   }
@@ -300,7 +303,7 @@ export class BotBrain {
       if (evaluation.willCapture) {
         score += 500;
         if (this.isRevengeCapture(botPlayer, evaluation.capturedPieceId, allPlayers)) {
-          score += 380;
+          score += 180;
         }
       }
       if (piece.state === PieceState.BOARD && evaluation.targetState === PieceState.HOME_PATH) score += 250;
@@ -311,14 +314,14 @@ export class BotBrain {
       ) {
         score += 120;
       }
-      if (evaluation.targetState === PieceState.BOARD) {
+      if (evaluation.targetState === PieceState.BOARD && piece.progress < 40) {
         const stalkHits = this.countStalkedRevengeTargets(
           botPlayer,
           evaluation.targetBoardPosition,
           allPlayers
         );
         if (stalkHits > 0) {
-          score += 145 + Math.min(2, stalkHits - 1) * 45;
+          score += 55 + Math.min(2, stalkHits - 1) * 15;
         }
       }
       if (piece.state === PieceState.BOARD && !this.moveValidator.isCellSafe(piece.boardPosition)) {

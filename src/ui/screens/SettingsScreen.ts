@@ -81,13 +81,31 @@ export function createSettingsScreen(): HTMLElement {
       <div class="setup-section">
         <label class="setup-section-title">${t('settingsAudioSection')}</label>
         <div class="slots-container">
-          <label class="slot-card slot-toggle-row" for="toggle-music">
-            <div class="slot-details">
-              <span class="ranking-player-name">${t('settingsMusicTitle')}</span>
-              <span class="slot-color-name">${t('settingsMusicDesc')}</span>
+          <div class="slot-card audio-music-card">
+            <label class="slot-toggle-row audio-music-toggle-row" for="toggle-music">
+              <div class="slot-details">
+                <span class="ranking-player-name">${t('settingsMusicTitle')}</span>
+                <span class="slot-color-name">${t('settingsMusicDesc')}</span>
+              </div>
+              <input type="checkbox" class="realms-switch" id="toggle-music" ${settings.musicVolume > 0 ? 'checked' : ''} />
+            </label>
+            <div class="audio-volume-row">
+              <div class="audio-volume-header">
+                <label class="slot-color-name" for="slider-music-volume">${t('settingsMusicVolumeLabel')}</label>
+                <span class="audio-volume-value" id="music-volume-value">${Math.round(Math.max(0, Math.min(1, settings.musicVolume)) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                class="audio-volume-slider"
+                id="slider-music-volume"
+                min="0"
+                max="100"
+                step="5"
+                value="${Math.round(Math.max(0, Math.min(1, settings.musicVolume)) * 100)}"
+                aria-label="${t('settingsMusicVolumeLabel')}"
+              />
             </div>
-            <input type="checkbox" class="realms-switch" id="toggle-music" ${settings.musicVolume > 0 ? 'checked' : ''} />
-          </label>
+          </div>
 
           <label class="slot-card slot-toggle-row" for="toggle-sfx">
             <div class="slot-details">
@@ -155,16 +173,34 @@ export function createSettingsScreen(): HTMLElement {
     });
   });
 
-  container.querySelector('#toggle-music')?.addEventListener('change', (e) => {
+  const musicToggleEl = container.querySelector('#toggle-music') as HTMLInputElement | null;
+  const musicSliderEl = container.querySelector('#slider-music-volume') as HTMLInputElement | null;
+  const musicValueEl = container.querySelector('#music-volume-value') as HTMLElement | null;
+  let lastNonZeroMusicVol = settings.musicVolume > 0 ? settings.musicVolume : 0.85;
+
+  const syncMusicControls = (vol: number) => {
+    const pct = Math.round(Math.max(0, Math.min(1, vol)) * 100);
+    if (musicToggleEl) musicToggleEl.checked = pct > 0;
+    if (musicSliderEl) musicSliderEl.value = String(pct);
+    if (musicValueEl) musicValueEl.textContent = `${pct}%`;
+  };
+
+  musicToggleEl?.addEventListener('change', (e) => {
     const enabled = (e.target as HTMLInputElement).checked;
-    storage.saveSettings({ musicVolume: enabled ? 0.65 : 0 });
-    audio.refreshSettings();
+    const nextVol = enabled ? lastNonZeroMusicVol : 0;
+    audio.setMusicVolume(nextVol);
+    syncMusicControls(nextVol);
     if (enabled) {
-      audio.startMusic('MENU');
       audio.playSfx('button');
-    } else {
-      audio.stopMusic();
     }
+  });
+
+  musicSliderEl?.addEventListener('input', (e) => {
+    const pct = Number((e.target as HTMLInputElement).value);
+    const vol = Math.max(0, Math.min(1, pct / 100));
+    if (vol > 0) lastNonZeroMusicVol = vol;
+    audio.setMusicVolume(vol);
+    syncMusicControls(vol);
   });
 
   container.querySelector('#toggle-sfx')?.addEventListener('change', (e) => {

@@ -280,10 +280,12 @@ export class AudioService {
 
   // Web Audio Lookahead Scheduler State (prevents UI/Phaser frame jitter & audio stalls)
   private currentTheme: MusicTheme = 'MENU';
+  private static readonly MUSIC_BUS_GAIN = 0.58;
   private isMusicPlaying = false;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private musicStep = 0;
   private nextNoteTime = 0;
+  private arenaTempoScale = 1;
 
   public static getInstance(): AudioService {
     if (!AudioService.instance) {
@@ -414,7 +416,7 @@ export class AudioService {
 
     const musicBus = this.ctx.createGain();
     const vol = this.getCachedSettings().musicVolume;
-    musicBus.gain.setValueAtTime(Math.max(0, vol) * 0.26, this.ctx.currentTime);
+    musicBus.gain.setValueAtTime(Math.max(0, vol) * AudioService.MUSIC_BUS_GAIN, this.ctx.currentTime);
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -452,26 +454,38 @@ export class AudioService {
   }
 
   public toggleMusic(): boolean {
-    const storage = StorageService.getInstance();
     const currentlyMuted = this.isMusicMuted();
-    const nextVol = currentlyMuted ? 0.65 : 0;
-    storage.saveSettings({ musicVolume: nextVol });
+    const nextVol = currentlyMuted ? 0.85 : 0;
+    this.setMusicVolume(nextVol);
+    return nextVol > 0;
+  }
+
+  public setMusicVolume(volume: number): void {
+    const safeVol = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.85));
+    const storage = StorageService.getInstance();
+    storage.saveSettings({ musicVolume: safeVol });
     this.cachedSettings = storage.getSettings();
     this.settingsFetchedAt = Date.now();
     this.refreshMusicVolume();
 
-    if (nextVol > 0) {
-      this.startMusic(this.currentTheme);
+    if (safeVol > 0) {
+      if (!this.isMusicPlaying) {
+        this.startMusic(this.currentTheme);
+      }
     } else {
       this.stopMusic();
     }
-    return nextVol > 0;
+  }
+
+  public setArenaTempoScale(scale: number): void {
+    const safe = Number.isFinite(scale) ? scale : 1;
+    this.arenaTempoScale = Math.max(1, Math.min(1.18, safe));
   }
 
   public refreshMusicVolume(): void {
     if (!this.ctx || !this.musicBus) return;
     const vol = this.getCachedSettings().musicVolume;
-    const target = Math.max(0, vol) * 0.26;
+    const target = Math.max(0, vol) * AudioService.MUSIC_BUS_GAIN;
     this.musicBus.gain.cancelScheduledValues(this.ctx.currentTime);
     this.musicBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
   }
@@ -479,7 +493,7 @@ export class AudioService {
   private duckMusicTemporarily(durationSec = 1.2, duckRatio = 0.28): void {
     if (!this.ctx || !this.musicBus || this.isMusicMuted()) return;
     const vol = this.getCachedSettings().musicVolume;
-    const normal = Math.max(0, vol) * 0.26;
+    const normal = Math.max(0, vol) * AudioService.MUSIC_BUS_GAIN;
     const now = this.ctx.currentTime;
     this.musicBus.gain.cancelScheduledValues(now);
     this.musicBus.gain.setTargetAtTime(normal * duckRatio, now, 0.03);
@@ -541,7 +555,7 @@ export class AudioService {
       this.nextNoteTime = now + 0.03;
     }
 
-    const bpm = this.currentTheme === 'MENU' ? 116 : 132;
+    const bpm = this.currentTheme === 'MENU' ? 116 : Math.round(132 * this.arenaTempoScale);
     const stepSec = 60 / bpm / 4; // 16th note duration
     const scheduleAheadSec = 0.15;
 
