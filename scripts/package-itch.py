@@ -21,6 +21,7 @@ KEEP_PATTERNS = [
     r"^assets/aistudio/image_87f26214\.webp$",
     r"^assets/sprites/guardians/[^/]+-(atlas\.webp|atlas\.json)$",
     r"^assets/sprites/guardians/[^/]+_idle\.png$",
+    r"^assets/sprites/showcase/[^/]+\.webp$",
     r"^assets/sprites/fatalities/portraits/[^/]+-face\.png$",
     r"^assets/sprites/fatalities/nobase/phoenix-nobase-strip\.png$",
 ]

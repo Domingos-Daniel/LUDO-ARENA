@@ -1,4 +1,4 @@
-import{A as f,N as y,a5 as m,a6 as S,a7 as h,t,a8 as $,S as k}from"./index-dpfubRgw.js";import{H as L}from"./HapticService-DqO1338L.js";function T(){var r,d,p,u,v,b;const a=document.createElement("div");a.className="screen-view player-setup-screen active",a.id="screen-settings";const l=f.getInstance(),c=L.getInstance(),i=k.getInstance(),g=y.getInstance(),n=i.getSettings(),o=m();return a.innerHTML=`
+import{A as f,N as y,a3 as m,a4 as S,a5 as h,t,a6 as $,S as k}from"./index-DDOI5TmU.js";import{H as L}from"./HapticService-C89mT0WB.js";function T(){var r,d,p,u,v,b;const a=document.createElement("div");a.className="screen-view player-setup-screen active",a.id="screen-settings";const l=f.getInstance(),c=L.getInstance(),i=k.getInstance(),g=y.getInstance(),n=i.getSettings(),o=m();return a.innerHTML=`
     <header class="screen-top-nav">
       <button class="btn-icon" id="btn-settings-back" aria-label="${t("back")}">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">

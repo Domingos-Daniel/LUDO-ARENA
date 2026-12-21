@@ -190,12 +190,14 @@ export class BoardScene extends Phaser.Scene {
     }
 
     this.scale.on('resize', this.handleResize, this);
+    this.input.on('pointerdown', this.handleBoardPointerDown, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleSceneShutdown, this);
     this.handleResize();
   }
 
   private handleSceneShutdown(): void {
     this.scale.off('resize', this.handleResize, this);
+    this.input.off('pointerdown', this.handleBoardPointerDown, this);
     if (this.staticBoardRT) {
       this.staticBoardRT.destroy();
       this.staticBoardRT = undefined;
@@ -232,13 +234,60 @@ export class BoardScene extends Phaser.Scene {
 
   private syncPieceHitArea(container: Phaser.GameObjects.Container, scale: number): void {
     const safeZoom = Math.max(0.25, this.baseCameraZoom * Math.max(0.35, scale));
-    const minBoardPx = Math.round(46 / safeZoom);
-    const hitW = Math.min(132, Math.max(76, minBoardPx));
-    const hitH = Math.min(144, Math.max(84, minBoardPx));
+    const minBoardPx = Math.round(44 / safeZoom);
+    const hitW = Math.min(84, Math.max(52, minBoardPx));
+    const hitH = Math.min(92, Math.max(58, minBoardPx));
     container.setSize(hitW, hitH);
     const hitArea = container.input?.hitArea as Phaser.Geom.Rectangle | undefined;
     if (hitArea && typeof hitArea.setTo === 'function') {
-      hitArea.setTo(-hitW / 2, -hitH / 2, hitW, hitH);
+      // Phaser Container hitArea coordinates are shifted by displayOrigin (hitW/2, hitH/2),
+      // so origin MUST stay (0, 0) to keep the hitbox centered on the piece instead of up-left!
+      hitArea.setTo(0, 0, hitW, hitH);
+    }
+  }
+
+  /**
+   * Authoritative tap resolver: checks ONLY validPieceIds near the tapped world coordinate
+   * so neighboring/higher bot or non-movable pieces can never swallow a player's tap.
+   */
+  private handleBoardPointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.engine.isInputBlocked()) return;
+    const state = this.engine.getState();
+    if (!state.validPieceIds || state.validPieceIds.length === 0) return;
+    const activePlayer = this.engine.getActivePlayer();
+    if (!activePlayer || activePlayer.type !== 'HUMAN') return;
+
+    const cam = this.cameras.main;
+    if (!cam) return;
+    const wp = cam.getWorldPoint(pointer.x, pointer.y);
+    const safeZoom = Math.max(0.28, this.baseCameraZoom || 0.5);
+    // Generous ~32 CSS px radius (~64 CSS px diameter) centered on each piece visual
+    const maxRadius = Math.max(42, 32 / safeZoom);
+    const maxRadiusSq = maxRadius * maxRadius;
+
+    let closestPiece: PieceModel | null = null;
+    let closestDistSq = maxRadiusSq;
+
+    for (const player of state.players) {
+      for (const piece of player.pieces) {
+        if (!state.validPieceIds.includes(piece.id)) continue;
+        const visual = this.pieceVisuals.get(piece.id);
+        if (!visual) continue;
+        const cx = visual.container.x;
+        // Center touch target on torso/sprite midpoint (feet anchor sits near y=+6)
+        const cy = visual.container.y - (piece.state === PieceState.BASE ? 4 : 10) * visual.container.scaleY;
+        const dx = wp.x - cx;
+        const dy = wp.y - cy;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= closestDistSq) {
+          closestDistSq = distSq;
+          closestPiece = piece;
+        }
+      }
+    }
+
+    if (closestPiece) {
+      this.handlePieceClick(closestPiece);
     }
   }
 
@@ -2038,7 +2087,7 @@ export class BoardScene extends Phaser.Scene {
         statusGraphic.setAlpha(0).setVisible(false);
 
         container.add([glowRing, shadow, teamBase, powerRingGraphic, pawnBody, badge, shieldGraphic, statusGraphic]);
-        container.setSize(76, 84);
+        container.setSize(56, 62);
         container.setInteractive({ useHandCursor: true });
 
         const pos = this.engine.getBoardModel().getPiecePixelPosition(piece, allPieces);
@@ -2053,9 +2102,8 @@ export class BoardScene extends Phaser.Scene {
           this.clearPreviewDots();
         });
 
-        container.on('pointerdown', () => {
-          this.handlePieceClick(piece);
-        });
+        // Clicks/taps are resolved authoritatively via handleBoardPointerDown so invalid
+        // or neighboring bot pieces can never intercept a tap meant for a valid piece.
 
         this.piecesLayer.add(container);
 
