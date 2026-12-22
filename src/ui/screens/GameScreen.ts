@@ -225,21 +225,27 @@ export function createGameScreen(
 
     <aside class="dice-tray-dock" aria-label="${t('gameDiceTrayAria')}">
       <div class="dice-tray-card" id="dice-tray-card">
-        <div class="dice-felt-well" id="dice-felt-well"></div>
-        <div class="dice-tray-info">
-          <span class="dice-tray-turn-label" id="tray-turn-player">${t('gamePreparing')}</span>
-          <span class="dice-tray-status" id="hud-turn-banner">${t('gameLoading')}</span>
-          <details class="guardian-dice-options" id="guardian-dice-options">
-            <summary aria-describedby="guardian-dice-help">${t('gameGuardianDiceOptions')} <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span></summary>
-            <p class="guardian-dice-help" id="guardian-dice-help" role="tooltip">${t('gameGuardianDiceHelp')}</p>
-            <div class="guardian-dice-controls" id="guardian-dice-controls">
-            <button class="btn-dice-tweak" id="btn-dice-reroll" title="${t('gameRerollTitle')}">${t('gameReroll')}</button>
-            <button class="btn-dice-tweak" id="btn-dice-minus" title="${t('gameMinusTitle')}">-1</button>
-            <button class="btn-dice-tweak" id="btn-dice-plus" title="${t('gamePlusTitle')}">+1</button>
-            </div>
-          </details>
+        <div class="dice-tray-main-row">
+          <div class="dice-felt-well" id="dice-felt-well"></div>
+          <div class="dice-tray-info">
+            <span class="dice-tray-turn-label" id="tray-turn-player">${t('gamePreparing')}</span>
+            <span class="dice-tray-status" id="hud-turn-banner">${t('gameLoading')}</span>
+          </div>
+          <button class="dice-tray-action-btn" id="btn-roll-dice-tray" disabled>${t('gameRoll')}</button>
         </div>
-        <button class="dice-tray-action-btn" id="btn-roll-dice-tray" disabled>${t('gameRoll')}</button>
+        <div class="guardian-dice-bar" id="guardian-dice-bar">
+          <div class="guardian-dice-meta">
+            <span class="guardian-dice-label">${t('gameGuardianDiceOptions')}</span>
+            <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span>
+            <button type="button" class="guardian-dice-help-btn" id="guardian-dice-help-btn" aria-label="${t('gameGuardianDiceHelp')}" aria-expanded="false" aria-controls="guardian-dice-help">?</button>
+          </div>
+          <div class="guardian-dice-controls" id="guardian-dice-controls">
+            <button type="button" class="btn-dice-tweak" id="btn-dice-reroll" title="${t('gameRerollTitle')}" disabled>${t('gameReroll')}</button>
+            <button type="button" class="btn-dice-tweak" id="btn-dice-minus" title="${t('gameMinusTitle')}" disabled>−1</button>
+            <button type="button" class="btn-dice-tweak" id="btn-dice-plus" title="${t('gamePlusTitle')}" disabled>+1</button>
+          </div>
+          <p class="guardian-dice-help" id="guardian-dice-help" role="tooltip">${t('gameGuardianDiceHelp')}</p>
+        </div>
       </div>
     </aside>
 
@@ -823,19 +829,27 @@ export function createGameScreen(
     persistMatchSnapshot();
   });
 
-  const guardianDiceControlsEl = container.querySelector('#guardian-dice-controls') as HTMLElement;
-  const btnRerollDice = container.querySelector('#btn-dice-reroll') as HTMLButtonElement;
-  const btnMinusDice = container.querySelector('#btn-dice-minus') as HTMLButtonElement;
-  const btnPlusDice = container.querySelector('#btn-dice-plus') as HTMLButtonElement;
-  const diceChargesText = container.querySelector('#guardian-dice-charges') as HTMLElement;
+  const guardianDiceBarEl = container.querySelector('#guardian-dice-bar') as HTMLElement | null;
+  const guardianDiceControlsEl = container.querySelector('#guardian-dice-controls') as HTMLElement | null;
+  const btnRerollDice = container.querySelector('#btn-dice-reroll') as HTMLButtonElement | null;
+  const btnMinusDice = container.querySelector('#btn-dice-minus') as HTMLButtonElement | null;
+  const btnPlusDice = container.querySelector('#btn-dice-plus') as HTMLButtonElement | null;
+  const diceChargesText = container.querySelector('#guardian-dice-charges') as HTMLElement | null;
   const guardianDiceHelp = container.querySelector('#guardian-dice-help') as HTMLElement | null;
+  const guardianDiceHelpBtn = container.querySelector('#guardian-dice-help-btn') as HTMLButtonElement | null;
   let guardianDiceHelpTimeout = 0;
-  const guardianDiceDetails = container.querySelector('#guardian-dice-options') as HTMLDetailsElement | null;
-  guardianDiceDetails?.addEventListener('toggle', () => {
+
+  guardianDiceHelpBtn?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const nextOpen = !guardianDiceHelp?.classList.contains('visible');
     window.clearTimeout(guardianDiceHelpTimeout);
-    guardianDiceHelp?.classList.toggle('visible', guardianDiceDetails.open);
-    if (guardianDiceDetails.open) {
-      guardianDiceHelpTimeout = window.setTimeout(() => guardianDiceHelp?.classList.remove('visible'), 5000);
+    guardianDiceHelp?.classList.toggle('visible', nextOpen);
+    guardianDiceHelpBtn.setAttribute('aria-expanded', String(nextOpen));
+    if (nextOpen) {
+      guardianDiceHelpTimeout = window.setTimeout(() => {
+        guardianDiceHelp?.classList.remove('visible');
+        guardianDiceHelpBtn.setAttribute('aria-expanded', 'false');
+      }, 5000);
     }
   });
 
@@ -859,14 +873,18 @@ export function createGameScreen(
 
   const updateGuardianDiceUI = () => {
     const active = engine.getActivePlayer();
-    const phase = engine.getState().phase;
-    const show =
-      active.type === 'HUMAN' &&
-      active.guardianDiceCharges > 0 &&
-      phase === TurnPhase.SELECTING_PIECE;
-    guardianDiceControlsEl?.classList.toggle('visible', show);
-    if (diceChargesText) diceChargesText.textContent = `${active.guardianDiceCharges}/3`;
-    if (!show) (container.querySelector('#guardian-dice-options') as HTMLDetailsElement | null)?.removeAttribute('open');
+    const state = engine.getState();
+    const charges = active?.guardianDiceCharges ?? 0;
+    const isHuman = active?.type === 'HUMAN';
+    const canUse = isHuman && charges > 0 && state.phase === TurnPhase.SELECTING_PIECE;
+    const lastDie = state.lastDiceValue;
+
+    guardianDiceBarEl?.classList.toggle('is-active', canUse);
+    guardianDiceControlsEl?.classList.toggle('visible', canUse);
+    if (diceChargesText) diceChargesText.textContent = `${charges}/3`;
+    if (btnRerollDice) btnRerollDice.disabled = !canUse;
+    if (btnMinusDice) btnMinusDice.disabled = !canUse || lastDie === null || lastDie <= 1;
+    if (btnPlusDice) btnPlusDice.disabled = !canUse || lastDie === null || lastDie >= 6;
   };
 
   const powerDockHintEl = container.querySelector('#power-dock-hint') as HTMLElement | null;

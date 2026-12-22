@@ -458,3 +458,19 @@ test('GameEngine escalates pacing dynamically as matches grow longer and near en
 
   engine.destroy();
 });
+
+test('GameEngine caps revengeTargetIds to 1 active rival so Revenge stays focused', () => {
+  const cfg = getDefaultGameConfig('Classic', 3);
+  const victim = createPlayer('v', 'V', PlayerColor.RED, 'HUMAN', 4);
+  const a1 = createPlayer('a1', 'A1', PlayerColor.GREEN, 'BOT_NORMAL', 4);
+  const a2 = createPlayer('a2', 'A2', PlayerColor.YELLOW, 'BOT_NORMAL', 4);
+  const engine = new GameEngine(cfg, [victim, a1, a2]);
+
+  (engine as any).resolveCaptureCombatProgression(a1, [{ piece: victim.pieces[0], player: victim }], 0);
+  assert.deepEqual(victim.revengeTargetIds, ['a1']);
+
+  (engine as any).resolveCaptureCombatProgression(a2, [{ piece: victim.pieces[1], player: victim }], 0);
+  assert.deepEqual(victim.revengeTargetIds, ['a2'], 'Only the latest attacker should remain marked for revenge');
+
+  engine.destroy();
+});

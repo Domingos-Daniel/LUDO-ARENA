@@ -263,8 +263,8 @@ export class BotBrain {
         if (this.moveValidator.isCellSafe(evaluation.targetBoardPosition) && !bestSafe) {
           bestSafe = piece;
         }
-        // Only stalk revenge targets with non-deep pieces so bots finish matches instead of looping
-        if (piece.progress < 42) {
+        // Only stalk revenge targets in early track so bots progress to finish instead of looping
+        if (piece.progress < 24) {
           const stalkHits = this.countStalkedRevengeTargets(
             botPlayer,
             evaluation.targetBoardPosition,
@@ -303,7 +303,7 @@ export class BotBrain {
       if (evaluation.willCapture) {
         score += 500;
         if (this.isRevengeCapture(botPlayer, evaluation.capturedPieceId, allPlayers)) {
-          score += 180;
+          score += 90;
         }
       }
       if (piece.state === PieceState.BOARD && evaluation.targetState === PieceState.HOME_PATH) score += 250;
@@ -314,14 +314,14 @@ export class BotBrain {
       ) {
         score += 120;
       }
-      if (evaluation.targetState === PieceState.BOARD && piece.progress < 40) {
+      if (evaluation.targetState === PieceState.BOARD && piece.progress < 24) {
         const stalkHits = this.countStalkedRevengeTargets(
           botPlayer,
           evaluation.targetBoardPosition,
           allPlayers
         );
         if (stalkHits > 0) {
-          score += 55 + Math.min(2, stalkHits - 1) * 15;
+          score += 25 + Math.min(1, stalkHits - 1) * 10;
         }
       }
       if (piece.state === PieceState.BOARD && !this.moveValidator.isCellSafe(piece.boardPosition)) {

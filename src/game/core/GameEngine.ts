@@ -1137,19 +1137,100 @@ export class GameEngine {
     let blockedByShield = false;
     let shieldBlockedPiece: PieceModel | null = null;
 
-    if (piece.shielded && (effect === 'TRAP' || effect === 'POISON' || effect === 'FATALITY' || effect === 'KILL_TRAP')) {
+    if (piece.shielded && (effect === 'TRAP' || effect === 'POISON' || effect === 'KILL_TRAP')) {
       piece.shielded = false;
       blockedByShield = true;
       shieldBlockedPiece = piece;
     }
 
+    const resolveTerrainLandingOccupancy = (originPos: number, destPos: number): boolean => {
+      if (this.moveValidator.isCellSafe(destPos)) return false;
+      const getRivalsAt = (cell: number) =>
+        this.state.players
+          .filter((candidate) => candidate.id !== player.id && !candidate.isWinner)
+          .flatMap((candidate) =>
+            candidate.pieces
+              .filter((rival) => rival.state === PieceState.BOARD && rival.boardPosition === cell)
+              .map((rival) => ({ player: candidate, piece: rival }))
+          );
+
+      const hasBlockingRivalStackOrWall = (cell: number): boolean => {
+        if (this.moveValidator.isCellSafe(cell)) return false;
+        const rivals = getRivalsAt(cell);
+        if (rivals.length === 0) return false;
+        if (rivals.length > 1) return true;
+        return Boolean(rivals[0].piece.isWall);
+      };
+
+      const findSafeFallbackCell = (preferred: number, fallbackOrigin: number): number => {
+        const direction = effect === 'TRAP' ? 1 : -1;
+        for (let step = 1; step <= 6; step++) {
+          const candidate = (preferred + direction * step + 52) % 52;
+          if (!hasBlockingRivalStackOrWall(candidate) && getRivalsAt(candidate).length === 0) {
+            return candidate;
+          }
+        }
+        return fallbackOrigin;
+      };
+
+      let finalCell = destPos;
+      const rivals = getRivalsAt(finalCell);
+      if (rivals.length === 0) return false;
+
+      if (hasBlockingRivalStackOrWall(finalCell)) {
+        finalCell = findSafeFallbackCell(finalCell, originPos);
+      } else if (this.config.captureEnabled) {
+        const snap = this.snapshotTargetVictims(finalCell, player);
+        const capResult = this.captureManager.executeCapture(finalCell, player, this.state.players);
+        if (capResult.shieldBlocks.length > 0) {
+          capResult.shieldBlocks.forEach((blk) => {
+            this.events.emit(GameEventType.SHIELD_CONSUMED, {
+              actingPlayer: player,
+              victimPlayer: blk.player,
+              piece: blk.piece,
+              boardPosition: finalCell,
+            });
+          });
+          // Keep attacker from overlapping a shielded rival on an unsafe cell.
+          finalCell = findSafeFallbackCell(finalCell, originPos);
+        } else if (capResult.hasCaptured) {
+          const captured = capResult.capturedPieces[0];
+          const victimCoord = MAIN_PATH_GRID_COORDS[finalCell];
+          const victimSnap = snap.get(captured.piece.id);
+          fatalityTarget = {
+            piece: captured.piece,
+            player: captured.player,
+            victimProgress: victimSnap?.progress ?? 0,
+            isLeader: victimSnap?.isLeader ?? false,
+            impactCoord: victimCoord
+              ? {
+                  x: (victimCoord.gridX + 0.5) * (this.boardModel.size / 15),
+                  y: (victimCoord.gridY + 0.5) * (this.boardModel.size / 15),
+                }
+              : { x: 0, y: 0 },
+          };
+          piece.boardPosition = finalCell;
+          piece.progress = (finalCell - COLOR_PATHS[piece.color].startIndex + 52) % 52;
+          return true;
+        }
+      } else {
+        finalCell = findSafeFallbackCell(finalCell, originPos);
+      }
+
+      piece.boardPosition = finalCell;
+      piece.progress = (finalCell - COLOR_PATHS[piece.color].startIndex + 52) % 52;
+      return false;
+    };
+
     if (blockedByShield) {
       // A shield absorbs one hostile terrain hit and the rune is still consumed.
     } else if (effect === 'TRAP') {
       const nextProgress = Math.max(0, piece.progress - profile.trapSteps);
-      stepDelta = nextProgress - piece.progress;
+      const nextCell = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
       piece.progress = nextProgress;
-      piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
+      piece.boardPosition = nextCell;
+      resolveTerrainLandingOccupancy(fromPosition, nextCell);
+      stepDelta = piece.progress - ((fromPosition - COLOR_PATHS[piece.color].startIndex + 52) % 52);
     } else if (effect === 'KILL_TRAP') {
       const victimPlayer = this.state.players.find((candidate) => candidate.id === piece.playerId) ?? player;
       const coord = MAIN_PATH_GRID_COORDS[targetPosition];
@@ -1178,11 +1259,15 @@ export class GameEngine {
         fatalityHandled: false,
         reason: 'KILL_TRAP',
       });
+      this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
     } else if (effect === 'BOOST') {
+      const prevProgress = piece.progress;
       const nextProgress = piece.progress + getTerrainBoostSteps(piece.progress);
-      stepDelta = nextProgress - piece.progress;
+      const nextCell = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
       piece.progress = nextProgress;
-      piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
+      piece.boardPosition = nextCell;
+      resolveTerrainLandingOccupancy(fromPosition, nextCell);
+      stepDelta = piece.progress - prevProgress;
     } else if (effect === 'SHIELD') {
       piece.shielded = true;
     } else if (effect === 'WALL') {
@@ -1197,6 +1282,7 @@ export class GameEngine {
       const destination = getPortalDestinationCell(targetPosition, portalCells) ?? (targetPosition + 26) % 52;
       piece.boardPosition = destination;
       piece.progress = (destination - COLOR_PATHS[piece.color].startIndex + 52) % 52;
+      resolveTerrainLandingOccupancy(fromPosition, destination);
     } else if (effect === 'FATALITY') {
       const distanceToRune = (rivalPiece: PieceModel) => Math.min(
         (rivalPiece.boardPosition - targetPosition + 52) % 52,
@@ -1206,12 +1292,23 @@ export class GameEngine {
         ? this.state.players
             .filter((candidate) => candidate.id !== player.id && !candidate.isWinner)
             .flatMap((candidate) => candidate.pieces
-              .filter((rivalPiece) =>
-                rivalPiece.state === PieceState.BOARD &&
-                candidate.pieces.filter((ally) => ally.state === PieceState.BOARD && ally.boardPosition === rivalPiece.boardPosition).length === 1 &&
-                !SAFE_CELL_INDICES.includes(rivalPiece.boardPosition) &&
-                distanceToRune(rivalPiece) <= 5
-              )
+              .filter((rivalPiece) => {
+                if (rivalPiece.state !== PieceState.BOARD) return false;
+                if (SAFE_CELL_INDICES.includes(rivalPiece.boardPosition)) return false;
+                if (distanceToRune(rivalPiece) > 5) return false;
+                // Exclude any stack or cell shared with a third player so executing never leaves mixed enemies stacked.
+                const rivalOccupants = this.state.players
+                  .filter((p) => p.id !== player.id)
+                  .reduce(
+                    (sum, p) =>
+                      sum +
+                      p.pieces.filter(
+                        (other) => other.state === PieceState.BOARD && other.boardPosition === rivalPiece.boardPosition
+                      ).length,
+                    0
+                  );
+                return rivalOccupants === 1;
+              })
               .map((rivalPiece) => ({ player: candidate, piece: rivalPiece })))
             .sort((a, b) => distanceToRune(a.piece) - distanceToRune(b.piece))
         : [];
@@ -1251,12 +1348,15 @@ export class GameEngine {
         shieldBlockedPiece = shieldedTarget.piece;
         blockedByShield = true;
       } else {
+        const prevProgress = piece.progress;
         const nextProgress = piece.progress + getTerrainBoostSteps(piece.progress);
-        stepDelta = nextProgress - piece.progress;
-        if (stepDelta > 0) {
+        if (nextProgress > prevProgress) {
           effect = 'BOOST';
+          const nextCell = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
           piece.progress = nextProgress;
-          piece.boardPosition = (COLOR_PATHS[piece.color].startIndex + nextProgress) % 52;
+          piece.boardPosition = nextCell;
+          resolveTerrainLandingOccupancy(fromPosition, nextCell);
+          stepDelta = piece.progress - prevProgress;
         } else {
           effect = 'SHIELD';
           piece.shielded = true;
@@ -1415,6 +1515,8 @@ export class GameEngine {
       const existingIdx = victimTargets.indexOf(actingPlayer.id);
       if (existingIdx >= 0) victimTargets.splice(existingIdx, 1);
       victimTargets.unshift(actingPlayer.id);
+      // Cap active revenge mark to the latest attacker so Revenge stays focused and rare.
+      if (victimTargets.length > 1) victimTargets.splice(1);
     }
 
     const isRevenge = Boolean(revengeVictim);
@@ -2171,6 +2273,16 @@ export class GameEngine {
     if (!ownPreferred) return [];
 
     const ownSkipCell = (COLOR_PATHS[player.color].startIndex + 51) % 52;
+    const countOccupants = (cell: number) =>
+      this.state.players.reduce(
+        (sum, p) => sum + p.pieces.filter((x) => x.state === PieceState.BOARD && x.boardPosition === cell).length,
+        0
+      );
+    // Avoid creating mixed-enemy stacks if own piece shares a square on an unsafe cell.
+    if (!this.moveValidator.isCellSafe(ownPreferred.boardPosition) && countOccupants(ownPreferred.boardPosition) > 1) {
+      return [];
+    }
+
     const targets: Array<{ piece: PieceModel; owner: Player }> = [];
 
     for (const opponent of this.state.players) {
@@ -2183,7 +2295,8 @@ export class GameEngine {
           pc.state === PieceState.BOARD &&
           !pc.isWall &&
           pc.boardPosition !== ownSkipCell &&
-          !this.moveValidator.isCellSafe(pc.boardPosition)
+          !this.moveValidator.isCellSafe(pc.boardPosition) &&
+          countOccupants(pc.boardPosition) === 1
         ) {
           targets.push({ piece: pc, owner: opponent });
         }

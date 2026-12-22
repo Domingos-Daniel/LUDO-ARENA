@@ -31,6 +31,7 @@ import {
   getStepHopDurationMs,
   normalizeGuardianId,
   resolveFlipXForTarget,
+  sampleOniWalkStep,
 } from '../../game/board/guardians.config';
 import { getForwardDirectionDx } from '../../game/board/BoardModel';
 import { ActiveFatalitySequence } from '../../game/fatality/FatalityDirector';
@@ -1548,13 +1549,15 @@ export class BoardScene extends Phaser.Scene {
       POISON: 0x84cc16,
       PORTAL: 0xa78bfa,
       FATALITY: 0xff3158,
-      KILL_TRAP: 0xff3b30,
+      KILL_TRAP: 0xf97316,
     };
     const accent = accents[effect];
     const container = this.add.container(x, y).setDepth(8);
     const aura = this.add.circle(0, 0, radius * 1.42, accent, mobile ? 0.22 : 0.18);
-    const plate = this.add.circle(0, 0, radius, 0x08111f, 0.98).setStrokeStyle(mobile ? 2.5 : 3, accent, 1);
-    const inner = this.add.circle(0, 0, radius * 0.8, accent, 0.22).setStrokeStyle(1, 0xfff7dc, 0.74);
+    const plate = this.add.circle(0, 0, radius, effect === 'KILL_TRAP' ? 0x240a08 : 0x08111f, 0.98)
+      .setStrokeStyle(mobile ? 2.5 : 3, accent, 1);
+    const inner = this.add.circle(0, 0, radius * 0.8, accent, effect === 'KILL_TRAP' ? 0.28 : 0.22)
+      .setStrokeStyle(1, effect === 'KILL_TRAP' ? 0xfde047 : 0xfff7dc, effect === 'KILL_TRAP' ? 0.9 : 0.74);
     const icon = this.drawTerrainIcon(effect, radius * (mobile ? 0.86 : 0.78));
     const hitArea = this.add.zone(0, 0, Math.max(this.cellSize * 1.15, mobile ? 30 : this.cellSize), this.cellSize * 1.15)
       .setInteractive({ useHandCursor: true });
@@ -1670,11 +1673,17 @@ export class BoardScene extends Phaser.Scene {
         break;
       }
       case 'KILL_TRAP': {
-        icon.lineStyle(line * 1.2, white, 1);
-        icon.strokeCircle(0, 0, size * 0.43);
-        icon.lineBetween(-size * 0.3, -size * 0.3, size * 0.3, size * 0.3);
-        icon.lineBetween(size * 0.3, -size * 0.3, -size * 0.3, size * 0.3);
-        icon.fillCircle(0, 0, size * 0.1);
+        // Distinct skull/hazard emblem so instant-death runes never read like Fatality swords
+        icon.fillStyle(0xfef08a, 1);
+        icon.fillCircle(0, -size * 0.08, size * 0.34);
+        icon.fillRoundedRect(-size * 0.22, size * 0.12, size * 0.44, size * 0.24, 1.5);
+        icon.fillStyle(0x240a08, 1);
+        icon.fillCircle(-size * 0.13, -size * 0.1, size * 0.085);
+        icon.fillCircle(size * 0.13, -size * 0.1, size * 0.085);
+        icon.fillTriangle(-size * 0.06, size * 0.12, size * 0.06, size * 0.12, 0, size * 0.02);
+        icon.lineStyle(Math.max(1.2, line * 0.6), 0x240a08, 1);
+        icon.lineBetween(-size * 0.08, size * 0.22, -size * 0.08, size * 0.35);
+        icon.lineBetween(size * 0.08, size * 0.22, size * 0.08, size * 0.35);
         break;
       }
     }
@@ -2973,20 +2982,30 @@ export class BoardScene extends Phaser.Scene {
     visual.container.setScale(Math.max(visual.restScale, 1.0));
     visual.teamBase.setVisible(true).setAlpha(0.92);
 
-    // Keep full moveTile strip active continuously throughout the path
-    this.setPieceAnimationState(visual, 'moveTile', moveHeight, true, {
-      loopOverride: -1,
-      // Keep each Guardian's authored movement cadence (4–5 frame wing,
-      // glide, slither or stomp cycle) instead of squeezing the whole strip
-      // into a single 215 ms cell hop. The strip then reads as locomotion
-      // across several cells rather than a rapid pose flicker on every step.
-      durationOverrideMs: Math.max(240, Math.round(manifest.animations.moveTile.durationMs / speed)),
-    });
-
+    const isStomp = loco.mode === 'stomp';
     const isSlither = loco.mode === 'slither';
     const isGlide = loco.mode === 'glide';
     const isHover = loco.mode === 'hover';
     const isLevitate = loco.mode === 'levitate';
+
+    if (isStomp) {
+      // Lock the Oni walk strip to cell steps so every stride plants cleanly on each tile
+      visual.pawnSprite.anims.stop();
+      visual.pawnSprite.setTexture(getAtlasTextureKey(gid), 'moveTile_0');
+      this.applyNormalizedSpriteSize(visual, 'moveTile', moveHeight);
+      visual.activeAnimState = 'moveTile';
+      visual.activeTargetHeight = moveHeight;
+    } else {
+      // Keep full moveTile strip active continuously throughout the path
+      this.setPieceAnimationState(visual, 'moveTile', moveHeight, true, {
+        loopOverride: -1,
+        // Keep each Guardian's authored movement cadence (4–5 frame wing,
+        // glide, slither or stomp cycle) instead of squeezing the whole strip
+        // into a single 215 ms cell hop. The strip then reads as locomotion
+        // across several cells rather than a rapid pose flicker on every step.
+        durationOverrideMs: Math.max(240, Math.round(manifest.animations.moveTile.durationMs / speed)),
+      });
+    }
     const moveDuration = Math.max(1, steps.length) * getStepHopDurationMs(isBaseExit, speed);
     const moveCycleDuration = Math.max(240, Math.round(manifest.animations.moveTile.durationMs / speed));
     const startX = visual.container.x;
@@ -3032,8 +3051,8 @@ export class BoardScene extends Phaser.Scene {
         from: 0,
         to: 1,
         duration: moveDuration,
-        // Ease the entire move once, not every square. This preserves momentum through the route.
-        ease: 'Sine.easeInOut',
+        // Ease non-stomp moves continuously; Oni stomp walks at a uniform step-by-step cadence.
+        ease: isStomp ? 'Linear' : 'Sine.easeInOut',
         onUpdate: (tween) => {
           if (token !== visual.activeMoveToken || !visual.container.scene) return;
           if (pieceId === this.activeFatalityAttackerId || pieceId === this.activeFatalityVictimId) return;
@@ -3050,8 +3069,10 @@ export class BoardScene extends Phaser.Scene {
             facingSegment = segment;
           }
 
-          const curX = Phaser.Math.Linear(segmentStart.x, target.x, segmentProgress);
-          const curY = Phaser.Math.Linear(segmentStart.y, target.y, segmentProgress);
+          const stepSample = isStomp ? sampleOniWalkStep(segment, segmentProgress) : null;
+          const interpT = stepSample ? stepSample.easedProgress : segmentProgress;
+          const curX = Phaser.Math.Linear(segmentStart.x, target.x, interpT);
+          const curY = Phaser.Math.Linear(segmentStart.y, target.y, interpT);
           visual.container.setPosition(curX, curY);
 
           const elapsed = Math.max(0, performance.now() - startTime);
@@ -3131,8 +3152,18 @@ export class BoardScene extends Phaser.Scene {
             visual.pawnBody.setScale(1 + Math.abs(wave) * 0.025, 1 - Math.abs(wave) * 0.018);
             visual.shadow.setScale(1 - 0.24 * arc, 1 - 0.24 * arc);
             visual.shadow.setAlpha(0.5 - 0.18 * arc);
+          } else if (stepSample) {
+            // Oni walks genuinely step by step: locked frame stride, grounded weight, and alternating roll.
+            if (visual.pawnSprite.frame?.name !== stepSample.frameName) {
+              visual.pawnSprite.setFrame(stepSample.frameName);
+            }
+            visual.pawnBody.x = 0;
+            visual.pawnBody.y = stepSample.liftY;
+            visual.pawnBody.angle = stepSample.rollDeg;
+            visual.pawnBody.setScale(stepSample.squashX, stepSample.squashY);
+            visual.shadow.setScale(1.06 + (stepSample.squashX - 1) * 0.6, 1.0);
+            visual.shadow.setAlpha(0.58);
           } else {
-            // Oni runs with a compact, rhythmic footfall. Heavy impact is reserved for the destination.
             const footfall = Math.max(0, Math.sin(phase * 1.6));
             visual.pawnBody.x = 0;
             visual.pawnBody.y = -2.4 * footfall;
@@ -3660,6 +3691,7 @@ export class BoardScene extends Phaser.Scene {
     victimVisual.restY = basePos.y;
     victimVisual.restScale = basePos.scale;
     const victimGid = normalizeGuardianId(victimVisual.styleId);
+    this.tweens.killTweensOf(victimVisual.container);
     this.setPieceAnimationState(victimVisual, 'offArena', this.getTargetHeightForState(victimGid, PieceState.BASE), true);
 
     this.tweens.add({
@@ -3668,7 +3700,7 @@ export class BoardScene extends Phaser.Scene {
       y: basePos.y,
       scaleX: basePos.scale,
       scaleY: basePos.scale,
-      duration: 280,
+      duration: 240,
       ease: 'Cubic.easeOut',
     });
   }

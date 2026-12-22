@@ -586,7 +586,7 @@ const DICTIONARIES = {
     gamePreparing: 'Preparando mesa',
     gameLoading: 'Carregando...',
     gameRoll: 'Rolar',
-    gameReroll: '⟳ Re-roll',
+    gameReroll: '⟳ Rolar',
     gameRerollTitle: 'Re-rolar dado',
     gameMinusTitle: 'Ajustar -1',
     gamePlusTitle: 'Ajustar +1',

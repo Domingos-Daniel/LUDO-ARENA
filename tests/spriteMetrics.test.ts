@@ -12,6 +12,7 @@ import {
   getMobilePieceTargetHeightPx,
   getStepHopDurationMs,
   resolveFlipXForTarget,
+  sampleOniWalkStep,
 } from '../src/game/board/guardians.config';
 import { getCreatureHeroPath } from '../src/game/board/PieceCatalog';
 import { sampleShowcaseFlourish } from '../src/ui/components/GuardianShowcaseCanvas';
@@ -158,4 +159,26 @@ test('sampleShowcaseFlourish swaps frames cleanly at jump peak with squash and b
   assert.equal(settled.scaleX, 1);
   assert.equal(settled.scaleY, 1);
   assert.equal(settled.flashAlpha, 0);
+});
+
+test('sampleOniWalkStep locks Shadow Oni walk frames step by step with grounded footfalls', () => {
+  const s0a = sampleOniWalkStep(0, 0.2);
+  const s0b = sampleOniWalkStep(0, 0.7);
+  const s1a = sampleOniWalkStep(1, 0.2);
+  const s1b = sampleOniWalkStep(1, 0.7);
+  const plant = sampleOniWalkStep(0, 0.9);
+
+  assert.equal(s0a.frameName, 'moveTile_0');
+  assert.equal(s0b.frameName, 'moveTile_1');
+  assert.equal(s1a.frameName, 'moveTile_2');
+  assert.equal(s1b.frameName, 'moveTile_3');
+  assert.ok(s0a.rollDeg * s1a.rollDeg < 0, 'body roll alternates left/right per cell step');
+  assert.ok(Math.abs(s0a.liftY) <= 3 && Math.abs(s1a.liftY) <= 3, 'walk stays grounded instead of flying');
+  assert.ok(plant.squashY < 1 && plant.squashX > 1, 'footfall applies subtle grounded squash on landing');
+
+  const atlasPath = path.join(process.cwd(), 'public', 'assets', 'sprites', 'guardians', 'shadow-oni-atlas.json');
+  const atlasData = JSON.parse(fs.readFileSync(atlasPath, 'utf-8')) as { frames: Record<string, unknown> };
+  for (const frame of ['moveTile_0', 'moveTile_1', 'moveTile_2', 'moveTile_3']) {
+    assert.ok(atlasData.frames[frame], `Missing ${frame} in shadow-oni-atlas.json`);
+  }
 });

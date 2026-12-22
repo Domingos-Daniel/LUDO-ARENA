@@ -206,3 +206,143 @@ test('Power terrain effects are distinct, consumable, lethal, and respawn after 
   assert.ok(!SAFE_CELL_INDICES.includes(returned!.cellIndex));
   respawn.engine.destroy();
 });
+
+test('own shield does not cancel FATALITY rune execution against an unshielded rival', async () => {
+  const config = getDefaultGameConfig('Power', 2);
+  config.powersEnabled = false;
+  const actor = createPlayer('human', 'Você', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const rival = createPlayer('owner', 'Rival', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'ONI');
+  actor.pieces[0].state = PieceState.BOARD;
+  actor.pieces[0].boardPosition = 4;
+  actor.pieces[0].progress = 4;
+  actor.pieces[0].shielded = true;
+  rival.pieces[0].state = PieceState.BOARD;
+  rival.pieces[0].boardPosition = 7;
+  rival.pieces[0].progress = 7;
+
+  const engine = new GameEngine(config, [actor, rival]);
+  engine.setSpeedMultiplier(3);
+  engine.setFatalityMode('REDUCED');
+  let triggered: any = null;
+  engine.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (ev) => { triggered = ev; });
+
+  engine.start();
+  RandomService.getInstance().forceNextRoll(2); // 4 -> 6 (Red Phoenix FATALITY rune)
+  engine.rollDice();
+  const deadline = Date.now() + 2500;
+  while (!triggered && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(triggered?.effect, 'FATALITY');
+  assert.equal(triggered?.blockedByShield, false, 'own shield must NOT cancel FATALITY rune');
+  assert.equal(actor.pieces[0].shielded, true, 'own shield must be preserved when executing a rival');
+  assert.equal(rival.pieces[0].state, PieceState.BASE, 'unshielded rival must be eliminated');
+  assert.equal(actor.stats.piecesCaptured, 1);
+  engine.destroy();
+});
+
+test('BOOST and PORTAL displacements capture a single rival or bounce off a Wall instead of leaving two enemies stacked', async () => {
+  // Case 1: BOOST (cell 4 -> cell 6) lands on unshielded rival at cell 6 -> must capture!
+  const cfg1 = getDefaultGameConfig('Power', 2);
+  cfg1.powersEnabled = false;
+  const actor1 = createPlayer('p1', 'P1', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const rival1 = createPlayer('p2', 'P2', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'ONI');
+  actor1.pieces[0].state = PieceState.BOARD;
+  actor1.pieces[0].boardPosition = 2;
+  actor1.pieces[0].progress = 2;
+  rival1.pieces[0].state = PieceState.BOARD;
+  rival1.pieces[0].boardPosition = 6;
+  rival1.pieces[0].progress = 32;
+  const engine1 = new GameEngine(cfg1, [actor1, rival1]);
+  engine1.setSpeedMultiplier(3);
+  engine1.setFatalityMode('OFF');
+  let ev1: any = null;
+  engine1.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (ev) => { ev1 = ev; });
+  engine1.start();
+  RandomService.getInstance().forceNextRoll(2);
+  engine1.rollDice();
+  const d1 = Date.now() + 2500;
+  while (!ev1 && Date.now() < d1) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ev1?.effect, 'BOOST');
+  assert.equal(rival1.pieces[0].state, PieceState.BASE, 'BOOST landing on rival must eliminate them');
+  assert.equal(actor1.pieces[0].boardPosition, 6);
+  engine1.destroy();
+
+  // Case 2: BOOST (cell 4 -> cell 6) hits a rival Wall at cell 6 -> must NOT stack illegally on cell 6!
+  const cfg2 = getDefaultGameConfig('Power', 2);
+  cfg2.powersEnabled = false;
+  const actor2 = createPlayer('p1', 'P1', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const rival2 = createPlayer('p2', 'P2', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'ONI');
+  actor2.pieces[0].state = PieceState.BOARD;
+  actor2.pieces[0].boardPosition = 2;
+  actor2.pieces[0].progress = 2;
+  rival2.pieces[0].state = PieceState.BOARD;
+  rival2.pieces[0].boardPosition = 6;
+  rival2.pieces[0].progress = 32;
+  rival2.pieces[0].isWall = true;
+  const engine2 = new GameEngine(cfg2, [actor2, rival2]);
+  engine2.setSpeedMultiplier(3);
+  let ev2: any = null;
+  engine2.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (ev) => { ev2 = ev; });
+  engine2.start();
+  RandomService.getInstance().forceNextRoll(2);
+  engine2.rollDice();
+  const d2 = Date.now() + 2500;
+  while (!ev2 && Date.now() < d2) await new Promise((r) => setTimeout(r, 20));
+  assert.notEqual(actor2.pieces[0].boardPosition, rival2.pieces[0].boardPosition, 'BOOST must never leave two enemies on a blocked Wall cell');
+  assert.equal(rival2.pieces[0].state, PieceState.BOARD);
+  engine2.destroy();
+
+  // Case 3: PORTAL (cell 10 -> cell 32) lands on unshielded rival at cell 32 -> must capture!
+  const cfg3 = getDefaultGameConfig('Power', 2);
+  cfg3.powersEnabled = false;
+  const actor3 = createPlayer('p1', 'P1', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const rival3 = createPlayer('p2', 'P2', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'LEVIATHAN');
+  actor3.pieces[0].state = PieceState.BOARD;
+  actor3.pieces[0].boardPosition = 8;
+  actor3.pieces[0].progress = 8;
+  rival3.pieces[0].state = PieceState.BOARD;
+  rival3.pieces[0].boardPosition = 32;
+  rival3.pieces[0].progress = 6;
+  const engine3 = new GameEngine(cfg3, [actor3, rival3]);
+  engine3.setSpeedMultiplier(3);
+  engine3.setFatalityMode('OFF');
+  let ev3: any = null;
+  engine3.getEvents().on(GameEventType.POWER_TERRAIN_TRIGGERED, (ev) => { ev3 = ev; });
+  engine3.start();
+  RandomService.getInstance().forceNextRoll(2);
+  engine3.rollDice();
+  const d3 = Date.now() + 2500;
+  while (!ev3 && Date.now() < d3) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ev3?.effect, 'PORTAL');
+  assert.equal(rival3.pieces[0].state, PieceState.BASE, 'PORTAL landing on rival must eliminate them');
+  assert.equal(actor3.pieces[0].boardPosition, 32);
+  engine3.destroy();
+});
+
+test('SWAP excludes rival pieces that share a cell so mixed-enemy stacks never occur', () => {
+  const cfg = getDefaultGameConfig('Power', 3);
+  const p1 = createPlayer('p1', 'P1', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const p2 = createPlayer('p2', 'P2', PlayerColor.GREEN, 'BOT_NORMAL', 4, 'ONI');
+  const p3 = createPlayer('p3', 'P3', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'WYRM');
+  p1.pieces[0].state = PieceState.BOARD;
+  p1.pieces[0].boardPosition = 4;
+  p1.pieces[0].progress = 4;
+
+  // Two stacked rival pieces on unsafe cell 10 -> ineligible for swap
+  p2.pieces[0].state = PieceState.BOARD;
+  p2.pieces[0].boardPosition = 10;
+  p2.pieces[0].progress = 20;
+  p2.pieces[1].state = PieceState.BOARD;
+  p2.pieces[1].boardPosition = 10;
+  p2.pieces[1].progress = 20;
+
+  // Single rival piece on unsafe cell 17 -> eligible
+  p3.pieces[0].state = PieceState.BOARD;
+  p3.pieces[0].boardPosition = 17;
+  p3.pieces[0].progress = 12;
+
+  const engine = new GameEngine(cfg, [p1, p2, p3]);
+  const targets = engine.getEligibleSwapTargets(p1);
+  assert.deepEqual(targets.map((t) => t.piece.id), [p3.pieces[0].id]);
+  engine.destroy();
+});

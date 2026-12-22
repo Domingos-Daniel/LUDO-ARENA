@@ -170,6 +170,11 @@ test('GameEngine rerollGuardianDice & nudgeGuardianDice emit DICE_ROLLED and nev
     noValidMovesCount++;
   });
 
+  let sawPlayer2Turn = false;
+  engine2.getEvents().on(GameEventType.TURN_STARTED, (payload: { activePlayerIndex?: number }) => {
+    if (payload.activePlayerIndex === 1) sawPlayer2Turn = true;
+  });
+
   RandomService.getInstance().forceNextRoll(6);
   engine2.rollDice();
   await new Promise((r) => setTimeout(r, 310));
@@ -183,8 +188,8 @@ test('GameEngine rerollGuardianDice & nudgeGuardianDice emit DICE_ROLLED and nev
   await new Promise((r) => setTimeout(r, 340));
   assert.ok(noValidMovesCount >= 1, '0 valid moves after nudge must emit NO_VALID_MOVES');
 
-  await new Promise((r) => setTimeout(r, 900));
-  assert.equal(engine2.getState().activePlayerIndex, 1, 'Turn must advance cleanly to player 2 with no softlock');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(sawPlayer2Turn || engine2.getState().activePlayerIndex === 1, 'Turn must advance cleanly to player 2 with no softlock');
   engine2.destroy();
 });
 

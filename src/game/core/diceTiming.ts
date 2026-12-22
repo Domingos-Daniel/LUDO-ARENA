@@ -18,15 +18,15 @@ export function getDiceRollDurationMs(speedMultiplier: number = 1): number {
 }
 
 export function getInterTurnDelayMs(speedMultiplier: number = 1): number {
-  return Math.max(120, Math.round(300 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(90, Math.round(210 / clampDiceSpeed(speedMultiplier)));
 }
 
 export function getBotPreRollDelayMs(speedMultiplier: number = 1): number {
-  return Math.max(150, Math.round(420 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(110, Math.round(290 / clampDiceSpeed(speedMultiplier)));
 }
 
 export function getBotMoveDelayMs(speedMultiplier: number = 1): number {
-  return Math.max(90, Math.round(210 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(70, Math.round(145 / clampDiceSpeed(speedMultiplier)));
 }
 
 export function getHumanAutoMoveDelayMs(speedMultiplier: number = 1): number {
@@ -34,13 +34,13 @@ export function getHumanAutoMoveDelayMs(speedMultiplier: number = 1): number {
 }
 
 export function getNoMovesDelayMs(speedMultiplier: number = 1): number {
-  return Math.max(180, Math.round(440 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(140, Math.round(300 / clampDiceSpeed(speedMultiplier)));
 }
 
 export function getExtraTurnDelayMs(speedMultiplier: number = 1): number {
-  return Math.max(120, Math.round(240 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(100, Math.round(180 / clampDiceSpeed(speedMultiplier)));
 }
 
 export function getPostMoveSettleMs(speedMultiplier: number = 1): number {
-  return Math.max(80, Math.round(150 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(60, Math.round(110 / clampDiceSpeed(speedMultiplier)));
 }

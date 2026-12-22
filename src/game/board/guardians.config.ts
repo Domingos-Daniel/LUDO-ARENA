@@ -209,7 +209,7 @@ export const GUARDIANS_MANIFEST: Record<GuardianId, GuardianManifest> = {
     animations: {
       idle: { key: 'oni_idle', durationMs: 1150, loop: true, frames: 4 },
       offArena: { key: 'oni_crouch_taunt', durationMs: 1550, loop: true, frames: 4 },
-      moveTile: { key: 'oni_heavy_leap', durationMs: 400, loop: false, frames: 4, sfxKey: 'sfx_oni_stomp' },
+      moveTile: { key: 'oni_heavy_leap', durationMs: 420, loop: false, frames: 4, sfxKey: 'sfx_oni_stomp' },
       victoryCenter: { key: 'oni_war_banner', durationMs: 1350, loop: true, frames: 4, sfxKey: 'sfx_oni_win' },
       allyJubilee: { key: 'oni_kanabo_raise', durationMs: 900, loop: false, frames: 4, sfxKey: 'sfx_jubilee_roar' },
       fatality: { key: 'oni_fatality', durationMs: 3600, loop: false, frames: 4, sfxKey: 'sfx_oni_slam' },
@@ -526,7 +526,7 @@ export const GUARDIAN_SPRITE_METRICS: Record<GuardianId, SpriteMetrics> = {
     strips: {
       idle: { cellWidth: 192, cellHeight: 192, contentHeight: 161.5, contentWidth: 180.0, footOriginY: 0.958 },
       offArena: { cellWidth: 192, cellHeight: 192, contentHeight: 161.5, contentWidth: 180.0, footOriginY: 0.958 },
-      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 166.0, contentWidth: 140.0, footOriginY: 0.958 },
+      moveTile: { cellWidth: 192, cellHeight: 192, contentHeight: 166.0, contentWidth: 167.0, footOriginY: 0.958 },
       victoryCenter: { cellWidth: 192, cellHeight: 192, contentHeight: 166.0, contentWidth: 136.2, footOriginY: 0.958 },
       allyJubilee: { cellWidth: 192, cellHeight: 192, contentHeight: 166.0, contentWidth: 136.2, footOriginY: 0.958 },
       fatality: { cellWidth: 192, cellHeight: 192, contentHeight: 166.0, contentWidth: 153.2, footOriginY: 0.958 },
@@ -665,9 +665,41 @@ export const GUARDIAN_LOCOMOTION: Record<GuardianId, LocomotionProfile> = {
   'void-leviathan': { mode: 'glide', hopApex: -5, baseExitApex: -22, wiggleAmp: 4.0, trailColor: 0x38bdf8 },
   'chrono-scarab': { mode: 'hover', hopApex: -12, baseExitApex: -34, wiggleAmp: 2.2, trailColor: 0xfacc15 },
   'solar-phoenix': { mode: 'swoop', hopApex: -30, baseExitApex: -52, wiggleAmp: 0, trailColor: 0xf97316 },
-  'shadow-oni': { mode: 'stomp', hopApex: -4, baseExitApex: -10, wiggleAmp: 0, trailColor: 0xa855f7 },
+  'shadow-oni': { mode: 'stomp', hopApex: -3, baseExitApex: -8, wiggleAmp: 0, trailColor: 0xa855f7 },
   'astral-golem': { mode: 'levitate', hopApex: -16, baseExitApex: -32, wiggleAmp: 1.8, trailColor: 0xc084fc },
 };
+
+/**
+ * Maps a single cell step (`segment`, `segmentProgress` 0..1) into the
+ * grounded 4-frame Shadow Oni walk cycle so each foot lands squarely on each tile.
+ */
+export function sampleOniWalkStep(segment: number, segmentProgress: number): {
+  frameName: 'moveTile_0' | 'moveTile_1' | 'moveTile_2' | 'moveTile_3';
+  easedProgress: number;
+  liftY: number;
+  rollDeg: number;
+  squashX: number;
+  squashY: number;
+} {
+  const t = Math.max(0, Math.min(1, segmentProgress));
+  const even = Math.abs(segment) % 2 === 0;
+  // Brief push-off then crisp planted footfall at the end of every cell
+  const easedProgress = t < 0.78 ? (t / 0.78) * 0.88 : 0.88 + ((t - 0.78) / 0.22) * 0.12;
+  const frameName = even
+    ? (t < 0.5 ? 'moveTile_0' : 'moveTile_1')
+    : (t < 0.5 ? 'moveTile_2' : 'moveTile_3');
+  const strideArc = Math.sin(Math.PI * t);
+  const plantPulse = t >= 0.78 ? Math.sin(Math.PI * ((t - 0.78) / 0.22)) : 0;
+  return {
+    frameName,
+    easedProgress,
+    // Keep feet grounded: only a subtle 2.2px lift as the knee swings through mid-step
+    liftY: -2.2 * strideArc,
+    rollDeg: (even ? 1 : -1) * 2.8 * strideArc,
+    squashX: 1 + 0.042 * plantPulse - 0.015 * strideArc,
+    squashY: 1 - 0.055 * plantPulse + 0.018 * strideArc,
+  };
+}
 
 export interface CleanFatalityStageFrames {
   /** Frame from baseAtlas for wind-up / anticipation (no baked pawn victim) */
@@ -802,7 +834,7 @@ export const GUARDIAN_FATALITY_PORTRAIT_PATHS: Record<GuardianId, string> = {
 export const GUARDIAN_FATALITY_BEATS: Record<GuardianId, FatalityBeat[]> = {
   'shadow-oni': [
     { frame: 'strike_0', strip: 'victoryCenter', durationRatio: 0.14, label: 'Prepara agachado', motion: 'crouch', fxCue: 'windup' },
-    { frame: 'moveTile_2', strip: 'moveTile', durationRatio: 0.16, label: 'Corre erguendo o Kanabo', motion: 'charge', fxCue: 'approach' },
+    { frame: 'moveTile_2', strip: 'moveTile', durationRatio: 0.16, label: 'Avança com o Kanabo', motion: 'charge', fxCue: 'approach' },
     { frame: 'strike_1', strip: 'victoryCenter', durationRatio: 0.16, label: 'Salta para o golpe', motion: 'leap', fxCue: 'apex' },
     { frame: 'strike_2', strip: 'victoryCenter', durationRatio: 0.22, label: 'Impacto sísmico!', motion: 'slam', shake: 0.032, fxCue: 'impact' },
     { frame: 'victoryCenter_1', strip: 'victoryCenter', durationRatio: 0.16, label: 'Ruge após o abate', motion: 'roar', shake: 0.014, fxCue: 'show' },
