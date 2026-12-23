@@ -2476,25 +2476,45 @@ export class BoardScene extends Phaser.Scene {
 
       if (data.effect === 'PORTAL' && data.fromPosition !== data.toPosition) {
         const visual = this.pieceVisuals.get(data.piece.id);
+        const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
+        const livePiece = allPieces.find((p) => p.id === data.piece.id) || data.piece;
+        const targetPos =
+          livePiece.state === PieceState.BOARD && livePiece.boardPosition >= 0
+            ? this.engine.getBoardModel().getPiecePixelPosition(livePiece, allPieces)
+            : null;
         const destination = MAIN_PATH_GRID_COORDS[data.toPosition];
-        if (visual && destination) {
-          const destinationX = (destination.gridX + 0.5) * this.cellSize;
-          const destinationY = (destination.gridY + 0.5) * this.cellSize;
+        const destinationX = targetPos?.x ?? (destination ? (destination.gridX + 0.5) * this.cellSize : x);
+        const destinationY = targetPos?.y ?? (destination ? (destination.gridY + 0.5) * this.cellSize : y);
+        if (visual) {
+          const destScale = targetPos?.scale ?? visual.restScale;
+          const portalToken = ++visual.activeMoveToken;
+          // Update rest coordinates immediately so any highlight clear or sync snaps to destination, never origin
+          visual.restX = destinationX;
+          visual.restY = destinationY;
+          visual.restScale = destScale;
+          this.tweens.killTweensOf(visual.container);
+          visual.container.setVisible(true).setAlpha(1);
+          const finalizePortalVisual = () => {
+            if (!visual.container.scene || visual.activeMoveToken !== portalToken) return;
+            visual.container.setAlpha(1).setVisible(true);
+            this.updateAllPiecePositions();
+          };
           this.tweens.add({
             targets: visual.container,
-            alpha: { from: 1, to: 0.12 },
-            scale: { from: 1, to: 0.58 },
-            duration: 220,
+            alpha: { from: 1, to: 0.3 },
+            scaleX: { from: visual.container.scaleX, to: destScale * 0.65 },
+            scaleY: { from: visual.container.scaleY, to: destScale * 0.65 },
+            duration: 150,
             yoyo: true,
             onYoyo: () => {
+              if (!visual.container.scene || visual.activeMoveToken !== portalToken) return;
               visual.container.setPosition(destinationX, destinationY);
               this.spawnPowerRingPulse(destinationX, destinationY, 0xa78bfa);
             },
-            onComplete: () => {
-              visual.container.setAlpha(1).setScale(1);
-              this.updateAllPiecePositions();
-            },
+            onComplete: finalizePortalVisual,
           });
+          // Fail-safe recovery in case another animation interrupts the tween mid-fade
+          this.time.delayedCall(420, finalizePortalVisual);
         }
         this.spawnPowerRingPulse(x, y, 0xa78bfa);
       } else if (data.effect === 'POISON') {
@@ -2905,19 +2925,19 @@ export class BoardScene extends Phaser.Scene {
     const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
     this.pieceVisuals.forEach((visual) => {
       visual.glowRing.setAlpha(0).setVisible(false);
+      const isInActiveFatality =
+        visual.pieceId === this.activeFatalityAttackerId ||
+        visual.pieceId === this.activeFatalityVictimId ||
+        this.activeFatalityJubileeIds.includes(visual.pieceId);
+      if (visual.isMoving || isInActiveFatality) return;
       this.tweens.killTweensOf(visual.container);
+      visual.container.setAlpha(1).setVisible(true);
       visual.container.setPosition(visual.restX, visual.restY);
       visual.container.setScale(visual.restScale);
-      if (
-        visual.pieceId !== this.activeFatalityAttackerId &&
-        visual.pieceId !== this.activeFatalityVictimId &&
-        !this.activeFatalityJubileeIds.includes(visual.pieceId)
-      ) {
-        const piece = allPieces.find((p) => p.id === visual.pieceId);
-        const gid = normalizeGuardianId(visual.styleId);
-        const targetHeight = this.getTargetHeightForState(gid, piece?.state ?? PieceState.BOARD);
-        this.setPieceAnimationState(visual, this.getRestingAnimationState(visual.pieceId), targetHeight);
-      }
+      const piece = allPieces.find((p) => p.id === visual.pieceId);
+      const gid = normalizeGuardianId(visual.styleId);
+      const targetHeight = this.getTargetHeightForState(gid, piece?.state ?? PieceState.BOARD);
+      this.setPieceAnimationState(visual, this.getRestingAnimationState(visual.pieceId), targetHeight);
     });
   }
 
@@ -3075,6 +3095,7 @@ export class BoardScene extends Phaser.Scene {
     this.tweens.killTweensOf(visual.shadow);
 
     this.reparentToLayer(visual.container, this.piecesLayer);
+    visual.container.setAlpha(1).setVisible(true);
     visual.container.setScale(Math.max(visual.restScale, 1.0));
     visual.teamBase.setVisible(true).setAlpha(0.92);
 
@@ -3522,6 +3543,10 @@ export class BoardScene extends Phaser.Scene {
       visual.restY = targetPos.y;
       visual.restScale = targetPos.scale;
       this.syncPieceHitArea(visual.container, targetPos.scale);
+      // Guarantee resting pieces are never left ghost-faded or hidden after an interrupted tween
+      if (visual.container.alpha < 0.99 || !visual.container.visible) {
+        visual.container.setAlpha(1).setVisible(true);
+      }
 
       if (
         Math.abs(visual.container.x - targetPos.x) > 0.4 ||
@@ -3796,6 +3821,7 @@ export class BoardScene extends Phaser.Scene {
     victimVisual.restScale = basePos.scale;
     const victimGid = normalizeGuardianId(victimVisual.styleId);
     this.tweens.killTweensOf(victimVisual.container);
+    victimVisual.container.setAlpha(1).setVisible(true);
     this.setPieceAnimationState(victimVisual, 'offArena', this.getTargetHeightForState(victimGid, PieceState.BASE), true);
 
     this.tweens.add({
@@ -3904,6 +3930,7 @@ export class BoardScene extends Phaser.Scene {
     this.stopLivingIdleAnimation(victimVisual);
     this.tweens.killTweensOf(victimVisual.container);
     this.tweens.killTweensOf(victimVisual.pawnBody);
+    victimVisual.container.setAlpha(1).setVisible(true);
     this.reparentToLayer(victimVisual.container, this.fatalityStageLayer);
     victimVisual.container.setPosition(stageVictimX, stageY);
     victimVisual.container.setScale(stageScale * 0.78);
@@ -3924,6 +3951,7 @@ export class BoardScene extends Phaser.Scene {
       this.stopLivingIdleAnimation(attackerVisual);
       this.tweens.killTweensOf(attackerVisual.container);
       this.tweens.killTweensOf(attackerVisual.pawnBody);
+      attackerVisual.container.setAlpha(1).setVisible(true);
       attackerVisual.styleId = guardian.styleId;
       this.reparentToLayer(attackerVisual.container, this.fatalityStageLayer);
       this.fatalityStageLayer.bringToTop(attackerVisual.container);
