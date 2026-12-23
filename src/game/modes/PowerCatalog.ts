@@ -34,8 +34,10 @@ export const POWER_CATALOG: Record<PowerId, PowerDefinition> = {
     usableBeforeRoll: true,
     usableDuringSelect: true,
     iconSvg: `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M13.5 2L4.5 13.5h6.2L9.4 22l10.1-12h-6.3L13.5 2Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M12.2 6.4 8.2 12h4.2l-.7 5.2 4.3-5.6h-3.9l.1-5.2Z" fill="#fffbeb" fill-opacity="0.9"/>
+        <path d="M3.5 7.5h3.2M2.5 10.5h2.2" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/>
       </svg>
     `,
   },
@@ -47,9 +49,10 @@ export const POWER_CATALOG: Record<PowerId, PowerDefinition> = {
     usableBeforeRoll: true,
     usableDuringSelect: true,
     iconSvg: `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="2"/>
-        <path d="M3 10h18M3 15h18M9 4v6M15 10v5M9 15v5"/>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M4 6.5V4h3.5v2.5h3V4h3v2.5h3V4H20v15.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5V6.5Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/>
+        <path d="M4 11.5h16M4 16h16M9.5 11.5V16M14.5 11.5V16M12 6.5v5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M10.2 21v-3a1.8 1.8 0 0 1 3.6 0v3" fill="#fef3c7" fill-opacity="0.85"/>
       </svg>
     `,
   },
@@ -61,8 +64,10 @@ export const POWER_CATALOG: Record<PowerId, PowerDefinition> = {
     usableBeforeRoll: true,
     usableDuringSelect: true,
     iconSvg: `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 2.5 19.5 5.6v6.1c0 5-3.3 8.4-7.5 10.3-4.2-1.9-7.5-5.3-7.5-10.3V5.6L12 2.5Z" fill="currentColor" fill-opacity="0.26" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M12 5.4 16.8 7.4v4.1c0 3.4-2.1 5.9-4.8 7.3-2.7-1.4-4.8-3.9-4.8-7.3V7.4L12 5.4Z" fill="currentColor" fill-opacity="0.22" stroke="#e0f2fe" stroke-width="1.25" stroke-linejoin="round"/>
+        <path d="M9.4 12.1 11.2 14l3.6-4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     `,
   },
@@ -74,11 +79,10 @@ export const POWER_CATALOG: Record<PowerId, PowerDefinition> = {
     usableBeforeRoll: true,
     usableDuringSelect: true,
     iconSvg: `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polyline points="17 1 21 5 17 9"/>
-        <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
-        <polyline points="7 23 3 19 7 15"/>
-        <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3"/>
+        <path d="M6.2 9.2h11.3m0 0-3-3m3 3-3 3" stroke="#f3e8ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M17.8 14.8H6.5m0 0 3-3m-3 3 3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     `,
   },
@@ -90,10 +94,11 @@ export const POWER_CATALOG: Record<PowerId, PowerDefinition> = {
     usableBeforeRoll: true,
     usableDuringSelect: true,
     iconSvg: `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/>
-        <path d="m5 8 4 4"/>
-        <path d="m12 15 4 4"/>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M6 14.5v-4.2a6 6 0 1 1 12 0v4.2" fill="currentColor" fill-opacity="0.18"/>
+        <path d="M6 15.5V10a6 6 0 0 1 12 0v5.5h-3.4V10a2.6 2.6 0 0 0-5.2 0v5.5H6Z" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/>
+        <path d="M6 15.5h3.4v2.8H6v-2.8Zm8.6 0H18v2.8h-3.4v-2.8Z" fill="#dcfce7" stroke="#dcfce7" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M12 19.2v2.4m-2.8-1 1-1.3m4.6 1.3-1-1.3" stroke="#bbf7d0" stroke-width="1.6" stroke-linecap="round"/>
       </svg>
     `,
   },
@@ -105,8 +110,9 @@ export const POWER_CATALOG: Record<PowerId, PowerDefinition> = {
     usableBeforeRoll: true,
     usableDuringSelect: true,
     iconSvg: `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12.2 2.4c1.3 2.8 3.6 4.4 5 6.8 1.2 2.1 1.4 4.7.3 7.1A6.8 6.8 0 0 1 5.2 15c0-2.5 1.3-4.6 2.7-6.1.2 1.4.9 2.3 1.9 2.6-.3-2.5.4-5.7 2.4-9.1Z" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/>
+        <path d="M12 11.4c1.4 1.5 2.4 3 2.4 4.6a2.6 2.6 0 1 1-5.2 0c0-1.2.6-2.3 1.5-3.2.2.8.6 1.2 1.1 1.3.1-.9.1-1.8.2-2.7Z" fill="#fef08a" fill-opacity="0.95"/>
       </svg>
     `,
   },

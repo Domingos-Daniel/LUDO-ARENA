@@ -30,6 +30,7 @@ import { createDebugPanel } from '../components/DebugPanel';
 import { Dice3D } from '../components/Dice3D';
 import { FatalityScreenFx, warmFatalityScreenFx } from '../components/FatalityScreenFx';
 import { preloadFatalityAssets } from '../components/FatalityPreviewCanvas';
+import { measureFramesOverWindow } from '../../game/core/FramePerformanceMonitor';
 import type { SavedMatchSnapshot } from '../../game/core/SavedMatch';
 
 const SWORD_ICON_SVG = `
@@ -363,11 +364,25 @@ export function createGameScreen(
   let updatePowerDockUI = () => {};
   let forceTournamentStage = (_stage: TournamentStage) => {};
   let simulateSecondChance = () => {};
+  let boardSceneRef: BoardScene | null = null;
+
+  const resolveBoardScene = (): BoardScene | null => {
+    if (boardSceneRef) return boardSceneRef;
+    const candidate = phaserGame?.scene.getScene('BoardScene') as BoardScene | undefined;
+    if (candidate) boardSceneRef = candidate;
+    return boardSceneRef;
+  };
 
   const debugPanel = import.meta.env.DEV ? createDebugPanel(engine, {
     onPowersGranted: () => updatePowerDockUI(),
     onForceTournamentStage: (stage) => forceTournamentStage(stage),
     onSimulateSecondChance: () => simulateSecondChance(),
+    onPreviewPowerEffects: (effect) => resolveBoardScene()?.debugPreviewPowerTerrainEffects(effect),
+    onPreviewGuardianAnim: (styleId, animState) => resolveBoardScene()?.debugPreviewGuardianAnimation(styleId, animState),
+    onRunFrameBenchmark: () => {
+      resolveBoardScene()?.debugPreviewPowerTerrainEffects('ALL');
+      return measureFramesOverWindow(2200);
+    },
   }) : null;
   if (debugPanel) container.appendChild(debugPanel);
 
@@ -717,6 +732,7 @@ export function createGameScreen(
       };
 
       phaserGame.scene.start('BoardScene', { engine, onAmbiguousPieceTap: openPiecePicker });
+      boardSceneRef = (phaserGame.scene.getScene('BoardScene') as BoardScene) ?? null;
       if (resumeSnapshot) {
         engine.startResumed();
       } else {

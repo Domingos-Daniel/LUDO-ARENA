@@ -171,10 +171,43 @@ export function createMainMenu(): HTMLElement {
   const achievementsState = storage.getAchievementsState();
   const equippedBadge = getAchievementDefinition(achievementsState.equippedBadgeId);
   const equippedBadgeLoc = equippedBadge ? getLocalizedAchievement(equippedBadge.id) : null;
-  const menuModes: Array<{ id: GameModeType; title: string; mark: string; accent: string }> = [
-    { id: 'Classic', title: t('modeClassicTitle'), mark: '✦', accent: '#f5c451' },
-    { id: 'Quick', title: t('modeQuickTitle'), mark: '➤', accent: '#49d6ba' },
-    { id: 'Power', title: t('modePowerTitle'), mark: '✧', accent: '#c18cff' },
+  const menuModes: Array<{ id: GameModeType; title: string; meta: string; iconSvg: string; accent: string }> = [
+    {
+      id: 'Classic',
+      title: t('modeClassicTitle'),
+      meta: t('menuModeClassicMeta'),
+      accent: '#f5c451',
+      iconSvg: `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect width="18" height="18" x="3" y="3" rx="4"/>
+          <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor"/>
+          <circle cx="15.5" cy="15.5" r="1.4" fill="currentColor"/>
+          <circle cx="12" cy="12" r="1.4" fill="currentColor"/>
+        </svg>
+      `,
+    },
+    {
+      id: 'Quick',
+      title: t('modeQuickTitle'),
+      meta: t('menuModeQuickMeta'),
+      accent: '#49d6ba',
+      iconSvg: `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+      `,
+    },
+    {
+      id: 'Power',
+      title: t('modePowerTitle'),
+      meta: t('menuModePowerMeta'),
+      accent: '#c18cff',
+      iconSvg: `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/>
+        </svg>
+      `,
+    },
   ];
 
   container.innerHTML = `
@@ -248,15 +281,17 @@ export function createMainMenu(): HTMLElement {
           </div>
 
           <section class="realms-mode-picker" aria-label="${t('modesTitle')}">
-            <h2 class="realms-mode-picker-title">${t('modesTitle')}</h2>
+            <h2 class="realms-mode-picker-title">${t('menuModeSelectHint')}</h2>
             <div class="realms-mode-options" role="group" aria-label="${t('modesTitle')}">
               ${menuModes.map((mode) => `
                 <button type="button" class="realms-mode-option ${mode.id === selectedMode ? 'selected' : ''} ${mode.id === 'Power' ? 'is-featured' : ''}"
                   style="--mode-accent: ${mode.accent};"
                   data-mode-id="${mode.id}" aria-pressed="${mode.id === selectedMode}">
-                  <span class="realms-mode-mark" aria-hidden="true">${mode.mark}</span>
-                  <span>${mode.title}</span>
-                  ${mode.id === 'Power' ? `<span class="realms-mode-featured-badge">${t('modeFeaturedBadge')}</span>` : ''}
+                  <span class="realms-mode-mark" aria-hidden="true">${mode.iconSvg}</span>
+                  <span class="realms-mode-copy">
+                    <span class="realms-mode-title">${mode.title}</span>
+                    <span class="realms-mode-meta">${mode.meta}</span>
+                  </span>
                 </button>
               `).join('')}
             </div>

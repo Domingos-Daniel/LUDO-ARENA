@@ -93,6 +93,9 @@ export class BoardScene extends Phaser.Scene {
   private boardSize = 720;
   private cellSize = 48;
   private baseCameraZoom = 1;
+  private isCompactViewport = false;
+  private debugPreviewNodes: Phaser.GameObjects.GameObject[] = [];
+  private debugPreviewTimer?: Phaser.Time.TimerEvent;
   private courtyardGlowGraphics: Map<PlayerColor, Phaser.GameObjects.Graphics> = new Map();
   private activeGlowTween?: Phaser.Tweens.Tween;
   private activeCourtyardColor?: PlayerColor;
@@ -124,6 +127,7 @@ export class BoardScene extends Phaser.Scene {
     this.onAmbiguousPieceTap = data.onAmbiguousPieceTap;
     this.boardSize = this.engine.getBoardModel().size;
     this.cellSize = this.boardSize / 15;
+    this.isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 700;
   }
 
   public preload(): void {
@@ -199,6 +203,7 @@ export class BoardScene extends Phaser.Scene {
   private handleSceneShutdown(): void {
     this.scale.off('resize', this.handleResize, this);
     this.input.off('pointerdown', this.handleBoardPointerDown, this);
+    this.clearDebugPreviewNodes();
     if (this.staticBoardRT) {
       this.staticBoardRT.destroy();
       this.staticBoardRT = undefined;
@@ -217,7 +222,8 @@ export class BoardScene extends Phaser.Scene {
 
     const width = this.scale.width;
     const height = this.scale.height;
-    const isMobileViewport = width < 700;
+    const isMobileViewport = width < 700 || (typeof window !== 'undefined' && window.innerWidth < 700);
+    this.isCompactViewport = isMobileViewport;
     const frameSpan = this.boardSize + (isMobileViewport ? 14 : 30);
     const availW = Math.max(200, width - 2);
     const availH = Math.max(200, height - 2);
@@ -926,7 +932,7 @@ export class BoardScene extends Phaser.Scene {
    */
   private getTargetHeightForState(gid: GuardianId, state: PieceState): number {
     const metrics = GUARDIAN_SPRITE_METRICS[gid];
-    if (!window.matchMedia('(max-width: 699px)').matches) {
+    if (!this.isCompactViewport) {
       if (state === PieceState.BASE) return metrics.yardHeightPx;
       if (state === PieceState.FINISHED) return Math.round(metrics.centerHeightPx * 0.72);
       return metrics.targetHeightPx;
@@ -1060,19 +1066,58 @@ export class BoardScene extends Phaser.Scene {
     this.stopLivingIdleAnimation(visual);
 
     const gid = normalizeGuardianId(visual.styleId);
-    const isFloating = gid === 'solar-phoenix' || gid === 'astral-golem';
-    const isAquatic = gid === 'void-leviathan';
     const isYard = animState === 'offArena';
-    const liftY = isYard ? (isFloating ? -3.2 : -1.4) : isFloating ? -4.8 : -2.2;
-    const breathDuration = (isYard ? 1150 : 860) + (visual.pieceIndex % 4) * 110;
-    const phaseDelay = (visual.pieceIndex * 190) % 720;
+    let liftY = isYard ? -1.4 : -2.2;
+    let scaleX = isYard ? 1.02 : 1.028;
+    let scaleY = isYard ? 0.985 : 0.978;
+    let angle = 1.0;
+    let baseCycleMs = isYard ? 1160 : 880;
+
+    if (gid === 'solar-phoenix') {
+      liftY = isYard ? -3.4 : -5.0;
+      angle = 1.8;
+      baseCycleMs = isYard ? 1120 : 940;
+    } else if (gid === 'astral-golem') {
+      liftY = isYard ? -3.0 : -4.4;
+      angle = 1.4;
+      scaleX = 1.024;
+      scaleY = 0.984;
+      baseCycleMs = isYard ? 1280 : 1080;
+    } else if (gid === 'chrono-scarab') {
+      liftY = isYard ? -2.2 : -3.2;
+      angle = 1.3;
+      scaleX = 1.024;
+      scaleY = 0.982;
+      baseCycleMs = isYard ? 1040 : 840;
+    } else if (gid === 'void-leviathan') {
+      liftY = isYard ? -1.8 : -2.6;
+      angle = 1.6;
+      scaleX = 1.028;
+      scaleY = 0.978;
+      baseCycleMs = isYard ? 1220 : 1020;
+    } else if (gid === 'shadow-oni') {
+      liftY = isYard ? -1.0 : -1.5;
+      angle = 0.7;
+      scaleX = isYard ? 1.024 : 1.032;
+      scaleY = isYard ? 0.976 : 0.972;
+      baseCycleMs = isYard ? 1240 : 1020;
+    } else if (gid === 'venomous-wyrm') {
+      liftY = isYard ? -0.6 : -0.9;
+      angle = 1.5;
+      scaleX = 1.034;
+      scaleY = 0.972;
+      baseCycleMs = isYard ? 1180 : 960;
+    }
+
+    const breathDuration = baseCycleMs + (visual.pieceIndex % 4) * 95;
+    const phaseDelay = (visual.pieceIndex * 185) % 720;
 
     visual.livingTween = this.tweens.add({
       targets: visual.pawnBody,
       y: liftY,
-      scaleX: isYard ? 1.022 : 1.032,
-      scaleY: isYard ? 0.982 : 0.974,
-      angle: isFloating ? 1.8 : isAquatic ? 1.4 : 0.9,
+      scaleX,
+      scaleY,
+      angle,
       yoyo: true,
       repeat: -1,
       delay: phaseDelay,
@@ -1081,7 +1126,7 @@ export class BoardScene extends Phaser.Scene {
     });
 
     const baseShadowScale = isYard ? 1.12 : 1.04;
-    visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(isYard ? 0.44 : 0.4);
+    visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(isYard ? 0.42 : 0.38);
   }
 
   private setPieceAnimationState(
@@ -1132,8 +1177,8 @@ export class BoardScene extends Phaser.Scene {
           visual.pawnSprite.setTexture(baseAtlas, startFrameName);
         }
         this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
-        const isCompact = window.matchMedia('(max-width: 699px)').matches;
-        const baseFps = isYard ? (isCompact ? 2.6 : 3.2) : isCenter ? 4.4 : isCompact ? 3.8 : 4.5;
+        const isCompact = this.isCompactViewport;
+        const baseFps = isYard ? (isCompact ? 2.8 : 3.4) : isCenter ? 4.4 : isCompact ? 4.0 : 4.6;
         visual.pawnSprite.play({
           key: animSpec.key,
           frameRate: baseFps,
@@ -1535,31 +1580,34 @@ export class BoardScene extends Phaser.Scene {
     const owner = this.engine.getState().players.find((player) => player.id === markerData.ownerId);
     if (!coord || !owner) return;
     const effect = getGuardianTerrainProfile(markerData.ownerStyle, markerData.runeIndex).effect;
-    const mobile = window.matchMedia('(max-width: 699px)').matches;
+    const mobile = this.isCompactViewport;
     const x = (coord.gridX + 0.5) * this.cellSize;
     const y = (coord.gridY + 0.5) * this.cellSize;
-    // The chip stays inside its square, but uses nearly the full cell so its
-    // silhouette survives a phone-sized board. The hit area remains larger.
+    // The chip stays cleanly inside its square while preserving crisp rune legibility on phones.
     const radius = this.cellSize * (mobile ? 0.43 : 0.37);
     const accents: Record<GuardianTerrainEffect, number> = {
-      BOOST: 0x22c55e,
+      BOOST: 0x34d399,
       SHIELD: 0x38bdf8,
       WALL: 0xfacc15,
-      TRAP: 0xef4444,
-      POISON: 0x84cc16,
-      PORTAL: 0xa78bfa,
-      FATALITY: 0xff3158,
+      TRAP: 0xf87171,
+      POISON: 0xa3e635,
+      PORTAL: 0xc084fc,
+      FATALITY: 0xfb7185,
       KILL_TRAP: 0xf97316,
     };
     const accent = accents[effect];
     const container = this.add.container(x, y).setDepth(8);
-    const aura = this.add.circle(0, 0, radius * 1.42, accent, mobile ? 0.22 : 0.18);
-    const plate = this.add.circle(0, 0, radius, effect === 'KILL_TRAP' ? 0x240a08 : 0x08111f, 0.98)
-      .setStrokeStyle(mobile ? 2.5 : 3, accent, 1);
-    const inner = this.add.circle(0, 0, radius * 0.8, accent, effect === 'KILL_TRAP' ? 0.28 : 0.22)
-      .setStrokeStyle(1, effect === 'KILL_TRAP' ? 0xfde047 : 0xfff7dc, effect === 'KILL_TRAP' ? 0.9 : 0.74);
-    const icon = this.drawTerrainIcon(effect, radius * (mobile ? 0.86 : 0.78));
-    const hitArea = this.add.zone(0, 0, Math.max(this.cellSize * 1.15, mobile ? 30 : this.cellSize), this.cellSize * 1.15)
+    const aura = this.add.circle(0, 0, radius * 1.46, accent, mobile ? 0.2 : 0.16);
+    const plateBg = effect === 'KILL_TRAP' ? 0x240a08 : effect === 'FATALITY' ? 0x250814 : 0x091324;
+    const plate = this.add.circle(0, 0, radius, plateBg, 0.96)
+      .setStrokeStyle(mobile ? 2.2 : 2.6, accent, 0.98);
+    const inner = this.add.circle(0, 0, radius * 0.82, accent, effect === 'KILL_TRAP' ? 0.24 : 0.18)
+      .setStrokeStyle(1, effect === 'KILL_TRAP' ? 0xfde047 : 0xfff7dc, 0.62);
+    const gloss = this.add.graphics();
+    gloss.fillStyle(0xffffff, 0.14);
+    gloss.fillEllipse(0, -radius * 0.36, radius * 1.15, radius * 0.42);
+    const icon = this.drawTerrainIcon(effect, radius * (mobile ? 0.88 : 0.8), accent);
+    const hitArea = this.add.zone(0, 0, Math.max(this.cellSize * 1.15, mobile ? 32 : this.cellSize), this.cellSize * 1.15)
       .setInteractive({ useHandCursor: true });
     hitArea.on('pointerdown', () => {
       this.engine.getEvents().emit(GameEventType.POWER_TERRAIN_INSPECTED, {
@@ -1568,118 +1616,156 @@ export class BoardScene extends Phaser.Scene {
         cellIndex: markerData.cellIndex,
       });
     });
-    container.add([aura, plate, inner, icon, hitArea]);
+    container.add([aura, plate, inner, gloss, icon, hitArea]);
     this.boardLayer.add(container);
     this.terrainMarkerVisuals.set(markerData.id, { container, cellIndex: markerData.cellIndex });
     if (animateSpawn) {
       container.setAlpha(0).setScale(0.35);
-      this.tweens.add({ targets: container, alpha: 1, scale: 1, duration: 460, ease: 'Back.easeOut' });
+      this.tweens.add({ targets: container, alpha: 1, scale: 1, duration: 440, ease: 'Back.easeOut' });
       this.spawnPowerRingPulse(x, y, accent);
       AudioService.getInstance().playSfx('powerUse');
       HapticService.getInstance().light();
     }
 
-    const duration = effect === 'FATALITY' ? 560 : effect === 'PORTAL' ? 1250 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 840 : 1500;
+    const duration = effect === 'FATALITY' ? 680 : effect === 'PORTAL' ? 1450 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 980 : 1650;
     this.tweens.add({
       targets: aura,
-      alpha: { from: effect === 'FATALITY' ? 0.24 : 0.1, to: effect === 'FATALITY' ? 0.72 : 0.42 },
-      scale: { from: effect === 'FATALITY' ? 0.78 : 0.86, to: effect === 'FATALITY' ? 1.14 : 1.08 },
+      alpha: { from: effect === 'FATALITY' ? 0.2 : 0.1, to: effect === 'FATALITY' ? 0.56 : 0.36 },
+      scale: { from: effect === 'FATALITY' ? 0.84 : 0.88, to: effect === 'FATALITY' ? 1.1 : 1.07 },
       duration,
       yoyo: true,
       repeat: -1,
-      ease: effect === 'FATALITY' ? 'Sine.easeInOut' : 'Quad.easeInOut',
+      ease: 'Sine.easeInOut',
     });
-    if (effect === 'PORTAL' || effect === 'TRAP') {
-      this.tweens.add({ targets: inner, angle: effect === 'PORTAL' ? 360 : -90, duration, repeat: -1, ease: 'Linear' });
-    }
-    if (effect === 'FATALITY') {
-      this.tweens.add({ targets: icon, scale: { from: 0.88, to: 1.18 }, duration: 560, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (effect === 'PORTAL') {
+      this.tweens.add({ targets: icon, angle: 360, duration: 4800, repeat: -1, ease: 'Linear' });
+    } else if (effect === 'FATALITY') {
+      this.tweens.add({ targets: icon, scale: { from: 0.94, to: 1.12 }, duration: 680, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
   }
 
-  private drawTerrainIcon(effect: GuardianTerrainEffect, size: number): Phaser.GameObjects.Graphics {
+  private drawTerrainIcon(effect: GuardianTerrainEffect, size: number, accent = 0xfff8e8): Phaser.GameObjects.Graphics {
     const icon = this.add.graphics();
-    const white = 0xfff8e8;
-    const line = Math.max(1.8, size * 0.16);
-    icon.lineStyle(line, white, 1);
-    icon.fillStyle(white, 1);
+    const cream = 0xfff8e8;
+    const line = Math.max(1.5, size * 0.14);
     switch (effect) {
       case 'BOOST': {
+        // Dual-tier glowing propulsion chevron + luminous core trail
+        icon.fillStyle(accent, 0.42);
+        icon.fillTriangle(-size * 0.42, size * 0.42, 0, -size * 0.18, size * 0.42, size * 0.42);
+        icon.fillStyle(cream, 0.98);
         icon.fillPoints([
-          new Phaser.Math.Vector2(-size * 0.12, -size * 0.58),
-          new Phaser.Math.Vector2(size * 0.37, -size * 0.09),
-          new Phaser.Math.Vector2(size * 0.08, -size * 0.04),
-          new Phaser.Math.Vector2(size * 0.2, size * 0.52),
-          new Phaser.Math.Vector2(-size * 0.38, size * 0.04),
-          new Phaser.Math.Vector2(-size * 0.05, -size * 0.04),
+          new Phaser.Math.Vector2(0, -size * 0.58),
+          new Phaser.Math.Vector2(size * 0.44, -size * 0.04),
+          new Phaser.Math.Vector2(size * 0.17, -size * 0.04),
+          new Phaser.Math.Vector2(size * 0.17, size * 0.36),
+          new Phaser.Math.Vector2(-size * 0.17, size * 0.36),
+          new Phaser.Math.Vector2(-size * 0.17, -size * 0.04),
+          new Phaser.Math.Vector2(-size * 0.44, -size * 0.04),
         ], true);
+        icon.fillStyle(0xfef08a, 0.96);
+        icon.fillRoundedRect(-size * 0.11, size * 0.42, size * 0.22, size * 0.16, 1);
         break;
       }
       case 'SHIELD': {
+        // Faceted arcane kite shield + crisp check core
         const shield = [
-          new Phaser.Math.Vector2(0, -size * 0.55),
-          new Phaser.Math.Vector2(size * 0.45, -size * 0.38),
-          new Phaser.Math.Vector2(size * 0.37, size * 0.18),
-          new Phaser.Math.Vector2(0, size * 0.55),
-          new Phaser.Math.Vector2(-size * 0.37, size * 0.18),
-          new Phaser.Math.Vector2(-size * 0.45, -size * 0.38),
+          new Phaser.Math.Vector2(0, -size * 0.56),
+          new Phaser.Math.Vector2(size * 0.46, -size * 0.36),
+          new Phaser.Math.Vector2(size * 0.38, size * 0.16),
+          new Phaser.Math.Vector2(0, size * 0.56),
+          new Phaser.Math.Vector2(-size * 0.38, size * 0.16),
+          new Phaser.Math.Vector2(-size * 0.46, -size * 0.36),
         ];
-        icon.fillStyle(white, 0.22).fillPoints(shield, true).strokePoints(shield, true);
-        icon.lineBetween(-size * 0.24, -size * 0.11, -size * 0.04, size * 0.1);
-        icon.lineBetween(-size * 0.04, size * 0.1, size * 0.27, -size * 0.22);
+        icon.fillStyle(accent, 0.36).fillPoints(shield, true);
+        icon.lineStyle(line, cream, 0.98).strokePoints(shield, true);
+        icon.lineStyle(line * 1.05, 0xe0f2fe, 1);
+        icon.lineBetween(-size * 0.21, -size * 0.05, -size * 0.04, size * 0.14);
+        icon.lineBetween(-size * 0.04, size * 0.14, size * 0.25, -size * 0.19);
         break;
       }
       case 'WALL': {
-        const w = size * 0.38, h = size * 0.23;
-        icon.fillStyle(white, 0.3);
-        icon.fillRoundedRect(-w, -h * 1.45, w * 2, h * 0.9, 1).strokeRoundedRect(-w, -h * 1.45, w * 2, h * 0.9, 1);
-        icon.fillRoundedRect(-w, -h * 0.35, w * 0.92, h * 0.9, 1).strokeRoundedRect(-w, -h * 0.35, w * 0.92, h * 0.9, 1);
-        icon.fillRoundedRect(w * 0.08, -h * 0.35, w * 0.92, h * 0.9, 1).strokeRoundedRect(w * 0.08, -h * 0.35, w * 0.92, h * 0.9, 1);
-        icon.lineBetween(0, -h * 1.42, 0, -h * 0.58);
+        // Golden crenellated fortress parapet with central arch
+        icon.fillStyle(accent, 0.38);
+        icon.fillRoundedRect(-size * 0.44, -size * 0.2, size * 0.88, size * 0.66, 2);
+        icon.fillStyle(cream, 0.96);
+        icon.fillRoundedRect(-size * 0.44, -size * 0.42, size * 0.22, size * 0.24, 1);
+        icon.fillRoundedRect(-size * 0.11, -size * 0.42, size * 0.22, size * 0.24, 1);
+        icon.fillRoundedRect(size * 0.22, -size * 0.42, size * 0.22, size * 0.24, 1);
+        icon.lineStyle(line, cream, 0.98);
+        icon.strokeRoundedRect(-size * 0.44, -size * 0.18, size * 0.88, size * 0.62, 2);
+        icon.fillStyle(0x091324, 0.92);
+        icon.fillRoundedRect(-size * 0.14, size * 0.05, size * 0.28, size * 0.38, 2);
         break;
       }
       case 'TRAP': {
-        icon.lineStyle(line * 1.1, white, 1);
-        icon.lineBetween(-size * 0.48, size * 0.35, size * 0.48, size * 0.35);
-        icon.lineBetween(-size * 0.39, size * 0.2, -size * 0.24, -size * 0.32);
-        icon.lineBetween(-size * 0.24, -size * 0.32, -size * 0.08, size * 0.2);
-        icon.lineBetween(-size * 0.08, size * 0.2, size * 0.08, -size * 0.32);
-        icon.lineBetween(size * 0.08, -size * 0.32, size * 0.24, size * 0.2);
-        icon.lineBetween(size * 0.24, size * 0.2, size * 0.39, -size * 0.32);
-        icon.lineBetween(size * 0.39, -size * 0.32, size * 0.48, size * 0.2);
+        // Interlocking steel bear-trap jaws with soft hazard glow
+        icon.fillStyle(accent, 0.3);
+        icon.fillRoundedRect(-size * 0.46, -size * 0.18, size * 0.92, size * 0.5, 3);
+        icon.lineStyle(line * 0.95, cream, 0.98);
+        icon.lineBetween(-size * 0.46, size * 0.34, size * 0.46, size * 0.34);
+        icon.fillStyle(cream, 0.96);
+        [-0.3, -0.1, 0.1, 0.3].forEach((tx) => {
+          icon.fillTriangle(
+            size * (tx - 0.1),
+            size * 0.24,
+            size * tx,
+            -size * 0.28,
+            size * (tx + 0.1),
+            size * 0.24
+          );
+        });
+        icon.fillStyle(0xfef08a, 0.95).fillCircle(0, size * 0.34, size * 0.1);
         break;
       }
       case 'POISON': {
-        icon.fillCircle(0, -size * 0.08, size * 0.35);
-        icon.fillStyle(0x25320d, 1).fillCircle(-size * 0.13, -size * 0.12, size * 0.065).fillCircle(size * 0.13, -size * 0.12, size * 0.065);
-        icon.fillTriangle(-size * 0.12, size * 0.08, size * 0.12, size * 0.08, 0, size * 0.23);
-        icon.fillStyle(white, 1).fillTriangle(-size * 0.35, size * 0.3, -size * 0.1, size * 0.3, -size * 0.27, size * 0.48);
-        icon.fillTriangle(size * 0.1, size * 0.3, size * 0.35, size * 0.3, size * 0.27, size * 0.48);
+        // Toxic alchemical flask with luminous venom core + rising droplet
+        icon.fillStyle(accent, 0.45);
+        icon.fillCircle(0, size * 0.14, size * 0.38);
+        icon.lineStyle(line, cream, 0.98);
+        icon.strokeCircle(0, size * 0.14, size * 0.38);
+        icon.fillStyle(cream, 0.96);
+        icon.fillRoundedRect(-size * 0.14, -size * 0.46, size * 0.28, size * 0.26, 1.5);
+        icon.fillStyle(0xd9f99d, 0.95);
+        icon.fillCircle(-size * 0.12, size * 0.16, size * 0.1);
+        icon.fillCircle(size * 0.14, size * 0.1, size * 0.08);
+        icon.fillCircle(0, -size * 0.56, size * 0.085);
         break;
       }
       case 'PORTAL': {
-        icon.lineStyle(line * 0.8, white, 0.95).strokeCircle(0, 0, size * 0.48);
-        icon.lineStyle(line * 0.8, white, 0.75).strokeCircle(0, 0, size * 0.28);
-        icon.fillStyle(white, 1).fillCircle(size * 0.08, -size * 0.05, size * 0.09);
+        // Counter-sweeping orbital vortex arcs + radiant singularity
+        icon.lineStyle(line * 0.95, 0xf3e8ff, 0.98);
+        icon.beginPath();
+        icon.arc(0, 0, size * 0.48, -0.35, Math.PI * 0.88);
+        icon.strokePath();
+        icon.beginPath();
+        icon.arc(0, 0, size * 0.48, Math.PI - 0.35, Math.PI * 1.88);
+        icon.strokePath();
+        icon.lineStyle(line * 0.8, accent, 0.92);
+        icon.strokeCircle(0, 0, size * 0.28);
+        icon.fillStyle(cream, 1).fillCircle(0, 0, size * 0.12);
         break;
       }
       case 'FATALITY': {
-        icon.lineStyle(line * 1.2, white, 1);
-        icon.lineBetween(-size * 0.38, size * 0.39, size * 0.29, -size * 0.36);
-        icon.lineBetween(-size * 0.29, -size * 0.36, size * 0.38, size * 0.39);
-        icon.lineBetween(-size * 0.48, size * 0.31, -size * 0.25, size * 0.48);
-        icon.lineBetween(size * 0.25, size * 0.48, size * 0.48, size * 0.31);
-        icon.fillCircle(-size * 0.3, -size * 0.34, size * 0.08).fillCircle(size * 0.3, -size * 0.34, size * 0.08);
+        // Crossed executioner blades + ruby guard jewel
+        icon.lineStyle(line * 1.08, cream, 0.98);
+        icon.lineBetween(-size * 0.4, size * 0.4, size * 0.36, -size * 0.36);
+        icon.lineBetween(-size * 0.36, -size * 0.36, size * 0.4, size * 0.4);
+        icon.lineStyle(line * 0.9, 0xfef08a, 0.96);
+        icon.lineBetween(-size * 0.45, size * 0.24, -size * 0.22, size * 0.47);
+        icon.lineBetween(size * 0.22, size * 0.47, size * 0.45, size * 0.24);
+        icon.fillStyle(accent, 1).fillCircle(0, 0, size * 0.13);
+        icon.lineStyle(1, cream, 0.9).strokeCircle(0, 0, size * 0.13);
         break;
       }
       case 'KILL_TRAP': {
-        // Distinct skull/hazard emblem so instant-death runes never read like Fatality swords
-        icon.fillStyle(0xfef08a, 1);
-        icon.fillCircle(0, -size * 0.08, size * 0.34);
-        icon.fillRoundedRect(-size * 0.22, size * 0.12, size * 0.44, size * 0.24, 1.5);
+        // Distinct horned hazard skull emblem (sharp contrast vs Fatality blades)
+        icon.fillStyle(0xfef08a, 0.98);
+        icon.fillCircle(0, -size * 0.08, size * 0.35);
+        icon.fillRoundedRect(-size * 0.21, size * 0.12, size * 0.42, size * 0.26, 2);
         icon.fillStyle(0x240a08, 1);
-        icon.fillCircle(-size * 0.13, -size * 0.1, size * 0.085);
-        icon.fillCircle(size * 0.13, -size * 0.1, size * 0.085);
+        icon.fillCircle(-size * 0.13, -size * 0.1, size * 0.09);
+        icon.fillCircle(size * 0.13, -size * 0.1, size * 0.09);
         icon.fillTriangle(-size * 0.06, size * 0.12, size * 0.06, size * 0.12, 0, size * 0.02);
         icon.lineStyle(Math.max(1.2, line * 0.6), 0x240a08, 1);
         icon.lineBetween(-size * 0.08, size * 0.22, -size * 0.08, size * 0.35);
@@ -2596,104 +2682,114 @@ export class BoardScene extends Phaser.Scene {
   }
 
   private spawnPowerTerrainVfx(effect: GuardianTerrainEffect, x: number, y: number, accent: number): void {
-    const mobile = window.matchMedia('(max-width: 699px)').matches;
-    const scale = mobile ? 0.82 : 1;
+    const mobile = this.isCompactViewport;
+    const scale = mobile ? 0.84 : 1;
     const graphic = this.add.graphics({ x, y });
     graphic.setScale(scale);
     this.effectsLayer.add(graphic);
 
     if (effect === 'BOOST') {
-      graphic.lineStyle(4, 0xfef08a, 1);
+      graphic.lineStyle(6, accent, 0.28);
       [-10, 0, 10].forEach((offset) => {
-        graphic.lineBetween(offset, 13, offset, -11);
+        graphic.lineBetween(offset, 14, offset, -12);
+      });
+      graphic.lineStyle(3, 0xfef08a, 0.96);
+      [-10, 0, 10].forEach((offset) => {
+        graphic.lineBetween(offset, 12, offset, -11);
         graphic.lineBetween(offset - 5, -5, offset, -11);
         graphic.lineBetween(offset + 5, -5, offset, -11);
       });
-      this.tweens.add({ targets: graphic, y: y - 32, alpha: 0, scale: 1.35 * scale, duration: 520, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
+      this.tweens.add({ targets: graphic, y: y - 30, alpha: 0, scale: 1.32 * scale, duration: 540, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
       return;
     }
 
     if (effect === 'SHIELD') {
-      const dome = this.add.circle(x, y, 12, 0x38bdf8, 0.08).setStrokeStyle(3, 0xe0f2fe, 0.98);
-      const inner = this.add.circle(x, y, 6, 0x7dd3fc, 0.14).setStrokeStyle(1.5, accent, 0.94);
-      this.effectsLayer.add([dome, inner]);
-      this.tweens.add({ targets: dome, scale: 2.5, alpha: 0, duration: 510, ease: 'Back.easeOut', onComplete: () => dome.destroy() });
-      this.tweens.add({ targets: inner, scale: 1.5, alpha: 0, duration: 430, ease: 'Quad.easeOut', onComplete: () => inner.destroy() });
+      const outer = this.add.circle(x, y, 14, 0x38bdf8, 0.08).setStrokeStyle(4, accent, 0.42);
+      const dome = this.add.circle(x, y, 11, 0x38bdf8, 0.1).setStrokeStyle(2.4, 0xe0f2fe, 0.96);
+      const inner = this.add.circle(x, y, 6, 0x7dd3fc, 0.16).setStrokeStyle(1.4, accent, 0.92);
+      this.effectsLayer.add([outer, dome, inner]);
+      this.tweens.add({ targets: outer, scale: 2.7, alpha: 0, duration: 560, ease: 'Cubic.easeOut', onComplete: () => outer.destroy() });
+      this.tweens.add({ targets: dome, scale: 2.35, alpha: 0, duration: 500, ease: 'Sine.easeOut', onComplete: () => dome.destroy() });
+      this.tweens.add({ targets: inner, scale: 1.55, alpha: 0, duration: 420, ease: 'Quad.easeOut', onComplete: () => inner.destroy() });
       graphic.destroy();
       return;
     }
 
     if (effect === 'WALL') {
-      graphic.fillStyle(accent, 0.96);
-      graphic.lineStyle(2.5, 0xfff7dc, 0.98);
-      graphic.fillRoundedRect(-16, -15, 11, 30, 3);
-      graphic.strokeRoundedRect(-16, -15, 11, 30, 3);
-      graphic.fillRoundedRect(5, -15, 11, 30, 3);
-      graphic.strokeRoundedRect(5, -15, 11, 30, 3);
-      this.tweens.add({ targets: graphic, scaleY: 1.55 * scale, alpha: 0, duration: 560, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
+      graphic.fillStyle(accent, 0.28);
+      graphic.fillRoundedRect(-19, -18, 16, 36, 5);
+      graphic.fillRoundedRect(3, -18, 16, 36, 5);
+      graphic.fillStyle(accent, 0.88);
+      graphic.lineStyle(2, 0xfff7dc, 0.96);
+      graphic.fillRoundedRect(-16, -15, 11, 30, 4);
+      graphic.strokeRoundedRect(-16, -15, 11, 30, 4);
+      graphic.fillRoundedRect(5, -15, 11, 30, 4);
+      graphic.strokeRoundedRect(5, -15, 11, 30, 4);
+      this.tweens.add({ targets: graphic, scaleY: 1.48 * scale, alpha: 0, duration: 560, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
       return;
     }
 
     if (effect === 'TRAP') {
-      graphic.lineStyle(3.4, 0xfca5a5, 1);
-      graphic.beginPath();
-      graphic.moveTo(-18, -11);
-      graphic.lineTo(-7, -5);
-      graphic.lineTo(-13, 2);
-      graphic.lineTo(0, 5);
-      graphic.lineTo(-5, 14);
-      graphic.moveTo(11, -15);
-      graphic.lineTo(5, -5);
-      graphic.lineTo(17, 1);
-      graphic.lineTo(7, 9);
-      graphic.strokePath();
-      this.tweens.add({ targets: graphic, angle: 18, alpha: 0, scale: 1.5 * scale, duration: 500, ease: 'Quad.easeOut', onComplete: () => graphic.destroy() });
+      graphic.lineStyle(6, accent, 0.28);
+      graphic.lineBetween(-18, 0, 18, 0);
+      graphic.lineStyle(2.8, 0xfecaca, 0.96);
+      graphic.fillStyle(0xfff7dc, 0.9);
+      [-12, 0, 12].forEach((tx) => {
+        graphic.fillTriangle(tx - 4, 9, tx, -9, tx + 4, 9);
+      });
+      this.tweens.add({ targets: graphic, angle: 12, alpha: 0, scale: 1.45 * scale, duration: 480, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
       return;
     }
 
     if (effect === 'POISON') {
-      graphic.fillStyle(0xa3e635, 0.9);
-      graphic.lineStyle(1.5, 0xecfccb, 0.9);
+      graphic.fillStyle(0xa3e635, 0.32);
+      [[-11, 5, 7], [0, -3, 8.5], [11, 7, 6.5]].forEach(([bx, by, radius]) => {
+        graphic.fillCircle(bx, by, radius);
+      });
+      graphic.fillStyle(0xd9f99d, 0.88);
+      graphic.lineStyle(1.4, 0xecfccb, 0.92);
       [[-11, 5, 4], [0, -3, 5], [11, 7, 3.5]].forEach(([bx, by, radius]) => {
         graphic.fillCircle(bx, by, radius);
         graphic.strokeCircle(bx, by, radius);
       });
-      this.tweens.add({ targets: graphic, y: y - 28, angle: 14, alpha: 0, duration: 650, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
+      this.tweens.add({ targets: graphic, y: y - 28, angle: 14, alpha: 0, duration: 640, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
       return;
     }
 
     if (effect === 'PORTAL') {
-      graphic.lineStyle(3, 0xe9d5ff, 1);
+      graphic.lineStyle(5, accent, 0.3);
+      graphic.strokeEllipse(0, 0, 26, 38);
+      graphic.lineStyle(2.4, 0xf3e8ff, 0.96);
       graphic.strokeEllipse(0, 0, 22, 34);
-      graphic.lineStyle(2, accent, 0.96);
+      graphic.lineStyle(1.8, accent, 0.92);
       graphic.strokeEllipse(0, 0, 12, 24);
-      this.tweens.add({ targets: graphic, angle: 360, scale: 1.8 * scale, alpha: 0, duration: 620, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
+      graphic.fillStyle(0xffffff, 0.9).fillCircle(0, 0, 4);
+      this.tweens.add({ targets: graphic, angle: 300, scale: 1.72 * scale, alpha: 0, duration: 620, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
       return;
     }
 
     if (effect === 'KILL_TRAP') {
-      graphic.lineStyle(4, 0xff665c, 1);
-      graphic.lineBetween(-19, -12, -7, -3);
-      graphic.lineTo(-15, 5);
-      graphic.lineTo(-4, 8);
-      graphic.lineTo(-9, 17);
-      graphic.moveTo(17, -16);
-      graphic.lineTo(7, -7);
-      graphic.lineTo(15, 0);
-      graphic.lineTo(6, 8);
-      graphic.strokePath();
-      const flash = this.add.circle(x, y, 8, accent, 0.72).setStrokeStyle(2, 0xfff7dc, 0.96);
+      graphic.lineStyle(7, 0xf97316, 0.34);
+      graphic.lineBetween(-18, -14, 18, 14);
+      graphic.lineBetween(18, -14, -18, 14);
+      graphic.lineStyle(3.2, 0xfef08a, 0.96);
+      graphic.lineBetween(-16, -12, 16, 12);
+      graphic.lineBetween(16, -12, -16, 12);
+      const flash = this.add.circle(x, y, 9, accent, 0.56).setStrokeStyle(2, 0xfff7dc, 0.95);
       this.effectsLayer.add(flash);
-      this.tweens.add({ targets: [graphic, flash], alpha: 0, scale: 1.75 * scale, duration: 430, ease: 'Cubic.easeOut', onComplete: () => { graphic.destroy(); flash.destroy(); } });
+      this.tweens.add({ targets: [graphic, flash], alpha: 0, scale: 1.72 * scale, duration: 460, ease: 'Cubic.easeOut', onComplete: () => { graphic.destroy(); flash.destroy(); } });
       return;
     }
 
-    graphic.lineStyle(5, 0xff3158, 1);
-    graphic.lineBetween(-17, -17, 17, 17);
-    graphic.lineBetween(17, -17, -17, 17);
-    graphic.lineStyle(2, 0xfff7dc, 1);
+    graphic.lineStyle(7, 0xfb7185, 0.36);
+    graphic.lineBetween(-18, -18, 18, 18);
+    graphic.lineBetween(18, -18, -18, 18);
+    graphic.lineStyle(3.4, 0xff3158, 0.98);
+    graphic.lineBetween(-16, -16, 16, 16);
+    graphic.lineBetween(16, -16, -16, 16);
+    graphic.lineStyle(2, 0xfff7dc, 0.94);
     graphic.strokeCircle(0, 0, 20);
-    this.tweens.add({ targets: graphic, angle: 45, scale: 2.1 * scale, alpha: 0, duration: 720, ease: 'Back.easeOut', onComplete: () => graphic.destroy() });
+    this.tweens.add({ targets: graphic, angle: 36, scale: 2.0 * scale, alpha: 0, duration: 660, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
   }
 
   private spawnPowerCallout(x: number, y: number, text: string, colorCss: string, holdMs: number = 980): void {
@@ -3592,7 +3688,7 @@ export class BoardScene extends Phaser.Scene {
     const statuses = [
       ...(piece.shielded ? [{ kind: 'shield', color: 0x38bdf8 }] : []),
       ...(piece.frozen ? [{ kind: 'frozen', color: 0x67e8f9 }] : []),
-      ...(piece.isWall ? [{ kind: 'wall', color: 0xf59e0b }] : []),
+      ...(piece.isWall ? [{ kind: 'wall', color: 0xfacc15 }] : []),
     ];
     if (statuses.length === 0) {
       graphic.setAlpha(0).setVisible(false);
@@ -3602,40 +3698,48 @@ export class BoardScene extends Phaser.Scene {
     // Inverse-scale the badge so the status stays legible when the board is
     // reduced to a phone viewport, while the guardian art itself scales down.
     const inverseScale = 1 / Math.max(0.42, targetScale);
-    const radius = 13;
-    const spacing = 27;
+    const radius = 13.5;
+    const spacing = 28;
     const badgeY = -Math.max(50, this.cellSize * 1.05);
     graphic.setPosition(0, 0).setScale(inverseScale).setVisible(true).setAlpha(1);
     statuses.forEach((status, index) => {
       const cx = (index - (statuses.length - 1) / 2) * spacing;
       const cy = badgeY;
-      graphic.fillStyle(0x071326, 0.98).fillCircle(cx, cy, radius);
-      graphic.lineStyle(2.1, status.color, 1).strokeCircle(cx, cy, radius);
-      graphic.lineStyle(1.45, 0xfff7dc, 0.98);
+      graphic.fillStyle(status.color, 0.2).fillCircle(cx, cy, radius + 2.5);
+      graphic.fillStyle(0x071326, 0.96).fillCircle(cx, cy, radius);
+      graphic.lineStyle(2, status.color, 0.98).strokeCircle(cx, cy, radius);
+      graphic.lineStyle(1, 0xffffff, 0.22).strokeCircle(cx, cy, radius - 2.2);
+      graphic.lineStyle(1.4, 0xfff7dc, 0.98);
       if (status.kind === 'shield') {
         const points = [
           new Phaser.Math.Vector2(cx, cy - 8),
-          new Phaser.Math.Vector2(cx + 6, cy - 5),
+          new Phaser.Math.Vector2(cx + 6.2, cy - 5),
           new Phaser.Math.Vector2(cx + 5, cy + 2),
           new Phaser.Math.Vector2(cx, cy + 8),
           new Phaser.Math.Vector2(cx - 5, cy + 2),
-          new Phaser.Math.Vector2(cx - 6, cy - 5),
+          new Phaser.Math.Vector2(cx - 6.2, cy - 5),
         ];
-        graphic.fillStyle(status.color, 0.34).fillPoints(points, true).strokePoints(points, true);
-        graphic.lineBetween(cx - 3, cy, cx - 0.5, cy + 2.5);
-        graphic.lineBetween(cx - 0.5, cy + 2.5, cx + 4, cy - 3);
+        graphic.fillStyle(status.color, 0.36).fillPoints(points, true).strokePoints(points, true);
+        graphic.lineStyle(1.5, 0xe0f2fe, 1);
+        graphic.lineBetween(cx - 2.8, cy, cx - 0.4, cy + 2.4);
+        graphic.lineBetween(cx - 0.4, cy + 2.4, cx + 3.8, cy - 2.6);
       } else if (status.kind === 'frozen') {
+        graphic.fillStyle(0x67e8f9, 0.26).fillCircle(cx, cy, 5.2);
         for (let branch = 0; branch < 3; branch++) {
           const angle = (branch * Math.PI) / 3;
-          const dx = Math.cos(angle) * 7;
-          const dy = Math.sin(angle) * 7;
+          const dx = Math.cos(angle) * 7.2;
+          const dy = Math.sin(angle) * 7.2;
           graphic.lineBetween(cx - dx, cy - dy, cx + dx, cy + dy);
         }
+        graphic.fillStyle(0xffffff, 0.98).fillCircle(cx, cy, 2.2);
       } else {
-        graphic.fillStyle(status.color, 0.52);
-        graphic.fillRoundedRect(cx - 7, cy - 6, 6, 5, 1).strokeRoundedRect(cx - 7, cy - 6, 6, 5, 1);
-        graphic.fillRoundedRect(cx + 1, cy - 6, 6, 5, 1).strokeRoundedRect(cx + 1, cy - 6, 6, 5, 1);
-        graphic.fillRoundedRect(cx - 3, cy + 1, 6, 5, 1).strokeRoundedRect(cx - 3, cy + 1, 6, 5, 1);
+        graphic.fillStyle(status.color, 0.46);
+        graphic.fillRoundedRect(cx - 6.5, cy - 5.5, 13, 11, 2).strokeRoundedRect(cx - 6.5, cy - 5.5, 13, 11, 2);
+        graphic.fillStyle(0xfff7dc, 0.96);
+        graphic.fillRoundedRect(cx - 6.5, cy - 7.5, 3.2, 2.6, 0.8);
+        graphic.fillRoundedRect(cx - 1.6, cy - 7.5, 3.2, 2.6, 0.8);
+        graphic.fillRoundedRect(cx + 3.3, cy - 7.5, 3.2, 2.6, 0.8);
+        graphic.fillStyle(0x071326, 0.92).fillRoundedRect(cx - 2.2, cy - 0.5, 4.4, 6, 1.5);
       }
     });
   }
@@ -3773,7 +3877,7 @@ export class BoardScene extends Phaser.Scene {
     this.fatalityVignetteLayer.add(vignette);
     this.fatalityVignette = vignette;
 
-    const mobile = window.matchMedia('(max-width: 699px)').matches;
+    const mobile = this.isCompactViewport;
     const targetAlpha = sequence.reduced
       ? 0.42
       : mobile
@@ -3954,7 +4058,7 @@ export class BoardScene extends Phaser.Scene {
   ): void {
     // On mobile the slim top banner card already shows the Fatality name cleanly;
     // skipping the zoomed in-canvas duplicate prevents text from covering the attacker.
-    if (window.matchMedia('(max-width: 699px)').matches) return;
+    if (this.isCompactViewport) return;
     const localized = getLocalizedGuardian(guardian.id);
     const callout = this.trackFatalityNode(
       this.add.text(ix, iy - 92, `${localized.fatalityName.toUpperCase()}!`, {
@@ -4496,17 +4600,17 @@ export class BoardScene extends Phaser.Scene {
     reduced: boolean
   ): void {
     const targetLayer = this.fatalityStageLayer;
-    const mobile = window.matchMedia('(max-width: 699px)').matches;
+    const mobile = this.isCompactViewport;
     const detailScale = mobile ? 0.48 : 0.88;
     const flash = this.trackFatalityNode(
-      this.add.image(x, y - 10, 'ludo-fx-spark').setTint(0xffffff).setScale(2).setAlpha(mobile ? 0.42 : 0.55)
+      this.add.image(x, y - 10, 'ludo-fx-spark').setTint(0xffffff).setScale(2).setAlpha(mobile ? 0.36 : 0.5)
     );
     targetLayer.add(flash);
     this.tweens.add({
       targets: flash,
-      scale: reduced ? 5 : mobile ? 7 : 9,
+      scale: reduced ? 5 : mobile ? 6.5 : 8.5,
       alpha: 0,
-      duration: Math.round(200 / speed),
+      duration: Math.round(220 / speed),
       ease: 'Quad.easeOut',
       onComplete: () => flash.destroy(),
     });
@@ -4518,25 +4622,26 @@ export class BoardScene extends Phaser.Scene {
 
     const id = guardian.id;
     if (id === 'chrono-scarab') {
-      const beam = this.trackFatalityNode(this.add.rectangle(x - 36, y - 20, 150, 14, 0x7dd3fc, 0.95));
-      beam.setAngle(18);
-      beam.setStrokeStyle(2, 0xfde68a, 1);
-      targetLayer.add(beam);
+      const auraBeam = this.trackFatalityNode(this.add.ellipse(x - 36, y - 20, 158, 22, 0x38bdf8, 0.28));
+      const beam = this.trackFatalityNode(this.add.ellipse(x - 36, y - 20, 148, 10, 0xe0f2fe, 0.92));
+      auraBeam.setAngle(18);
+      beam.setAngle(18).setStrokeStyle(1.4, 0xfde68a, 0.9);
+      targetLayer.add([auraBeam, beam]);
       this.tweens.add({
-        targets: beam,
-        scaleX: 1.45,
-        scaleY: 0.15,
+        targets: [auraBeam, beam],
+        scaleX: 1.48,
+        scaleY: 0.2,
         alpha: 0,
-        duration: Math.round(480 / speed),
-        ease: 'Quad.easeOut',
+        duration: Math.round(500 / speed),
+        ease: 'Sine.easeOut',
       });
 
-      for (let i = 0; i < Math.ceil(16 * detailScale); i++) {
-        const gear = this.trackFatalityNode(this.add.circle(x, y - 10, Phaser.Math.Between(5, 8), 0xeab308, 1));
-        gear.setStrokeStyle(2, 0x38bdf8, 0.95);
+      for (let i = 0; i < Math.ceil(14 * detailScale); i++) {
+        const gear = this.trackFatalityNode(this.add.circle(x, y - 10, Phaser.Math.Between(4, 7), 0xfacc15, 0.94));
+        gear.setStrokeStyle(1.8, 0x38bdf8, 0.92);
         targetLayer.add(gear);
-        const rad = Phaser.Math.DegToRad(i * 22.5 + Phaser.Math.Between(-5, 5));
-        const dist = Phaser.Math.Between(65, 150);
+        const rad = Phaser.Math.DegToRad(i * 25 + Phaser.Math.Between(-5, 5));
+        const dist = Phaser.Math.Between(65, 145);
         this.tweens.add({
           targets: gear,
           x: x + Math.cos(rad) * dist,
@@ -4544,115 +4649,117 @@ export class BoardScene extends Phaser.Scene {
           scale: 0.2,
           alpha: 0,
           duration: Math.round(620 / speed),
-          ease: 'Quad.easeOut',
+          ease: 'Sine.easeOut',
         });
       }
-      this.spawnRadialBurst(x, y, Math.ceil(26 * detailScale), [0x38bdf8, 0xe0f2fe, 0xfacc15, 0xffffff], 150, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(24 * detailScale), [0x38bdf8, 0xe0f2fe, 0xfacc15, 0xffffff], 145, speed, targetLayer);
     } else if (id === 'void-leviathan') {
       [0x0f766e, 0x2dd4bf, 0x67e8f9].forEach((cHex, idx) => {
-        const swirl = this.trackFatalityNode(this.add.circle(x, y, 18 + idx * 6, cHex, 0.18));
-        swirl.setStrokeStyle(5 - idx, cHex, 0.95);
+        const swirl = this.trackFatalityNode(this.add.circle(x, y, 18 + idx * 6, cHex, 0.16));
+        swirl.setStrokeStyle(4 - idx * 0.6, cHex, 0.92);
         targetLayer.add(swirl);
         this.tweens.add({
           targets: swirl,
-          scale: 5.5 + idx * 0.9,
+          scale: 5.4 + idx * 0.85,
           alpha: 0,
-          duration: Math.round((540 + idx * 120) / speed),
+          duration: Math.round((560 + idx * 120) / speed),
           ease: 'Cubic.easeOut',
         });
       });
-      this.spawnRadialBurst(x, y, Math.ceil(30 * detailScale), [0x2dd4bf, 0xa5f3fc, 0x0e7490, 0x0f172a], 155, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(26 * detailScale), [0x2dd4bf, 0xa5f3fc, 0x0e7490, 0x0f172a], 150, speed, targetLayer);
     } else if (id === 'solar-phoenix') {
       [0xf97316, 0xfacc15].forEach((cHex, idx) => {
-        const ring = this.trackFatalityNode(this.add.image(x, y, 'ludo-fx-ring').setTint(cHex).setScale(0.9).setAlpha(0.96));
+        const ring = this.trackFatalityNode(this.add.image(x, y, 'ludo-fx-ring').setTint(cHex).setScale(0.9).setAlpha(0.94));
         targetLayer.add(ring);
         this.tweens.add({
           targets: ring,
           scale: 4.8 + idx * 1.1,
           alpha: 0,
-          duration: Math.round((500 + idx * 130) / speed),
+          duration: Math.round((520 + idx * 130) / speed),
           ease: 'Cubic.easeOut',
         });
       });
-      for (let i = 0; i < Math.ceil(20 * detailScale); i++) {
+      for (let i = 0; i < Math.ceil(18 * detailScale); i++) {
         const ember = this.trackFatalityNode(
           this.add
-            .image(x + Phaser.Math.Between(-40, 40), y + 8, 'ludo-fx-spark')
+            .image(x + Phaser.Math.Between(-38, 38), y + 8, 'ludo-fx-spark')
             .setTint(i % 2 === 0 ? 0xf97316 : 0xfde047)
-            .setScale(Phaser.Math.FloatBetween(0.65, 1.3))
+            .setScale(Phaser.Math.FloatBetween(0.6, 1.25))
         );
         targetLayer.add(ember);
         this.tweens.add({
           targets: ember,
-          y: y - Phaser.Math.Between(95, 175),
-          x: ember.x + Phaser.Math.Between(-30, 30),
+          y: y - Phaser.Math.Between(90, 168),
+          x: ember.x + Phaser.Math.Between(-28, 28),
           alpha: 0,
           scale: 0.2,
-          duration: Math.round(Phaser.Math.Between(540, 860) / speed),
-          ease: 'Quad.easeOut',
+          duration: Math.round(Phaser.Math.Between(540, 840) / speed),
+          ease: 'Sine.easeOut',
         });
       }
-      this.spawnRadialBurst(x, y, Math.ceil(30 * detailScale), [0xff3b00, 0xf97316, 0xfacc15, 0xffffff], 160, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(26 * detailScale), [0xff3b00, 0xf97316, 0xfacc15, 0xffffff], 155, speed, targetLayer);
     } else if (id === 'shadow-oni') {
       (mobile ? [-22, 22] : [-32, 0, 32]).forEach((deg) => {
-        const bolt = this.trackFatalityNode(this.add.rectangle(x, y - 42, 8, 148, 0xd8b4fe, 0.96));
-        bolt.setAngle(deg);
-        bolt.setStrokeStyle(2, 0x7e22ce, 1);
-        targetLayer.add(bolt);
+        const glow = this.trackFatalityNode(this.add.ellipse(x, y - 42, 16, 148, 0x9333ea, 0.28));
+        const bolt = this.trackFatalityNode(this.add.ellipse(x, y - 42, 6.5, 140, 0xe9d5ff, 0.94));
+        glow.setAngle(deg);
+        bolt.setAngle(deg).setStrokeStyle(1.4, 0xa855f7, 0.95);
+        targetLayer.add([glow, bolt]);
         this.tweens.add({
-          targets: bolt,
-          scaleX: 0.1,
+          targets: [glow, bolt],
+          scaleX: 0.12,
           alpha: 0,
-          duration: Math.round(460 / speed),
-          ease: 'Quad.easeOut',
+          duration: Math.round(480 / speed),
+          ease: 'Sine.easeOut',
         });
       });
-      const crack = this.trackFatalityNode(this.add.circle(x, y + 4, 20, 0x9333ea, 0.28));
-      crack.setStrokeStyle(5, 0xe9d5ff, 1);
+      const crack = this.trackFatalityNode(this.add.circle(x, y + 4, 20, 0x9333ea, 0.24));
+      crack.setStrokeStyle(4.2, 0xe9d5ff, 0.96);
       targetLayer.add(crack);
       this.tweens.add({
         targets: crack,
-        scale: 5.4,
+        scale: 5.2,
         alpha: 0,
         duration: Math.round(540 / speed),
-        ease: 'Quad.easeOut',
+        ease: 'Cubic.easeOut',
       });
-      this.spawnRadialBurst(x, y, Math.ceil(28 * detailScale), [0xa855f7, 0xe9d5ff, 0x22c55e, 0x64748b], 155, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(24 * detailScale), [0xa855f7, 0xe9d5ff, 0x22c55e, 0x64748b], 150, speed, targetLayer);
     } else if (id === 'astral-golem') {
-      const gravPulse = this.trackFatalityNode(this.add.circle(x, y - 6, 82, 0xa855f7, 0.24));
-      gravPulse.setStrokeStyle(4, 0xe9d5ff, 0.95);
+      const gravPulse = this.trackFatalityNode(this.add.circle(x, y - 6, 80, 0xa855f7, 0.22));
+      gravPulse.setStrokeStyle(3.6, 0xe9d5ff, 0.94);
       targetLayer.add(gravPulse);
       this.tweens.add({
         targets: gravPulse,
-        scale: 0.18,
+        scale: 0.2,
         duration: Math.round(240 / speed),
-        ease: 'Quad.easeIn',
+        ease: 'Sine.easeIn',
         onComplete: () => {
           if (!gravPulse.scene) return;
           gravPulse.destroy();
-          for (let i = 0; i < (mobile ? 10 : 18); i++) {
+          const shardCount = mobile ? 9 : 16;
+          for (let i = 0; i < shardCount; i++) {
             const shard = this.trackFatalityNode(
-              this.add.rectangle(
+              this.add.polygon(
                 x,
                 y,
-                Phaser.Math.Between(6, 11),
-                Phaser.Math.Between(12, 22),
-                Phaser.Utils.Array.GetRandom([0xffffff, 0xc084fc, 0x9333ea, 0xe9d5ff])
+                [0, -10, 6, 0, 0, 10, -6, 0],
+                Phaser.Utils.Array.GetRandom([0xffffff, 0xc084fc, 0x9333ea, 0xe9d5ff]),
+                0.92
               )
             );
-            shard.setAngle(i * 20);
+            shard.setAngle(i * (360 / shardCount));
             targetLayer.add(shard);
-            const rad = Phaser.Math.DegToRad(i * 20 + Phaser.Math.Between(-8, 8));
-            const dist = Phaser.Math.Between(64, 155);
+            const rad = Phaser.Math.DegToRad(i * (360 / shardCount) + Phaser.Math.Between(-8, 8));
+            const dist = Phaser.Math.Between(62, 148);
             this.tweens.add({
               targets: shard,
               x: x + Math.cos(rad) * dist,
               y: y + Math.sin(rad) * dist,
-              angle: shard.angle + 240,
-              scale: 0.15,
+              angle: shard.angle + 220,
+              scale: 0.2,
               alpha: 0,
-              duration: Math.round(600 / speed),
-              ease: 'Quad.easeOut',
+              duration: Math.round(580 / speed),
+              ease: 'Sine.easeOut',
             });
           }
         },
@@ -4660,18 +4767,18 @@ export class BoardScene extends Phaser.Scene {
     } else {
       // venomous-wyrm
       [0x84cc16, 0x4ade80].forEach((cHex, idx) => {
-        const acidRing = this.trackFatalityNode(this.add.circle(x, y, 16, cHex, 0.28));
-        acidRing.setStrokeStyle(4.5 - idx, 0xd9f99d, 1);
+        const acidRing = this.trackFatalityNode(this.add.circle(x, y, 16, cHex, 0.24));
+        acidRing.setStrokeStyle(4 - idx * 0.8, 0xd9f99d, 0.96);
         targetLayer.add(acidRing);
         this.tweens.add({
           targets: acidRing,
-          scale: 5.2 + idx * 1.1,
+          scale: 5.1 + idx * 1.0,
           alpha: 0,
-          duration: Math.round((500 + idx * 110) / speed),
-          ease: 'Quad.easeOut',
+          duration: Math.round((520 + idx * 110) / speed),
+          ease: 'Sine.easeOut',
         });
       });
-      this.spawnRadialBurst(x, y, Math.ceil(28 * detailScale), [0x84cc16, 0xbef264, 0x22c55e, 0xd9f99d], 150, speed, targetLayer);
+      this.spawnRadialBurst(x, y, Math.ceil(24 * detailScale), [0x84cc16, 0xbef264, 0x22c55e, 0xd9f99d], 148, speed, targetLayer);
     }
   }
 
@@ -4860,7 +4967,7 @@ export class BoardScene extends Phaser.Scene {
     layer?: Phaser.GameObjects.Container
   ): void {
     const targetLayer = layer ?? this.effectsLayer;
-    const mobile = window.matchMedia('(max-width: 699px)').matches;
+    const mobile = this.isCompactViewport;
     const particleCount = mobile && targetLayer === this.fatalityStageLayer ? Math.max(6, Math.ceil(count * 0.55)) : count;
     for (let i = 0; i < particleCount; i++) {
       const spark = this.add
@@ -5148,6 +5255,141 @@ export class BoardScene extends Phaser.Scene {
       repeat: -1,
       duration: 1100,
       ease: 'Sine.easeInOut',
+    });
+  }
+
+  private clearDebugPreviewNodes(): void {
+    if (this.debugPreviewTimer) {
+      this.debugPreviewTimer.remove(false);
+      this.debugPreviewTimer = undefined;
+    }
+    this.debugPreviewNodes.forEach((node) => {
+      this.tweens.killTweensOf(node);
+      if (node.scene) node.destroy();
+    });
+    this.debugPreviewNodes = [];
+  }
+
+  public debugPreviewPowerTerrainEffects(selectedEffect: GuardianTerrainEffect | 'ALL' = 'ALL'): void {
+    this.clearDebugPreviewNodes();
+    const effects: GuardianTerrainEffect[] =
+      selectedEffect === 'ALL'
+        ? ['BOOST', 'SHIELD', 'WALL', 'TRAP', 'POISON', 'PORTAL', 'FATALITY', 'KILL_TRAP']
+        : [selectedEffect];
+
+    const accents: Record<GuardianTerrainEffect, number> = {
+      BOOST: 0x34d399,
+      SHIELD: 0x38bdf8,
+      WALL: 0xfacc15,
+      TRAP: 0xf87171,
+      POISON: 0xa3e635,
+      PORTAL: 0xc084fc,
+      FATALITY: 0xfb7185,
+      KILL_TRAP: 0xf97316,
+    };
+
+    const sampleCells = [3, 5, 8, 16, 21, 29, 34, 44];
+    const radius = this.cellSize * (this.isCompactViewport ? 0.43 : 0.37);
+
+    effects.forEach((effect, idx) => {
+      const cellIdx = selectedEffect === 'ALL' ? sampleCells[idx % sampleCells.length] : 22;
+      const coord = MAIN_PATH_GRID_COORDS[cellIdx] ?? MAIN_PATH_GRID_COORDS[0];
+      const x = (coord.gridX + 0.5) * this.cellSize;
+      const y = (coord.gridY + 0.5) * this.cellSize;
+      const accent = accents[effect];
+
+      const chip = this.add.container(x, y).setDepth(32);
+      const aura = this.add.circle(0, 0, radius * 1.48, accent, 0.24);
+      const plateBg = effect === 'KILL_TRAP' ? 0x240a08 : effect === 'FATALITY' ? 0x250814 : 0x091324;
+      const plate = this.add.circle(0, 0, radius, plateBg, 0.96).setStrokeStyle(2.4, accent, 0.98);
+      const inner = this.add.circle(0, 0, radius * 0.82, accent, 0.22).setStrokeStyle(1, 0xfff7dc, 0.65);
+      const icon = this.drawTerrainIcon(effect, radius * 0.86, accent);
+      chip.add([aura, plate, inner, icon]);
+      this.effectsLayer.add(chip);
+      this.debugPreviewNodes.push(chip);
+
+      chip.setScale(0.4).setAlpha(0);
+      this.tweens.add({
+        targets: chip,
+        scale: 1,
+        alpha: 1,
+        duration: 320,
+        delay: idx * 70,
+        ease: 'Back.easeOut',
+      });
+
+      this.time.delayedCall(120 + idx * 110, () => {
+        if (!this.scene.isActive()) return;
+        this.spawnPowerRingPulse(x, y, accent);
+        this.spawnPowerTerrainVfx(effect, x, y, accent);
+      });
+    });
+
+    this.debugPreviewTimer = this.time.delayedCall(3400, () => {
+      this.clearDebugPreviewNodes();
+    });
+  }
+
+  public debugPreviewGuardianAnimation(styleId: PieceStyleId, animState: AnimationState): void {
+    this.clearDebugPreviewNodes();
+    const gid = normalizeGuardianId(styleId);
+    const visual =
+      Array.from(this.pieceVisuals.values()).find((v) => normalizeGuardianId(v.styleId) === gid) ??
+      Array.from(this.pieceVisuals.values())[0];
+    if (!visual) return;
+
+    const prevStyle = visual.styleId;
+    const prevState = visual.activeAnimState ?? this.getRestingAnimationState(visual.pieceId);
+    const prevScale = visual.container.scaleX;
+    const targetH = this.getTargetHeightForState(gid, animState === 'offArena' ? PieceState.BASE : PieceState.BOARD);
+
+    visual.styleId = styleId;
+    this.reparentToLayer(visual.container, this.piecesLayer);
+    this.tweens.killTweensOf(visual.container);
+    this.tweens.killTweensOf(visual.pawnBody);
+
+    this.setPieceAnimationState(visual, animState, targetH, true, {
+      loopOverride: animState === 'moveTile' ? 2 : animState === 'allyJubilee' || animState === 'fatality' ? 0 : undefined,
+    });
+
+    const guardian = getGuardianConfig(styleId);
+    this.spawnPowerRingPulse(visual.container.x, visual.container.y, guardian.corPrimariaHex);
+
+    if (animState === 'fatality') {
+      this.spawnGuardianElementalVFX(visual.container.x, visual.container.y, guardian, 1, false);
+    } else if (animState === 'moveTile') {
+      const shiftX = visual.container.x < this.boardSize * 0.5 ? 24 : -24;
+      this.tweens.add({
+        targets: visual.container,
+        x: visual.restX + shiftX,
+        yoyo: true,
+        duration: 460,
+        ease: 'Sine.easeInOut',
+      });
+    } else if (animState === 'allyJubilee') {
+      this.tweens.add({
+        targets: visual.pawnBody,
+        y: -14,
+        scaleX: 1.14,
+        scaleY: 1.14,
+        yoyo: true,
+        duration: 380,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
+    this.debugPreviewTimer = this.time.delayedCall(1900, () => {
+      if (!visual.container.scene) return;
+      visual.styleId = prevStyle;
+      visual.container.setPosition(visual.restX, visual.restY);
+      visual.container.setScale(prevScale);
+      const origGid = normalizeGuardianId(prevStyle);
+      this.setPieceAnimationState(
+        visual,
+        prevState,
+        this.getTargetHeightForState(origGid, prevState === 'offArena' ? PieceState.BASE : PieceState.BOARD),
+        true
+      );
     });
   }
 }

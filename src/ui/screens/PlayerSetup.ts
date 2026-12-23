@@ -110,6 +110,24 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   const isTournamentMode = mode === 'Tournament';
   const showFatalityDetails = mode !== 'Power' && mode !== 'Tournament';
 
+  const HUMAN_ICON_SVG = `
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="8" r="4"/>
+      <path d="M5 20a7 7 0 0 1 14 0"/>
+    </svg>
+  `;
+  const BOT_ICON_SVG = `
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="4" y="7" width="16" height="12" rx="3"/>
+      <path d="M12 3v4"/>
+      <circle cx="9.5" cy="13" r="1.2" fill="currentColor"/>
+      <circle cx="14.5" cy="13" r="1.2" fill="currentColor"/>
+    </svg>
+  `;
+
+  const renderCountPips = (count: number) =>
+    Array.from({ length: count }, () => '<span class="count-tab-pip" aria-hidden="true"></span>').join('');
+
   container.innerHTML = `
     <header class="screen-top-nav">
       <button class="btn-icon" id="btn-setup-back" aria-label="${t('back')}">
@@ -127,10 +145,13 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     <main class="setup-scroll-container">
       <section class="setup-section">
         <label class="setup-section-title">${t('setupParticipants')}</label>
-        <div class="player-count-tabs" id="player-count-tabs">
-          <button class="count-tab-btn" data-count="2">${t('setupPlayersCount', { count: 2 })}</button>
-          <button class="count-tab-btn" data-count="3">${t('setupPlayersCount', { count: 3 })}</button>
-          <button class="count-tab-btn active" data-count="4">${t('setupPlayersCount', { count: 4 })}</button>
+        <div class="player-count-tabs" id="player-count-tabs" role="group" aria-label="${t('setupParticipants')}">
+          ${([2, 3, 4] as const).map((cnt) => `
+            <button type="button" class="count-tab-btn ${cnt === playerCount ? 'active' : ''}" data-count="${cnt}" aria-pressed="${cnt === playerCount}">
+              <span class="count-tab-pips">${renderCountPips(cnt)}</span>
+              <span class="count-tab-text">${t('setupPlayersCount', { count: cnt })}</span>
+            </button>
+          `).join('')}
         </div>
       </section>
 
@@ -216,29 +237,31 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     activeColors.forEach((color, idx) => {
       const slot = slotConfigs[color];
       const guardianLoc = getLocalizedGuardian(slot.pieceStyle);
-      const slotCard = document.createElement('div');
-      slotCard.className = 'slot-card slot-card-expanded';
+      const isHuman = slot.type === 'HUMAN';
+      const botLockedHuman = isTournamentMode && idx === 0;
+      const seatCard = document.createElement('div');
+      seatCard.className = `slot-card slot-card-expanded ${isHuman ? 'is-human-seat' : 'is-bot-seat'}`;
 
-      const typeOptionsHtml = isTournamentMode
-        ? idx === 0
-          ? `<option value="HUMAN" selected>${t('setupHuman')}</option>`
-          : `
-            <option value="BOT_EASY" ${slot.type === 'BOT_EASY' ? 'selected' : ''}>${t('setupBotEasy')}</option>
-            <option value="BOT_NORMAL" ${slot.type === 'BOT_NORMAL' ? 'selected' : ''}>${t('setupBotNormal')}</option>
-            <option value="BOT_HARD" ${slot.type === 'BOT_HARD' ? 'selected' : ''}>${t('setupBotHard')}</option>
-          `
-        : `
-            <option value="HUMAN" ${slot.type === 'HUMAN' ? 'selected' : ''}>${t('setupHuman')}</option>
-            <option value="BOT_EASY" ${slot.type === 'BOT_EASY' ? 'selected' : ''}>${t('setupBotEasy')}</option>
-            <option value="BOT_NORMAL" ${slot.type === 'BOT_NORMAL' ? 'selected' : ''}>${t('setupBotNormal')}</option>
-            <option value="BOT_HARD" ${slot.type === 'BOT_HARD' ? 'selected' : ''}>${t('setupBotHard')}</option>
-          `;
+      const difficulties: Array<{ type: PlayerType; label: string }> = [
+        { type: 'BOT_EASY', label: t('setupDifficultyEasy') },
+        { type: 'BOT_NORMAL', label: t('setupDifficultyNormal') },
+        { type: 'BOT_HARD', label: t('setupDifficultyHard') },
+      ];
 
-      slotCard.innerHTML = `
+      seatCard.innerHTML = `
         <div class="slot-main-row">
-          <div class="slot-creature-hero-box" style="--team-color: ${getSlotAccentHex(slot)};" title="${guardianLoc.name}">
+          <button
+            type="button"
+            class="slot-creature-hero-box"
+            style="--team-color: ${getSlotAccentHex(slot)};"
+            title="${t('setupChangeGuardianLabel', { name: guardianLoc.name })}"
+            aria-label="${t('setupChangeGuardianLabel', { name: guardianLoc.name })}"
+          >
             <img class="slot-creature-hero-img" src="${getCreatureHeroPath(slot.pieceStyle)}" alt="${guardianLoc.name}" />
-          </div>
+            <span class="slot-hero-edit-dot" aria-hidden="true">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 14.6 9.4 22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2Z"/></svg>
+            </span>
+          </button>
           <div class="slot-details">
             <div class="slot-header-row">
               <span class="slot-color-pip-mini" style="background: ${getSlotAccentHex(slot)};"></span>
@@ -251,14 +274,39 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
             </span>` : ''}
           </div>
           <div class="slot-controls-col">
-            <select class="slot-select slot-type-select" aria-label="${t('setupPlayerTypeLabel')}" ${
-              isTournamentMode && idx === 0 ? 'disabled' : ''
-            }>
-              ${typeOptionsHtml}
-            </select>
-            <button type="button" class="slot-guardian-picker-btn" aria-label="${t('setupSelectGuardian')}: ${guardianLoc.name}" title="${t('setupSelectGuardian')}">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 14.6 9.4 22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2Z"/></svg>
-            </button>
+            <div class="slot-type-switch" role="group" aria-label="${t('setupPlayerTypeLabel')}">
+              <button
+                type="button"
+                class="slot-type-btn ${isHuman ? 'active' : ''}"
+                data-seat-kind="HUMAN"
+                aria-pressed="${isHuman}"
+              >
+                ${HUMAN_ICON_SVG}
+                <span>${t('setupHuman')}</span>
+              </button>
+              <button
+                type="button"
+                class="slot-type-btn ${!isHuman ? 'active' : ''}"
+                data-seat-kind="BOT"
+                aria-pressed="${!isHuman}"
+                ${botLockedHuman ? 'disabled' : ''}
+              >
+                ${BOT_ICON_SVG}
+                <span>${t('bot')}</span>
+              </button>
+            </div>
+            ${!isHuman ? `
+              <div class="slot-bot-diff-bar" role="group" aria-label="${t('setupBotDifficultyLabel')}">
+                ${difficulties.map((d) => `
+                  <button
+                    type="button"
+                    class="slot-diff-btn ${slot.type === d.type ? 'active' : ''}"
+                    data-bot-diff="${d.type}"
+                    aria-pressed="${slot.type === d.type}"
+                  >${d.label}</button>
+                `).join('')}
+              </div>
+            ` : ''}
           </div>
         </div>
 
@@ -280,7 +328,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         </div>
       `;
 
-      const nameInput = slotCard.querySelector('.slot-name-input') as HTMLInputElement;
+      const nameInput = seatCard.querySelector('.slot-name-input') as HTMLInputElement;
       nameInput.addEventListener('change', (e) => {
         const inputEl = e.target as HTMLInputElement;
         let nextName = inputEl.value.trim();
@@ -307,9 +355,9 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         }
       });
 
-      const typeSelect = slotCard.querySelector('.slot-type-select') as HTMLSelectElement;
-      typeSelect.addEventListener('change', (e) => {
-        slot.type = (e.target as HTMLSelectElement).value as PlayerType;
+      const applySeatType = (nextType: PlayerType) => {
+        if (slot.type === nextType) return;
+        slot.type = nextType;
         if (slot.type === 'HUMAN' && containsBotWord(slot.name)) {
           slot.name = '';
           slot.customName = false;
@@ -321,15 +369,33 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         audio.playSfx('button');
         haptic.light();
         renderSlots();
+      };
+
+      seatCard.querySelectorAll<HTMLButtonElement>('.slot-type-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const kind = btn.dataset.seatKind;
+          if (kind === 'HUMAN') {
+            applySeatType('HUMAN');
+          } else if (kind === 'BOT' && !botLockedHuman) {
+            applySeatType(slot.type === 'HUMAN' ? 'BOT_NORMAL' : slot.type);
+          }
+        });
       });
 
-      slotCard.querySelector('.slot-guardian-picker-btn')?.addEventListener('click', () => {
+      seatCard.querySelectorAll<HTMLButtonElement>('.slot-diff-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextDiff = btn.dataset.botDiff as PlayerType;
+          if (nextDiff) applySeatType(nextDiff);
+        });
+      });
+
+      seatCard.querySelector('.slot-creature-hero-box')?.addEventListener('click', () => {
         audio.playSfx('button');
         haptic.light();
         openGuardianPicker(slot);
       });
 
-      slotCard.querySelectorAll('.creature-pick-btn').forEach((btn) => {
+      seatCard.querySelectorAll('.creature-pick-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const picked = normalizePieceStyleId(btn.getAttribute('data-style-id'));
           slot.pieceStyle = picked;
@@ -342,7 +408,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         });
       });
 
-      slotsList.appendChild(slotCard);
+      slotsList.appendChild(seatCard);
     });
   };
 
@@ -361,8 +427,11 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
       audio.playSfx('button');
       haptic.light();
 
-      countTabs.forEach((tEl) => tEl.classList.remove('active'));
-      tab.classList.add('active');
+      countTabs.forEach((tEl) => {
+        const active = tEl === tab;
+        tEl.classList.toggle('active', active);
+        tEl.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
 
       playerCount = Number(tab.getAttribute('data-count')) as 2 | 3 | 4;
       const activeList = getActiveColorsForCount(playerCount).map((c) => slotConfigs[c]);

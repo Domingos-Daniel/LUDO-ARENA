@@ -1,5 +1,8 @@
 import { GameEngine } from '../../game/core/GameEngine';
+import type { FramePerformanceSummary } from '../../game/core/FramePerformanceMonitor';
+import { AnimationState } from '../../game/board/guardians.config';
 import { PIECE_STYLES, PieceStyleId, getCreatureHeroPath } from '../../game/board/PieceCatalog';
+import { GuardianTerrainEffect } from '../../game/modes/PowerTerrain';
 import { TournamentStage } from '../../game/modes/TournamentManager';
 import { RandomService } from '../../services/RandomService';
 import { AudioService } from '../../services/AudioService';
@@ -10,7 +13,21 @@ export interface DebugPanelCallbacks {
   onPowersGranted?: () => void;
   onForceTournamentStage?: (stage: TournamentStage) => void;
   onSimulateSecondChance?: () => void;
+  onPreviewPowerEffects?: (effect: GuardianTerrainEffect | 'ALL') => void;
+  onPreviewGuardianAnim?: (styleId: PieceStyleId, animState: AnimationState) => void;
+  onRunFrameBenchmark?: () => Promise<FramePerformanceSummary>;
 }
+
+const TERRAIN_PREVIEW_EFFECTS: GuardianTerrainEffect[] = [
+  'BOOST',
+  'SHIELD',
+  'WALL',
+  'TRAP',
+  'POISON',
+  'PORTAL',
+  'FATALITY',
+  'KILL_TRAP',
+];
 
 export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallbacks): HTMLElement {
   const panel = document.createElement('div');
@@ -65,6 +82,37 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
       ` : ''}
 
       <div class="debug-section">
+        <span class="debug-label">${t('debugPowerVfxSection')}</span>
+        <div class="debug-row">
+          <button type="button" class="debug-btn-action primary" id="btn-debug-power-fx-all">${t('debugPowerPreviewAll')}</button>
+        </div>
+        <div class="debug-row debug-fx-chip-row">
+          ${TERRAIN_PREVIEW_EFFECTS.map((fx) => `
+            <button type="button" class="debug-btn-action" data-power-fx="${fx}">${t(`powerTerrainName${fx}` as Parameters<typeof t>[0])}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="debug-section">
+        <span class="debug-label">${t('debugGuardianAnimSection')}</span>
+        <div class="debug-row debug-anim-state-row" role="group" aria-label="${t('debugGuardianAnimSection')}">
+          <button type="button" class="debug-btn-action active" data-anim-state="idle">${t('debugAnimStateIdle')}</button>
+          <button type="button" class="debug-btn-action" data-anim-state="moveTile">${t('debugAnimStateMove')}</button>
+          <button type="button" class="debug-btn-action" data-anim-state="allyJubilee">${t('debugAnimStateJubilee')}</button>
+          <button type="button" class="debug-btn-action" data-anim-state="fatality">${t('debugAnimStateFatality')}</button>
+        </div>
+        <div class="debug-row debug-anim-guardian-row">
+          ${PIECE_STYLES.map((st) => {
+            const loc = getLocalizedGuardian(st.id);
+            return `<button type="button" class="debug-btn-action" data-anim-style="${st.id}">${loc.name.split(' ')[0]}</button>`;
+          }).join('')}
+        </div>
+        <div class="debug-row">
+          <button type="button" class="debug-btn-action primary" id="btn-debug-frame-bench">${t('debugRunFrameBench')}</button>
+        </div>
+      </div>
+
+      <div class="debug-section">
         <span class="debug-label">${t('debugTestKill')}</span>
         <div class="debug-kill-grid">
           ${PIECE_STYLES.map((st) => {
@@ -112,6 +160,7 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
   const haptic = HapticService.getInstance();
   const randomService = RandomService.getInstance();
   const statusEl = panel.querySelector('#debug-status-text') as HTMLElement;
+  let selectedAnimState: AnimationState = 'idle';
 
   panel.querySelectorAll('.debug-btn[data-roll]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -156,6 +205,65 @@ export function createDebugPanel(engine: GameEngine, callbacks?: DebugPanelCallb
     statusEl.textContent = t('debugPowerRoundsAdvanced', { count: spawned });
     audio.playSfx('powerUse');
     haptic.medium();
+  });
+
+  const triggerPowerFxPreview = (fx: GuardianTerrainEffect | 'ALL') => {
+    audio.playSfx('powerUse');
+    haptic.light();
+    callbacks?.onPreviewPowerEffects?.(fx);
+    statusEl.textContent = t('debugPowerFxStatus', { effect: fx });
+    panel.classList.remove('open');
+  };
+
+  panel.querySelector('#btn-debug-power-fx-all')?.addEventListener('click', () => triggerPowerFxPreview('ALL'));
+  panel.querySelectorAll('[data-power-fx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const fx = btn.getAttribute('data-power-fx') as GuardianTerrainEffect;
+      triggerPowerFxPreview(fx);
+    });
+  });
+
+  panel.querySelectorAll('[data-anim-state]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedAnimState = (btn.getAttribute('data-anim-state') as AnimationState) || 'idle';
+      panel.querySelectorAll('[data-anim-state]').forEach((b) => b.classList.toggle('active', b === btn));
+      audio.playSfx('button');
+    });
+  });
+
+  panel.querySelectorAll('[data-anim-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const styleId = btn.getAttribute('data-anim-style') as PieceStyleId;
+      audio.playSfx('button');
+      haptic.light();
+      callbacks?.onPreviewGuardianAnim?.(styleId, selectedAnimState);
+      const loc = getLocalizedGuardian(styleId);
+      statusEl.textContent = t('debugGuardianAnimStatus', { name: loc.name, state: selectedAnimState });
+      panel.classList.remove('open');
+    });
+  });
+
+  const benchBtn = panel.querySelector('#btn-debug-frame-bench') as HTMLButtonElement | null;
+  benchBtn?.addEventListener('click', async () => {
+    if (!callbacks?.onRunFrameBenchmark) {
+      statusEl.textContent = t('debugBenchUnavailable');
+      return;
+    }
+    benchBtn.disabled = true;
+    statusEl.textContent = t('debugBenchRunning');
+    audio.playSfx('button');
+    try {
+      const summary = await callbacks.onRunFrameBenchmark();
+      statusEl.textContent = t('debugBenchResult', {
+        fps: summary.avgFps,
+        avg: summary.avgFrameMs,
+        p95: summary.p95FrameMs,
+        drops: summary.droppedFrames24ms,
+        smooth: summary.smoothScorePct,
+      });
+    } finally {
+      benchBtn.disabled = false;
+    }
   });
 
   const triggerDebugKill = (style?: PieceStyleId, forceRevenge: boolean = false) => {

@@ -284,6 +284,34 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
   gleamCanvas.width = 512;
   gleamCanvas.height = 512;
 
+  // Offscreen radial glow cache so drawSignatureAura never allocates CanvasGradient 60x/sec
+  const glowCacheCanvas = document.createElement('canvas');
+  let cachedGlowKey = '';
+
+  const ensureGlowSprite = (gId: GuardianId, radiusPx: number, active: boolean): HTMLCanvasElement => {
+    const bucketR = Math.max(48, Math.round(radiusPx));
+    const key = `${gId}:${bucketR}:${active ? 1 : 0}`;
+    if (cachedGlowKey === key && glowCacheCanvas.width === bucketR * 2) {
+      return glowCacheCanvas;
+    }
+    cachedGlowKey = key;
+    const size = bucketR * 2;
+    glowCacheCanvas.width = size;
+    glowCacheCanvas.height = size;
+    const gctx = glowCacheCanvas.getContext('2d');
+    if (gctx) {
+      const m = GUARDIANS_MANIFEST[gId];
+      const grad = gctx.createRadialGradient(bucketR, bucketR, 4, bucketR, bucketR, bucketR);
+      grad.addColorStop(0, `${m.colors.vfx}${active ? '58' : '34'}`);
+      grad.addColorStop(0.52, `${m.colors.primary}${active ? '2e' : '1c'}`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      gctx.clearRect(0, 0, size, size);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, size, size);
+    }
+    return glowCacheCanvas;
+  };
+
   canvas.dataset.guardian = guardianId;
   canvas.dataset.pose = 'idle';
   canvas.dataset.ready = assets ? 'true' : 'false';
@@ -317,27 +345,27 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     const palette = [manifest.colors.vfx, manifest.colors.secondary, manifest.colors.primary, '#fef3c7'];
     const color = palette[Math.floor(Math.random() * palette.length)];
     const angle = Math.random() * Math.PI * 2;
-    const speed = burst ? 65 + Math.random() * 125 : 10 + Math.random() * 22;
+    const speed = burst ? 60 + Math.random() * 115 : 9 + Math.random() * 20;
 
     let kind: Particle['kind'] = 'orb';
     if (guardianId === 'astral-golem') kind = 'shard';
     else if (guardianId === 'chrono-scarab' || guardianId === 'shadow-oni' || guardianId === 'solar-phoenix') {
-      kind = Math.random() < 0.55 ? 'spark' : 'orb';
+      kind = Math.random() < 0.5 ? 'spark' : 'orb';
     }
 
     particles.push({
-      x: cx + (Math.random() - 0.5) * (burst ? 24 : w * 0.56),
-      y: cy + (Math.random() - 0.5) * (burst ? 24 : h * 0.48),
-      vx: burst ? Math.cos(angle) * speed : (Math.random() - 0.5) * 14,
-      vy: burst ? Math.sin(angle) * speed - 16 : -14 - Math.random() * 28,
-      size: burst ? 2.4 + Math.random() * 4.2 : 1.5 + Math.random() * 2.6,
-      alpha: burst ? 0.95 : 0.7,
+      x: cx + (Math.random() - 0.5) * (burst ? 22 : w * 0.54),
+      y: cy + (Math.random() - 0.5) * (burst ? 22 : h * 0.46),
+      vx: burst ? Math.cos(angle) * speed : (Math.random() - 0.5) * 12,
+      vy: burst ? Math.sin(angle) * speed - 14 : -12 - Math.random() * 24,
+      size: burst ? 2.2 + Math.random() * 3.8 : 1.4 + Math.random() * 2.4,
+      alpha: burst ? 0.9 : 0.65,
       life: 0,
-      maxLife: burst ? 0.48 + Math.random() * 0.36 : 1.3 + Math.random() * 1.1,
+      maxLife: burst ? 0.5 + Math.random() * 0.34 : 1.35 + Math.random() * 1.1,
       color,
       kind,
       angle: Math.random() * Math.PI * 2,
-      spin: (Math.random() - 0.5) * 5,
+      spin: (Math.random() - 0.5) * 4.5,
     });
   };
 
@@ -346,7 +374,8 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     burstStartTime = (performance.now() - startTime) / 1000;
     const w = canvas.clientWidth || 240;
     const h = canvas.clientHeight || 210;
-    for (let i = 0; i < 18; i++) {
+    const burstCount = w <= 260 ? 12 : 16;
+    for (let i = 0; i < burstCount; i++) {
       spawnElementalParticle(w, h, true);
     }
   };
@@ -367,31 +396,26 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     const manifest = GUARDIANS_MANIFEST[guardianId];
     const centerY = footY - cssH * 0.42;
 
-    // Deep atmospheric backdrop glow matching each Guardian's realm
-    const backGrad = ctx.createRadialGradient(cx, centerY, 6, cx, centerY, cssH * (0.44 + energy * 0.08));
-    backGrad.addColorStop(0, `${manifest.colors.vfx}${energy > 0.15 ? '58' : '32'}`);
-    backGrad.addColorStop(0.5, `${manifest.colors.primary}${energy > 0.15 ? '30' : '1c'}`);
-    backGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = backGrad;
-    ctx.beginPath();
-    ctx.arc(cx, centerY, cssH * (0.44 + energy * 0.08), 0, Math.PI * 2);
-    ctx.fill();
+    // Cached deep atmospheric backdrop glow matching each Guardian's realm
+    const glowR = cssH * (0.44 + energy * 0.08);
+    const glowSprite = ensureGlowSprite(guardianId, glowR, energy > 0.15);
+    ctx.drawImage(glowSprite, cx - glowR, centerY - glowR, glowR * 2, glowR * 2);
 
     // Pedestal glowing arcane rune ring beneath feet
     ctx.save();
     ctx.translate(cx, footY + 1);
     ctx.scale(1, 0.27);
-    ctx.rotate(elapsed * 0.42);
-    ctx.strokeStyle = `${manifest.colors.vfx}88`;
-    ctx.lineWidth = 2.4;
+    ctx.rotate(elapsed * 0.4);
+    ctx.strokeStyle = `${manifest.colors.vfx}84`;
+    ctx.lineWidth = 2.2;
     ctx.setLineDash([12, 8]);
     ctx.beginPath();
     ctx.arc(0, 0, cssW * 0.3, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.rotate(-elapsed * 0.88);
-    ctx.strokeStyle = `${manifest.colors.secondary}66`;
-    ctx.lineWidth = 1.6;
+    ctx.rotate(-elapsed * 0.84);
+    ctx.strokeStyle = `${manifest.colors.secondary}62`;
+    ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 7]);
     ctx.beginPath();
     ctx.arc(0, 0, cssW * 0.22, 0, Math.PI * 2);
@@ -402,15 +426,15 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     ctx.save();
     if (guardianId === 'chrono-scarab') {
       ctx.translate(cx, centerY);
-      ctx.rotate(elapsed * 0.55);
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
-      ctx.lineWidth = 1.8;
+      ctx.rotate(elapsed * 0.5);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.4)';
+      ctx.lineWidth = 1.7;
       ctx.setLineDash([10, 6]);
       ctx.beginPath();
       ctx.arc(0, 0, cssH * 0.37, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.rotate(-elapsed * 1.15);
-      ctx.strokeStyle = 'rgba(99, 179, 237, 0.4)';
+      ctx.rotate(-elapsed * 1.08);
+      ctx.strokeStyle = 'rgba(99, 179, 237, 0.38)';
       ctx.lineWidth = 1.3;
       ctx.setLineDash([3, 8]);
       ctx.beginPath();
@@ -418,10 +442,10 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
       ctx.stroke();
     } else if (guardianId === 'void-leviathan') {
       for (let i = 0; i < 2; i++) {
-        const phase = ((elapsed * 0.65 + i * 0.5) % 1);
+        const phase = ((elapsed * 0.62 + i * 0.5) % 1);
         const r = cssW * (0.18 + phase * 0.22);
-        ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - phase) * 0.48})`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - phase) * 0.46})`;
+        ctx.lineWidth = 1.9;
         ctx.beginPath();
         ctx.ellipse(cx, footY, r, r * 0.26, 0, 0, Math.PI * 2);
         ctx.stroke();
@@ -429,10 +453,10 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     } else if (guardianId === 'solar-phoenix') {
       // Rotating golden sunbeams softly radiating behind wings
       ctx.translate(cx, centerY - cssH * 0.06);
-      ctx.rotate(elapsed * 0.22);
+      ctx.rotate(elapsed * 0.2);
       for (let i = 0; i < 12; i++) {
         const a = (i * Math.PI * 2) / 12;
-        ctx.fillStyle = `rgba(253, 224, 71, ${0.075 + energy * 0.06})`;
+        ctx.fillStyle = `rgba(253, 224, 71, ${0.07 + energy * 0.055})`;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.arc(0, 0, cssH * 0.46, a - 0.06, a + 0.06);
@@ -440,39 +464,39 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
         ctx.fill();
       }
     } else if (guardianId === 'shadow-oni') {
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.2);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.0);
       ctx.translate(cx, centerY);
-      ctx.rotate(-elapsed * 0.35);
-      ctx.strokeStyle = `rgba(192, 132, 252, ${0.24 + pulse * 0.16 + energy * 0.25})`;
-      ctx.lineWidth = 1.8;
+      ctx.rotate(-elapsed * 0.32);
+      ctx.strokeStyle = `rgba(192, 132, 252, ${0.22 + pulse * 0.16 + energy * 0.22})`;
+      ctx.lineWidth = 1.7;
       ctx.setLineDash([14, 10]);
       ctx.beginPath();
       ctx.arc(0, 0, cssH * 0.36, 0, Math.PI * 2);
       ctx.stroke();
     } else if (guardianId === 'astral-golem') {
       for (let i = 0; i < 4; i++) {
-        const a = elapsed * 1.25 + (i * Math.PI) / 2;
+        const a = elapsed * 1.15 + (i * Math.PI) / 2;
         const ox = cx + Math.cos(a) * (cssW * 0.31);
         const oy = centerY + Math.sin(a) * (cssH * 0.11);
         ctx.save();
         ctx.translate(ox, oy);
-        ctx.rotate(elapsed * 2.2 + i);
+        ctx.rotate(elapsed * 2.0 + i);
         ctx.fillStyle = Math.sin(a) > 0 ? '#e9d5ff' : '#a855f7';
         ctx.beginPath();
-        ctx.moveTo(0, -5.5);
-        ctx.lineTo(4.2, 0);
-        ctx.lineTo(0, 5.5);
-        ctx.lineTo(-4.2, 0);
+        ctx.moveTo(0, -5.2);
+        ctx.lineTo(4, 0);
+        ctx.lineTo(0, 5.2);
+        ctx.lineTo(-4, 0);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
       }
     } else if (guardianId === 'venomous-wyrm') {
       for (let i = 0; i < 2; i++) {
-        const phase = ((elapsed * 0.45 + i * 0.5) % 1);
+        const phase = ((elapsed * 0.44 + i * 0.5) % 1);
         const r = cssW * (0.2 + phase * 0.18);
-        ctx.strokeStyle = `rgba(74, 222, 128, ${(1 - phase) * 0.38})`;
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = `rgba(74, 222, 128, ${(1 - phase) * 0.36})`;
+        ctx.lineWidth = 1.7;
         ctx.beginPath();
         ctx.ellipse(cx, footY - 2, r, r * 0.24, 0, 0, Math.PI * 2);
         ctx.stroke();
@@ -512,7 +536,7 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     gctx.globalCompositeOperation = 'source-over';
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.5;
     ctx.drawImage(gleamCanvas, dx, dy, dw, dh);
     ctx.restore();
   };
@@ -528,9 +552,10 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     lastTime = now;
     const elapsed = (now - startTime) / 1000;
 
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
     const cssW = canvas.clientWidth || 240;
     const cssH = canvas.clientHeight || 210;
+    const isCompact = cssW <= 260;
+    const dpr = Math.min(isCompact ? 1.75 : 2.25, window.devicePixelRatio || 1);
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -552,7 +577,8 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
       return;
     }
 
-    if (particles.length < 22 && Math.random() < 0.34) {
+    const maxParticles = isCompact ? 16 : 22;
+    if (particles.length < maxParticles && Math.random() < 0.3) {
       spawnElementalParticle(cssW, cssH, false);
     }
 
@@ -568,7 +594,7 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     const bAge = elapsed - burstStartTime;
     const burstNorm = bAge >= 0 && bAge < 0.72 ? bAge / 0.72 : -1;
     const energy = burstNorm >= 0 ? Math.sin(burstNorm * Math.PI) : 0;
-    const burstLift = burstNorm >= 0 ? -Math.sin(burstNorm * Math.PI) * (cssH * 0.055) : 0;
+    const burstLift = burstNorm >= 0 ? -Math.sin(burstNorm * Math.PI) * (cssH * 0.05) : 0;
 
     canvas.dataset.pose = energy > 0.2 ? 'highlight' : 'idle';
     canvas.dataset.phase = energy > 0.2 ? 'highlight' : 'idle';
@@ -576,29 +602,30 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     // Silky harmonic levitation / breathing (tailored subtly per Guardian silhouette)
     const isHovering =
       guardianId === 'solar-phoenix' || guardianId === 'astral-golem' || guardianId === 'chrono-scarab';
-    const floatAmp = isHovering ? cssH * 0.032 : cssH * 0.013;
-    const bob = Math.sin(elapsed * (isHovering ? 2.15 : 1.9)) * floatAmp;
-    const breath = Math.sin(elapsed * 2.4);
-    const sway = Math.sin(elapsed * 1.15) * (isHovering ? 0.022 : 0.012);
+    const isSerpentine = guardianId === 'venomous-wyrm';
+    const floatAmp = isHovering ? cssH * 0.032 : isSerpentine ? cssH * 0.008 : cssH * 0.014;
+    const bob = Math.sin(elapsed * (isHovering ? 2.1 : 1.85)) * floatAmp;
+    const breath = Math.sin(elapsed * 2.3);
+    const sway = Math.sin(elapsed * 1.15) * (isHovering ? 0.02 : isSerpentine ? 0.024 : 0.012);
 
     drawSignatureAura(ctx, cx, footY, cssW, cssH, elapsed, energy);
 
     // Ground contact shadow breathing smoothly with elevation
     const shadowScale = Math.max(0.76, 1 - Math.abs(bob + burstLift) * 0.014);
     ctx.save();
-    ctx.fillStyle = 'rgba(2, 6, 18, 0.62)';
+    ctx.fillStyle = 'rgba(2, 6, 18, 0.58)';
     ctx.beginPath();
-    ctx.ellipse(cx, footY + 3, cssW * 0.25 * shadowScale, 8.5 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, footY + 3, cssW * 0.25 * shadowScale, 8.2 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     // Expanding shockwave ring on tap/switch flourish
     if (burstNorm >= 0) {
-      const ringR = cssH * (0.16 + burstNorm * 0.44);
-      const ringA = (1 - burstNorm) * 0.75;
+      const ringR = cssH * (0.16 + burstNorm * 0.42);
+      const ringA = (1 - burstNorm) * 0.72;
       ctx.save();
       ctx.strokeStyle = `${manifest.colors.vfx}${Math.round(ringA * 255).toString(16).padStart(2, '0')}`;
-      ctx.lineWidth = 3.2 * (1 - burstNorm * 0.6);
+      ctx.lineWidth = 3 * (1 - burstNorm * 0.6);
       ctx.beginPath();
       ctx.arc(cx, footY - cssH * 0.42 + burstLift, ringR, 0, Math.PI * 2);
       ctx.stroke();
@@ -623,8 +650,8 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     const dy = -drawSize * footAnchor;
     ctx.drawImage(assets.showcaseImg, dx, dy, drawSize, drawSize);
 
-    // Periodic masked diagonal light sweep (every ~3.8s)
-    const sweepCycle = elapsed % 3.8;
+    // Periodic masked diagonal light sweep (every ~4.0s)
+    const sweepCycle = elapsed % 4.0;
     if (sweepCycle < 0.85) {
       drawMaskedGleam(ctx, assets.showcaseImg, dx, dy, drawSize, drawSize, sweepCycle / 0.85);
     }
