@@ -5,8 +5,10 @@ import { StorageService } from '../../services/StorageService';
 import {
   getLocalizedAchievement,
   getLocalizedAchievementTier,
+  getLocalizedGuardian,
   t,
 } from '../../services/I18nService';
+import { getCreatureHeroPath } from '../../game/board/PieceCatalog';
 import {
   AchievementId,
   EvaluatedAchievement,
@@ -76,11 +78,11 @@ export function createProfileScreen(): HTMLElement {
       if (equippedDef) {
         const loc = getLocalizedAchievement(equippedDef.id);
         const crest = document.createElement('span');
-        crest.className = 'profile-equipped-crest';
+        crest.className = `profile-equipped-crest tier-${equippedDef.tier.toLowerCase()}`;
         crest.style.setProperty('--badge-accent', equippedDef.accentColor);
         crest.title = loc.title;
         crest.setAttribute('aria-label', t('profileEquippedLabel', { title: loc.title }));
-        crest.innerHTML = equippedDef.iconSvg;
+        crest.innerHTML = `<img src="${getCreatureHeroPath(equippedDef.guardianStyle)}" alt="${loc.title}" class="crest-guardian-img" />`;
         heroAvatarWrap.appendChild(crest);
       }
     }
@@ -149,6 +151,9 @@ export function createProfileScreen(): HTMLElement {
             .map((item) => {
               const loc = getLocalizedAchievement(item.definition.id);
               const tierLabel = getLocalizedAchievementTier(item.definition.tier);
+              const tierClass = `tier-${item.definition.tier.toLowerCase()}`;
+              const guardianLoc = getLocalizedGuardian(item.definition.guardianStyle);
+              const guardianHero = getCreatureHeroPath(item.definition.guardianStyle);
               const stateClass = item.equipped
                 ? 'is-unlocked is-equipped'
                 : item.unlocked
@@ -161,16 +166,21 @@ export function createProfileScreen(): HTMLElement {
                   : t('achievementLockedBtn');
               return `
                 <article
-                  class="achievement-card ${stateClass}"
+                  class="achievement-card ${stateClass} ${tierClass}"
                   data-achievement-id="${item.definition.id}"
                   style="--badge-accent: ${item.definition.accentColor};"
                 >
+                  <span class="achievement-card-sheen" aria-hidden="true"></span>
                   <div class="achievement-card-top">
                     <div class="achievement-emblem-box">
-                      ${item.definition.iconSvg}
+                      <img src="${guardianHero}" alt="${guardianLoc.name}" class="achievement-guardian-img" loading="lazy" />
+                      <span class="achievement-emblem-sigil" aria-hidden="true">${item.definition.iconSvg}</span>
                     </div>
                     <div class="achievement-card-meta">
-                      <span class="achievement-tier-label">${tierLabel}</span>
+                      <div class="achievement-tier-row">
+                        <span class="achievement-tier-label">${tierLabel}</span>
+                        <span class="achievement-guardian-name">${guardianLoc.name}</span>
+                      </div>
                       <h3 class="achievement-title">${loc.title}</h3>
                     </div>
                   </div>

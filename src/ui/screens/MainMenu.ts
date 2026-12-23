@@ -220,7 +220,7 @@ export function createMainMenu(): HTMLElement {
             <div class="avatar-circle">${initials}</div>
             ${
               equippedBadge && equippedBadgeLoc
-                ? `<span class="menu-equipped-crest" style="--badge-accent: ${equippedBadge.accentColor};" aria-hidden="true">${equippedBadge.iconSvg}</span>`
+                ? `<span class="menu-equipped-crest" style="--badge-accent: ${equippedBadge.accentColor};" aria-hidden="true"><img src="${getCreatureHeroPath(equippedBadge.guardianStyle)}" alt="" class="crest-guardian-img" /></span>`
                 : ''
             }
           </div>

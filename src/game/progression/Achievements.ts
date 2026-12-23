@@ -1,4 +1,5 @@
 import type { GameModeType } from '../core/GameConfig';
+import type { PieceStyleId } from '../board/PieceCatalog';
 
 export type AchievementTier = 'COMMON' | 'RARE' | 'EPIC' | 'MYTHIC';
 
@@ -50,6 +51,7 @@ export interface AchievementDefinition {
   tier: AchievementTier;
   target: number;
   accentColor: string;
+  guardianStyle: PieceStyleId;
   iconSvg: string;
   getProgress: (
     stats: AchievementStatsInput,
@@ -129,6 +131,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'COMMON',
     target: 1,
     accentColor: '#38bdf8',
+    guardianStyle: 'SCARAB',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`,
     getProgress: (stats) => stats.gamesPlayed,
   },
@@ -137,6 +140,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'COMMON',
     target: 1,
     accentColor: '#facc15',
+    guardianStyle: 'PHOENIX',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
     getProgress: (stats) => stats.gamesWon,
   },
@@ -145,6 +149,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'EPIC',
     target: 10,
     accentColor: '#a855f7',
+    guardianStyle: 'GOLEM',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5z"/><path d="M5 20h14"/></svg>`,
     getProgress: (stats) => stats.gamesWon,
   },
@@ -153,6 +158,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'RARE',
     target: 15,
     accentColor: '#fb923c',
+    guardianStyle: 'ONI',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`,
     getProgress: (stats) => stats.captures,
   },
@@ -160,7 +166,8 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     id: 'APEX_CAPTURES',
     tier: 'MYTHIC',
     target: 50,
-    accentColor: '#ef4444',
+    accentColor: '#84cc16',
+    guardianStyle: 'WYRM',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c4 4 7 7.5 7 12a7 7 0 0 1-14 0c0-4.5 3-8 7-12z"/><path d="M12 9c2 2 3 3.8 3 6a3 3 0 0 1-6 0c0-2.2 1-4 3-6z"/></svg>`,
     getProgress: (stats) => stats.captures,
   },
@@ -169,6 +176,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'RARE',
     target: 25,
     accentColor: '#eab308',
+    guardianStyle: 'SCARAB',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8" r="1" fill="currentColor"/><circle cx="15.5" cy="8" r="1" fill="currentColor"/><circle cx="8.5" cy="12" r="1" fill="currentColor"/><circle cx="15.5" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="16" r="1" fill="currentColor"/><circle cx="15.5" cy="16" r="1" fill="currentColor"/></svg>`,
     getProgress: (stats) => stats.sixesRolled,
   },
@@ -177,6 +185,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'RARE',
     target: 20,
     accentColor: '#22c55e',
+    guardianStyle: 'WYRM',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>`,
     getProgress: (stats) => stats.piecesFinished,
   },
@@ -185,6 +194,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'RARE',
     target: 1,
     accentColor: '#f43f5e',
+    guardianStyle: 'ONI',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"/></svg>`,
     getProgress: (_stats, _mastery, counters) => counters.revengeKills,
   },
@@ -193,6 +203,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'EPIC',
     target: 1,
     accentColor: '#c084fc',
+    guardianStyle: 'GOLEM',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4L12 3z"/></svg>`,
     getProgress: (_stats, _mastery, counters) => counters.powerWins,
   },
@@ -201,6 +212,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'EPIC',
     target: 1,
     accentColor: '#2dd4bf',
+    guardianStyle: 'LEVIATHAN',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>`,
     getProgress: (_stats, _mastery, counters) => counters.blitzWins,
   },
@@ -209,6 +221,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     tier: 'MYTHIC',
     target: 1,
     accentColor: '#fbbf24',
+    guardianStyle: 'PHOENIX',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 6.2 6.8 1-4.9 4.8 1.2 6.8L12 17.6 5.9 20.8l1.2-6.8L2.2 9.2l6.8-1L12 2z"/></svg>`,
     getProgress: (_stats, _mastery, counters) => counters.tournamentChampionships,
   },
@@ -216,7 +229,8 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
     id: 'GUARDIAN_ROSTER',
     tier: 'EPIC',
     target: 3,
-    accentColor: '#818cf8',
+    accentColor: '#38bdf8',
+    guardianStyle: 'LEVIATHAN',
     iconSvg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>`,
     getProgress: (_stats, masteryRecords) =>
       Object.values(masteryRecords || {}).filter((r) => r && r.gamesPlayed > 0).length,

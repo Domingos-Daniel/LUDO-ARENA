@@ -200,11 +200,16 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
           ${newlyUnlockedDefs
             .map((ach) => {
               const loc = getLocalizedAchievement(ach.id);
+              const guardianLoc = getLocalizedGuardian(ach.guardianStyle);
+              const guardianHero = getCreatureHeroPath(ach.guardianStyle);
               return `
-                <div class="results-achievement-chip" style="--badge-accent: ${ach.accentColor};">
-                  <span class="results-achievement-icon">${ach.iconSvg}</span>
+                <div class="results-achievement-chip tier-${ach.tier.toLowerCase()}" style="--badge-accent: ${ach.accentColor};">
+                  <span class="results-achievement-icon">
+                    <img src="${guardianHero}" alt="${guardianLoc.name}" class="achievement-guardian-img" />
+                    <span class="achievement-emblem-sigil" aria-hidden="true">${ach.iconSvg}</span>
+                  </span>
                   <div class="results-achievement-copy">
-                    <span class="results-achievement-tier">${getLocalizedAchievementTier(ach.tier)}</span>
+                    <span class="results-achievement-tier">${getLocalizedAchievementTier(ach.tier)} · ${guardianLoc.name}</span>
                     <strong class="results-achievement-name">${loc.title}</strong>
                     <span class="results-achievement-desc">${loc.desc}</span>
                   </div>
@@ -538,6 +543,26 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       });
       storage.saveTournamentState(freshCup);
       launchTournamentStageMatch(freshCup);
+      return;
+    }
+    if (data?.config && allPlayers.length >= 2) {
+      const humanHand = storage.getPowerHand();
+      const freshPlayers = allPlayers.map((p, idx) =>
+        createPlayer(
+          p.id,
+          p.name,
+          p.color,
+          p.type,
+          data.config!.piecesPerPlayer,
+          p.pieceStyle,
+          p.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
+        )
+      );
+      nav.navigate('GAME', {
+        config: { ...data.config },
+        players: freshPlayers,
+        forceReload: true,
+      });
       return;
     }
     nav.navigate('PLAYER_SETUP', { mode: data?.config?.mode || 'Classic' });

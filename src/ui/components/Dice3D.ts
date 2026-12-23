@@ -26,6 +26,7 @@ export class Dice3D {
   private rafId: number | null = null;
   private safetyTimer: ReturnType<typeof setTimeout> | null = null;
   private landPulseTimer: ReturnType<typeof setTimeout> | null = null;
+  private extraTurnTimer: ReturnType<typeof setTimeout> | null = null;
   private visibilityResumeHandler: (() => void) | null = null;
 
   // Cumulative 3D Euler angles so every roll tumbles forward naturally from its resting pose
@@ -130,12 +131,18 @@ export class Dice3D {
 
   public triggerExtraTurnGlow(): void {
     if (!this.wrapperEl) return;
+    if (this.extraTurnTimer !== null) {
+      clearTimeout(this.extraTurnTimer);
+      this.extraTurnTimer = null;
+    }
     this.wrapperEl.classList.remove('extra-turn');
-    void this.wrapperEl.offsetWidth;
-    this.wrapperEl.classList.add('extra-turn');
-    setTimeout(() => {
+    requestAnimationFrame(() => {
+      this.wrapperEl?.classList.add('extra-turn');
+    });
+    this.extraTurnTimer = setTimeout(() => {
+      this.extraTurnTimer = null;
       this.wrapperEl?.classList.remove('extra-turn');
-    }, 640);
+    }, 600);
   }
 
   public getCurrentValue(): number {
@@ -155,11 +162,15 @@ export class Dice3D {
       clearTimeout(this.landPulseTimer);
       this.landPulseTimer = null;
     }
+    if (this.extraTurnTimer !== null) {
+      clearTimeout(this.extraTurnTimer);
+      this.extraTurnTimer = null;
+    }
     if (this.visibilityResumeHandler) {
       document.removeEventListener('visibilitychange', this.visibilityResumeHandler);
       this.visibilityResumeHandler = null;
     }
-    this.wrapperEl?.classList.remove('rolling', 'landed');
+    this.wrapperEl?.classList.remove('rolling', 'landed', 'is-six');
   }
 
   /**
@@ -245,10 +256,13 @@ export class Dice3D {
       this.isRolling = false;
       this.wrapperEl?.setAttribute('aria-label', tr('diceFaceAria', { value: finalValue }));
       this.wrapperEl?.classList.add('landed');
+      if (finalValue === 6) {
+        this.wrapperEl?.classList.add('is-six');
+      }
       this.landPulseTimer = setTimeout(() => {
         this.landPulseTimer = null;
-        this.wrapperEl?.classList.remove('landed');
-      }, 220);
+        this.wrapperEl?.classList.remove('landed', 'is-six');
+      }, finalValue === 6 ? 480 : 220);
       if (onComplete) onComplete();
     };
 

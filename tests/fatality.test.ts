@@ -279,30 +279,29 @@ test('Respeita modos de acessibilidade (REDUCED, CRITICAL_ONLY, OFF) e fallback 
   );
 
   // REDUCED reduz duração e sinaliza flag `reduced: true`
-  const fullSeq = director.start({
-    guardianOrStyle: 'solar-phoenix',
-    capturedPieceId: 'p2-0',
-    mode: 'ALWAYS',
-  });
-  assert.ok(fullSeq);
-  const fullDuration = fullSeq.totalDurationMs;
-  assert.ok(
-    fullDuration >= 2200 && fullDuration <= 2800,
-    `Solar Phoenix full Fatality should stay crisp (~2.5s), got ${fullDuration}ms`
-  );
-  director.cancel();
-
-  const scarabSeq = director.start({
-    guardianOrStyle: 'chrono-scarab',
-    capturedPieceId: 'p2-0',
-    mode: 'ALWAYS',
-  });
-  assert.ok(scarabSeq);
-  assert.ok(
-    scarabSeq.totalDurationMs >= 2200 && scarabSeq.totalDurationMs <= 2800,
-    `Chrono-Scarab full Fatality should stay crisp (~2.5s), got ${scarabSeq.totalDurationMs}ms`
-  );
-  director.cancel();
+  const allGuardians = [
+    'chrono-scarab',
+    'void-leviathan',
+    'solar-phoenix',
+    'shadow-oni',
+    'astral-golem',
+    'venomous-wyrm',
+  ];
+  let fullDuration = 0;
+  for (const guardianId of allGuardians) {
+    const seq = director.start({
+      guardianOrStyle: guardianId,
+      capturedPieceId: 'p2-0',
+      mode: 'ALWAYS',
+    });
+    assert.ok(seq, `${guardianId} should start a Fatality sequence`);
+    assert.ok(
+      seq.totalDurationMs >= 1600 && seq.totalDurationMs <= 2000,
+      `${guardianId} full Fatality must stay crisp and <= 2000ms, got ${seq.totalDurationMs}ms`
+    );
+    if (guardianId === 'solar-phoenix') fullDuration = seq.totalDurationMs;
+    director.cancel();
+  }
 
   const reducedSeq = director.start({
     guardianOrStyle: 'solar-phoenix',

@@ -1372,9 +1372,11 @@ export class FatalityScreenFx {
   private ctx: CanvasRenderingContext2D | null;
   private rafId: number | null = null;
   private active = false;
+  private paused = false;
+  private pausedAtTs = 0;
   private guardianId: GuardianId = 'shadow-oni';
   private startTs = 0;
-  private durationMs = 2800;
+  private durationMs = 1900;
   private reduced = false;
   private particles: Particle[] = [];
   private acidDrips: AcidDrip[] = [];
@@ -1392,9 +1394,11 @@ export class FatalityScreenFx {
   public start(guardianId: GuardianId, durationMs: number, reduced: boolean): void {
     this.stop();
     this.guardianId = guardianId;
-    this.durationMs = Math.max(1200, durationMs);
+    this.durationMs = Math.min(2000, Math.max(650, durationMs));
     this.reduced = reduced;
     this.active = true;
+    this.paused = false;
+    this.pausedAtTs = 0;
     this.startTs = performance.now();
     this.lastTs = this.startTs;
     this.emaFrameMs = 16.6;
@@ -1406,8 +1410,35 @@ export class FatalityScreenFx {
     this.tick(this.startTs);
   }
 
+  public pause(): void {
+    if (!this.active || this.paused) return;
+    this.paused = true;
+    this.pausedAtTs = performance.now();
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  public resume(): void {
+    if (!this.active || !this.paused) return;
+    const now = performance.now();
+    if (this.pausedAtTs > 0) {
+      const pauseDelta = now - this.pausedAtTs;
+      this.startTs += pauseDelta;
+      this.lastTs = now;
+    }
+    this.paused = false;
+    this.pausedAtTs = 0;
+    if (this.rafId === null) {
+      this.rafId = requestAnimationFrame(this.tick);
+    }
+  }
+
   public stop(): void {
     this.active = false;
+    this.paused = false;
+    this.pausedAtTs = 0;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -1434,7 +1465,7 @@ export class FatalityScreenFx {
   }
 
   private tick = (now: number): void => {
-    if (!this.active || !this.ctx) return;
+    if (!this.active || this.paused || !this.ctx) return;
     const elapsed = now - this.startTs;
     const progress = elapsed / this.durationMs;
     if (progress >= 1.05) {

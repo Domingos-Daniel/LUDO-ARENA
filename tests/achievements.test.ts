@@ -10,8 +10,10 @@ import {
   normalizeAchievementsState,
 } from '../src/game/progression/Achievements';
 
-test('Achievements catalog has unique IDs, valid SVG icons, and positive targets', () => {
+test('Achievements catalog has unique IDs, valid SVG icons, Guardian portraits, and positive targets', () => {
   const seen = new Set<string>();
+  const validGuardians = new Set(['SCARAB', 'LEVIATHAN', 'PHOENIX', 'ONI', 'GOLEM', 'WYRM']);
+  const usedGuardians = new Set<string>();
   assert.equal(ACHIEVEMENTS_CATALOG.length, 12);
   for (const def of ACHIEVEMENTS_CATALOG) {
     assert.equal(seen.has(def.id), false, `Duplicate achievement id ${def.id}`);
@@ -19,7 +21,10 @@ test('Achievements catalog has unique IDs, valid SVG icons, and positive targets
     assert.ok(def.target >= 1);
     assert.ok(def.iconSvg.includes('<svg'));
     assert.ok(def.accentColor.startsWith('#'));
+    assert.ok(validGuardians.has(def.guardianStyle), `Invalid guardianStyle ${def.guardianStyle} on ${def.id}`);
+    usedGuardians.add(def.guardianStyle);
   }
+  assert.equal(usedGuardians.size, 6, 'All 6 Guardians should be represented across achievement badges');
 });
 
 test('evaluateAchievements unlocks milestones progressively and preserves idempotency', () => {

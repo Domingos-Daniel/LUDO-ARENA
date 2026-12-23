@@ -41,6 +41,8 @@ import {
   getBotPreRollDelayMs,
   getDiceRollDurationMs,
   getExtraTurnDelayMs,
+  getGuardianDiceRescueWindowMs,
+  getGuardianDiceWindowMs,
   getHumanAutoMoveDelayMs,
   getInterTurnDelayMs,
   getNoMovesDelayMs,
@@ -376,16 +378,45 @@ export class GameEngine {
         value
       );
       this.state.validPieceIds = validPieces.map((p) => p.id);
+      const resumeGuardianWindowMs =
+        activePlayer.type === 'HUMAN' &&
+        activePlayer.guardianDiceCharges > 0 &&
+        validPieces.length === 1 &&
+        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+          ? getGuardianDiceWindowMs(this.getEffectiveSpeedMultiplier())
+          : 0;
+      const resumeRescueWindowMs =
+        activePlayer.type === 'HUMAN' &&
+        validPieces.length === 0 &&
+        activePlayer.guardianDiceCharges > 0 &&
+        !(value === 6 && this.config.extraTurnOnSix)
+          ? getGuardianDiceRescueWindowMs(this.getEffectiveSpeedMultiplier())
+          : 0;
       this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
         player: activePlayer,
         diceValue: effective,
         baseDiceValue: value,
         validPieces,
         validPieceIds: this.state.validPieceIds,
+        guardianDiceWindowMs: resumeGuardianWindowMs || resumeRescueWindowMs || undefined,
       });
 
       if (validPieces.length === 0) {
         if (activePlayer.type === 'HUMAN' && this.hasRescuePower(activePlayer, value)) {
+          return;
+        }
+        if (resumeRescueWindowMs > 0) {
+          this.events.emit(GameEventType.NO_VALID_MOVES, {
+            player: activePlayer,
+            diceValue: effective,
+            canRescueWithGuardianDice: true,
+            guardianDiceWindowMs: resumeRescueWindowMs,
+          });
+          this.botTimeout = this.scheduleGameTimeout(() => {
+            if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+              this.endTurn(false);
+            }
+          }, resumeRescueWindowMs);
           return;
         }
         this.botTimeout = this.scheduleGameTimeout(() => {
@@ -414,11 +445,15 @@ export class GameEngine {
         (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
       ) {
         const sole = validPieces[0];
+        const delayMs =
+          resumeGuardianWindowMs > 0
+            ? resumeGuardianWindowMs
+            : getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier());
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken === this.turnToken && this.state.phase === TurnPhase.SELECTING_PIECE) {
             this.movePiece(sole.id);
           }
-        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
+        }, delayMs);
       }
       return;
     }
@@ -610,14 +645,16 @@ export class GameEngine {
    * keeping late matches energetic instead of sluggish.
    */
   public getDynamicTempoFactor(): number {
+    const mode = this.config.mode;
+    const modeBase = mode === 'Power' || mode === 'Quick' ? 0.08 : mode === 'Blitz' ? 0.06 : 0;
     const turns = Math.max(0, this.state.currentTurn || 0);
-    const turnRamp = turns <= 8 ? 0 : Math.min(1, (turns - 8) / 56) * 0.34;
+    const turnRamp = turns <= 4 ? 0 : Math.min(1, (turns - 4) / 48) * 0.34;
     const maxFinished = this.state.players.reduce(
       (max, p) => Math.max(max, p.stats.piecesFinished || 0),
       0
     );
-    const endgameBonus = maxFinished >= 3 ? 0.12 : maxFinished >= 2 ? 0.06 : 0;
-    return Math.min(1.45, 1 + turnRamp + endgameBonus);
+    const endgameBonus = maxFinished >= 3 ? 0.14 : maxFinished >= 2 ? 0.08 : 0;
+    return Math.min(1.45, 1 + modeBase + turnRamp + endgameBonus);
   }
 
   public getEffectiveSpeedMultiplier(): number {
@@ -741,6 +778,37 @@ export class GameEngine {
       }
 
       const effectiveDice = value + activePlayer.activeImpulseBonus;
+      const hasActivePawnOnTrack = activePlayer.pieces.some(
+        (piece) => piece.state === PieceState.BOARD || piece.state === PieceState.HOME_PATH
+      );
+      const mandatoryBaseExit =
+        activePlayer.type === 'HUMAN' &&
+        value === 6 &&
+        !hasActivePawnOnTrack &&
+        validPieces.find((piece) => piece.state === PieceState.BASE);
+      const canOfferGuardianRescue =
+        activePlayer.type === 'HUMAN' &&
+        validPieces.length === 0 &&
+        activePlayer.guardianDiceCharges > 0 &&
+        !(value === 6 && this.config.extraTurnOnSix) &&
+        (activePlayer.pendingExtraRolls || 0) === 0;
+      const guardianRescueWindowMs = canOfferGuardianRescue
+        ? getGuardianDiceRescueWindowMs(this.getEffectiveSpeedMultiplier())
+        : 0;
+      const canOfferSingleMoveWindow =
+        activePlayer.type === 'HUMAN' &&
+        !mandatoryBaseExit &&
+        validPieces.length === 1 &&
+        activePlayer.guardianDiceCharges > 0 &&
+        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer));
+      const guardianSingleWindowMs = canOfferSingleMoveWindow
+        ? getGuardianDiceWindowMs(this.getEffectiveSpeedMultiplier())
+        : 0;
+
+      // Unlock SELECTING_PIECE before emitting VALID_MOVES_UPDATED when offering Guardian Dice rescue
+      if (canOfferGuardianRescue) {
+        this.state.phase = TurnPhase.SELECTING_PIECE;
+      }
 
       this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
         player: activePlayer,
@@ -748,10 +816,11 @@ export class GameEngine {
         baseDiceValue: value,
         validPieces,
         validPieceIds: this.state.validPieceIds,
+        guardianDiceWindowMs: guardianSingleWindowMs || guardianRescueWindowMs || undefined,
       });
 
       if (validPieces.length === 0) {
-        // Give human a brief rescue window if they hold an unused power (e.g. IMPULSE or YARD_MAGNET)
+        // Give human a rescue window if they hold an unused power (e.g. IMPULSE or YARD_MAGNET)
         if (activePlayer.type === 'HUMAN' && this.hasRescuePower(activePlayer, value)) {
           this.state.phase = TurnPhase.SELECTING_PIECE;
           this.events.emit(GameEventType.NO_VALID_MOVES, {
@@ -759,6 +828,21 @@ export class GameEngine {
             diceValue: effectiveDice,
             canRescueWithPower: true,
           });
+          return;
+        }
+
+        if (canOfferGuardianRescue) {
+          this.state.phase = TurnPhase.SELECTING_PIECE;
+          this.events.emit(GameEventType.NO_VALID_MOVES, {
+            player: activePlayer,
+            diceValue: effectiveDice,
+            canRescueWithGuardianDice: true,
+            guardianDiceWindowMs: guardianRescueWindowMs,
+          });
+          this.botTimeout = this.scheduleGameTimeout(() => {
+            if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+            this.endTurn(false);
+          }, guardianRescueWindowMs);
           return;
         }
 
@@ -808,14 +892,6 @@ export class GameEngine {
       // A six must bring a pawn out when the player has no active pawn on
       // either the main track or the home lane. With all reserve pawns
       // equivalent, deploy the first valid one automatically.
-      const hasActivePawnOnTrack = activePlayer.pieces.some(
-        (piece) => piece.state === PieceState.BOARD || piece.state === PieceState.HOME_PATH
-      );
-      const mandatoryBaseExit =
-        activePlayer.type === 'HUMAN' &&
-        value === 6 &&
-        !hasActivePawnOnTrack &&
-        validPieces.find((piece) => piece.state === PieceState.BASE);
       if (mandatoryBaseExit) {
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (
@@ -829,14 +905,18 @@ export class GameEngine {
         return;
       }
 
-      // Auto-move immediately whenever a human player has only 1 valid movable piece
-      // and isn't holding an unused tactical power during this turn
+      // Auto-move whenever a human player has only 1 valid movable piece
+      // and isn't holding an unused tactical power during this turn.
+      // When holding Guardian Dice charges, grant a reaction window first.
       if (
         activePlayer.type === 'HUMAN' &&
         validPieces.length === 1 &&
         (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
       ) {
         const solePiece = validPieces[0];
+        const autoMoveDelay = canOfferSingleMoveWindow
+          ? guardianSingleWindowMs
+          : getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier());
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (
             myToken === this.turnToken &&
@@ -845,7 +925,7 @@ export class GameEngine {
           ) {
             this.movePiece(solePiece.id);
           }
-        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
+        }, autoMoveDelay);
       }
 
       // If bot, choose and execute move after dice result has settled
@@ -2530,6 +2610,80 @@ export class GameEngine {
     return true;
   }
 
+  private settleGuardianDiceOutcome(
+    activePlayer: Player,
+    newValue: number,
+    myToken: number
+  ): void {
+    const effective = newValue + activePlayer.activeImpulseBonus;
+    const validPieces = this.moveValidator.getValidMoves(
+      activePlayer,
+      effective,
+      this.state.players,
+      newValue
+    );
+    this.state.validPieceIds = validPieces.map((p) => p.id);
+
+    const hasActivePawnOnTrack = activePlayer.pieces.some(
+      (piece) => piece.state === PieceState.BOARD || piece.state === PieceState.HOME_PATH
+    );
+    const mandatoryBaseExit =
+      newValue === 6 && !hasActivePawnOnTrack
+        ? validPieces.find((piece) => piece.state === PieceState.BASE)
+        : undefined;
+
+    this.state.phase = TurnPhase.SELECTING_PIECE;
+    this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
+      player: activePlayer,
+      diceValue: effective,
+      baseDiceValue: newValue,
+      validPieces,
+      validPieceIds: this.state.validPieceIds,
+    });
+
+    if (validPieces.length === 0) {
+      this.events.emit(GameEventType.NO_VALID_MOVES, {
+        player: activePlayer,
+        diceValue: effective,
+      });
+      this.botTimeout = this.scheduleGameTimeout(() => {
+        if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
+          this.endTurn(false);
+        }
+      }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
+      return;
+    }
+
+    if (mandatoryBaseExit) {
+      this.botTimeout = this.scheduleGameTimeout(() => {
+        if (
+          myToken === this.turnToken &&
+          this.state.phase === TurnPhase.SELECTING_PIECE &&
+          this.getActivePlayer().id === activePlayer.id
+        ) {
+          this.movePiece(mandatoryBaseExit.id);
+        }
+      }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
+      return;
+    }
+
+    if (
+      validPieces.length === 1 &&
+      (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
+    ) {
+      const solePiece = validPieces[0];
+      this.botTimeout = this.scheduleGameTimeout(() => {
+        if (
+          myToken === this.turnToken &&
+          this.state.phase === TurnPhase.SELECTING_PIECE &&
+          this.getActivePlayer().id === activePlayer.id
+        ) {
+          this.movePiece(solePiece.id);
+        }
+      }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
+    }
+  }
+
   public rerollGuardianDice(): boolean {
     const activePlayer = this.getActivePlayer();
     if (
@@ -2572,40 +2726,7 @@ export class GameEngine {
     const rollSettleMs = getDiceRollDurationMs(this.getEffectiveSpeedMultiplier());
     this.botTimeout = this.scheduleGameTimeout(() => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
-      this.state.phase = TurnPhase.SELECTING_PIECE;
-      this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
-        player: activePlayer,
-        diceValue: effective,
-        baseDiceValue: newValue,
-        validPieces,
-        validPieceIds: this.state.validPieceIds,
-      });
-
-      if (validPieces.length === 0) {
-        this.events.emit(GameEventType.NO_VALID_MOVES, {
-          player: activePlayer,
-          diceValue: effective,
-        });
-        this.botTimeout = this.scheduleGameTimeout(() => {
-          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
-            this.endTurn(false);
-          }
-        }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
-      } else if (
-        validPieces.length === 1 &&
-        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
-      ) {
-        const solePiece = validPieces[0];
-        this.botTimeout = this.scheduleGameTimeout(() => {
-          if (
-            myToken === this.turnToken &&
-            this.state.phase === TurnPhase.SELECTING_PIECE &&
-            this.getActivePlayer().id === activePlayer.id
-          ) {
-            this.movePiece(solePiece.id);
-          }
-        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
-      }
+      this.settleGuardianDiceOutcome(activePlayer, newValue, myToken);
     }, rollSettleMs);
     return true;
   }
@@ -2650,40 +2771,7 @@ export class GameEngine {
     const rollSettleMs = getDiceRollDurationMs(this.getEffectiveSpeedMultiplier());
     this.botTimeout = this.scheduleGameTimeout(() => {
       if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
-      this.state.phase = TurnPhase.SELECTING_PIECE;
-      this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
-        player: activePlayer,
-        diceValue: effective,
-        baseDiceValue: newVal,
-        validPieces,
-        validPieceIds: this.state.validPieceIds,
-      });
-
-      if (validPieces.length === 0) {
-        this.events.emit(GameEventType.NO_VALID_MOVES, {
-          player: activePlayer,
-          diceValue: effective,
-        });
-        this.botTimeout = this.scheduleGameTimeout(() => {
-          if (myToken === this.turnToken && this.state.phase !== TurnPhase.GAME_OVER) {
-            this.endTurn(false);
-          }
-        }, getNoMovesDelayMs(this.getEffectiveSpeedMultiplier()));
-      } else if (
-        validPieces.length === 1 &&
-        (!this.config.powersEnabled || activePlayer.usedPowerThisTurn || !this.hasUnusedPower(activePlayer))
-      ) {
-        const solePiece = validPieces[0];
-        this.botTimeout = this.scheduleGameTimeout(() => {
-          if (
-            myToken === this.turnToken &&
-            this.state.phase === TurnPhase.SELECTING_PIECE &&
-            this.getActivePlayer().id === activePlayer.id
-          ) {
-            this.movePiece(solePiece.id);
-          }
-        }, getHumanAutoMoveDelayMs(this.getEffectiveSpeedMultiplier()));
-      }
+      this.settleGuardianDiceOutcome(activePlayer, newVal, myToken);
     }, rollSettleMs);
     return true;
   }

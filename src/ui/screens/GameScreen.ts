@@ -235,15 +235,35 @@ export function createGameScreen(
           <button class="dice-tray-action-btn" id="btn-roll-dice-tray" disabled>${t('gameRoll')}</button>
         </div>
         <div class="guardian-dice-bar" id="guardian-dice-bar">
-          <div class="guardian-dice-meta">
-            <span class="guardian-dice-label">${t('gameGuardianDiceOptions')}</span>
-            <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span>
-            <button type="button" class="guardian-dice-help-btn" id="guardian-dice-help-btn" aria-label="${t('gameGuardianDiceHelp')}" aria-expanded="false" aria-controls="guardian-dice-help">?</button>
+          <div class="guardian-dice-top-row">
+            <div class="guardian-dice-meta">
+              <span class="guardian-dice-label">${t('gameGuardianDiceOptions')}</span>
+              <span class="guardian-dice-pips" id="guardian-dice-pips" aria-hidden="true">
+                <i class="guardian-dice-pip filled"></i>
+                <i class="guardian-dice-pip filled"></i>
+                <i class="guardian-dice-pip filled"></i>
+              </span>
+              <span class="guardian-dice-charges tabular-nums" id="guardian-dice-charges">3/3</span>
+              <button type="button" class="guardian-dice-help-btn" id="guardian-dice-help-btn" aria-label="${t('gameGuardianDiceHelp')}" aria-expanded="false" aria-controls="guardian-dice-help">?</button>
+            </div>
+            <span class="guardian-dice-status" id="guardian-dice-status">${t('gameGuardianDiceIdleHint')}</span>
           </div>
           <div class="guardian-dice-controls" id="guardian-dice-controls">
-            <button type="button" class="btn-dice-tweak" id="btn-dice-reroll" title="${t('gameRerollTitle')}" disabled>${t('gameReroll')}</button>
-            <button type="button" class="btn-dice-tweak" id="btn-dice-minus" title="${t('gameMinusTitle')}" disabled>−1</button>
-            <button type="button" class="btn-dice-tweak" id="btn-dice-plus" title="${t('gamePlusTitle')}" disabled>+1</button>
+            <button type="button" class="btn-dice-tweak btn-dice-reroll" id="btn-dice-reroll" title="${t('gameRerollTitle')}" disabled>
+              <span class="dice-tweak-main">${t('gameReroll')}</span>
+            </button>
+            <button type="button" class="btn-dice-tweak" id="btn-dice-minus" title="${t('gameMinusTitle')}" disabled>
+              <span class="dice-tweak-main">−1</span>
+              <span class="dice-tweak-target" id="dice-minus-target" hidden></span>
+            </button>
+            <button type="button" class="btn-dice-tweak" id="btn-dice-plus" title="${t('gamePlusTitle')}" disabled>
+              <span class="dice-tweak-main">+1</span>
+              <span class="dice-tweak-target" id="dice-plus-target" hidden></span>
+            </button>
+            <button type="button" class="btn-dice-pass" id="btn-dice-pass" hidden>${t('gameGuardianDicePassBtn')}</button>
+          </div>
+          <div class="guardian-dice-timer-track" id="guardian-dice-timer-track" aria-hidden="true" hidden>
+            <span class="guardian-dice-timer-fill" id="guardian-dice-timer-fill"></span>
           </div>
           <p class="guardian-dice-help" id="guardian-dice-help" role="tooltip">${t('gameGuardianDiceHelp')}</p>
         </div>
@@ -268,8 +288,9 @@ export function createGameScreen(
 
       <div class="controls-btn-row">
         <button class="btn-table-action" id="btn-pause-game" aria-label="${t('gamePauseAria')}">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="15 18 9 12 15 6"/>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4.5" height="14" rx="1.4"/>
+            <rect x="13.5" y="5" width="4.5" height="14" rx="1.4"/>
           </svg>
           <span>${t('gamePause')}</span>
         </button>
@@ -465,15 +486,22 @@ export function createGameScreen(
   rollBtnEl.addEventListener('click', handleRollAttempt);
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
+      const winnerModalEl = container.querySelector('#winner-modal');
+      if (matchFinished || winnerModalEl?.classList.contains('open')) return;
+      e.preventDefault();
+      togglePauseGame();
+      return;
+    }
     if (e.code === 'Space' && !e.repeat) {
+      const pauseModal = container.querySelector('#pause-modal');
+      const winnerModal = container.querySelector('#winner-modal');
+      if (pauseModal?.classList.contains('open') || winnerModal?.classList.contains('open')) return;
       if (engine.isInputBlocked()) {
         e.preventDefault();
         engine.skipFatality();
         return;
       }
-      const pauseModal = container.querySelector('#pause-modal');
-      const winnerModal = container.querySelector('#winner-modal');
-      if (pauseModal?.classList.contains('open') || winnerModal?.classList.contains('open')) return;
       if (!rollBtnEl.disabled) {
         e.preventDefault();
         handleRollAttempt();
@@ -842,18 +870,48 @@ export function createGameScreen(
       },
       engine.getSpeedMultiplier()
     );
+    guardianDiceHelp?.classList.remove('visible');
+    guardianDiceHelpBtn?.setAttribute('aria-expanded', 'false');
+    stopGuardianDiceTimer();
+    updateGuardianDiceUI();
     persistMatchSnapshot();
   });
 
   const guardianDiceBarEl = container.querySelector('#guardian-dice-bar') as HTMLElement | null;
   const guardianDiceControlsEl = container.querySelector('#guardian-dice-controls') as HTMLElement | null;
+  const guardianDicePipsEl = container.querySelector('#guardian-dice-pips') as HTMLElement | null;
+  const guardianDiceStatusEl = container.querySelector('#guardian-dice-status') as HTMLElement | null;
+  const guardianDiceTimerTrackEl = container.querySelector('#guardian-dice-timer-track') as HTMLElement | null;
+  const guardianDiceTimerFillEl = container.querySelector('#guardian-dice-timer-fill') as HTMLElement | null;
   const btnRerollDice = container.querySelector('#btn-dice-reroll') as HTMLButtonElement | null;
   const btnMinusDice = container.querySelector('#btn-dice-minus') as HTMLButtonElement | null;
   const btnPlusDice = container.querySelector('#btn-dice-plus') as HTMLButtonElement | null;
+  const btnPassDice = container.querySelector('#btn-dice-pass') as HTMLButtonElement | null;
+  const diceMinusTargetEl = container.querySelector('#dice-minus-target') as HTMLElement | null;
+  const dicePlusTargetEl = container.querySelector('#dice-plus-target') as HTMLElement | null;
   const diceChargesText = container.querySelector('#guardian-dice-charges') as HTMLElement | null;
   const guardianDiceHelp = container.querySelector('#guardian-dice-help') as HTMLElement | null;
   const guardianDiceHelpBtn = container.querySelector('#guardian-dice-help-btn') as HTMLButtonElement | null;
   let guardianDiceHelpTimeout = 0;
+
+  const stopGuardianDiceTimer = () => {
+    if (guardianDiceTimerTrackEl) guardianDiceTimerTrackEl.hidden = true;
+    if (guardianDiceTimerFillEl) {
+      guardianDiceTimerFillEl.style.animation = 'none';
+      guardianDiceTimerFillEl.style.transform = 'scaleX(0)';
+    }
+  };
+
+  const startGuardianDiceTimer = (durationMs: number) => {
+    if (!guardianDiceTimerTrackEl || !guardianDiceTimerFillEl || durationMs <= 0) {
+      stopGuardianDiceTimer();
+      return;
+    }
+    guardianDiceTimerTrackEl.hidden = false;
+    guardianDiceTimerFillEl.style.animation = 'none';
+    void guardianDiceTimerFillEl.offsetWidth;
+    guardianDiceTimerFillEl.style.animation = `guardian-dice-countdown ${durationMs}ms linear forwards`;
+  };
 
   guardianDiceHelpBtn?.addEventListener('click', (ev) => {
     ev.stopPropagation();
@@ -871,36 +929,101 @@ export function createGameScreen(
 
   btnRerollDice?.addEventListener('click', () => {
     haptic.medium();
+    stopGuardianDiceTimer();
     engine.rerollGuardianDice();
     updateGuardianDiceUI();
   });
 
   btnMinusDice?.addEventListener('click', () => {
     haptic.light();
+    stopGuardianDiceTimer();
     engine.nudgeGuardianDice(-1);
     updateGuardianDiceUI();
   });
 
   btnPlusDice?.addEventListener('click', () => {
     haptic.light();
+    stopGuardianDiceTimer();
     engine.nudgeGuardianDice(1);
+    updateGuardianDiceUI();
+  });
+
+  btnPassDice?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    stopGuardianDiceTimer();
+    engine.passTurnAfterNoMoves();
     updateGuardianDiceUI();
   });
 
   const updateGuardianDiceUI = () => {
     const active = engine.getActivePlayer();
     const state = engine.getState();
-    const charges = active?.guardianDiceCharges ?? 0;
     const isHuman = active?.type === 'HUMAN';
-    const canUse = isHuman && charges > 0 && state.phase === TurnPhase.SELECTING_PIECE;
+    const displayOwner = isHuman
+      ? active
+      : state.players.find((p) => p.type === 'HUMAN') || active;
+    const charges = Math.max(0, displayOwner?.guardianDiceCharges ?? 0);
+    const activeCharges = Math.max(0, active?.guardianDiceCharges ?? 0);
+    const canUse = isHuman && activeCharges > 0 && state.phase === TurnPhase.SELECTING_PIECE;
     const lastDie = state.lastDiceValue;
+    const hasNoMoves = canUse && state.validPieceIds.length === 0;
+    const hasActivePawn = Boolean(
+      active?.pieces.some((p) => p.state === 'BOARD' || p.state === 'HOME_PATH')
+    );
+    const suggestSix = hasNoMoves && !hasActivePawn && lastDie === 5;
 
     guardianDiceBarEl?.classList.toggle('is-active', canUse);
+    guardianDiceBarEl?.classList.toggle('is-rescue', hasNoMoves);
+    guardianDiceBarEl?.classList.toggle('is-spent', charges === 0);
     guardianDiceControlsEl?.classList.toggle('visible', canUse);
+
+    if (guardianDicePipsEl) {
+      const pips = guardianDicePipsEl.querySelectorAll('.guardian-dice-pip');
+      pips.forEach((pip, idx) => pip.classList.toggle('filled', idx < charges));
+    }
     if (diceChargesText) diceChargesText.textContent = `${charges}/3`;
+
+    if (guardianDiceStatusEl) {
+      if (charges === 0 && isHuman) {
+        guardianDiceStatusEl.textContent = t('gameGuardianDiceEmptyHint');
+      } else if (suggestSix) {
+        guardianDiceStatusEl.textContent = t('gameGuardianDiceSixHint');
+      } else if (hasNoMoves) {
+        guardianDiceStatusEl.textContent = t('gameGuardianDiceRescueHint');
+      } else if (canUse) {
+        guardianDiceStatusEl.textContent = t('gameGuardianDiceReadyHint');
+      } else if (!isHuman) {
+        guardianDiceStatusEl.textContent = '';
+      } else {
+        guardianDiceStatusEl.textContent = t('gameGuardianDiceIdleHint');
+      }
+    }
+
     if (btnRerollDice) btnRerollDice.disabled = !canUse;
-    if (btnMinusDice) btnMinusDice.disabled = !canUse || lastDie === null || lastDie <= 1;
-    if (btnPlusDice) btnPlusDice.disabled = !canUse || lastDie === null || lastDie >= 6;
+    if (btnMinusDice) {
+      const canMinus = canUse && lastDie !== null && lastDie > 1;
+      btnMinusDice.disabled = !canMinus;
+      if (diceMinusTargetEl) {
+        diceMinusTargetEl.hidden = !canMinus || lastDie === null;
+        diceMinusTargetEl.textContent = canMinus && lastDie !== null ? `→${lastDie - 1}` : '';
+      }
+    }
+    if (btnPlusDice) {
+      const canPlus = canUse && lastDie !== null && lastDie < 6;
+      btnPlusDice.disabled = !canPlus;
+      btnPlusDice.classList.toggle('is-highlight-six', suggestSix && canPlus);
+      if (dicePlusTargetEl) {
+        dicePlusTargetEl.hidden = !canPlus || lastDie === null;
+        dicePlusTargetEl.textContent = canPlus && lastDie !== null ? `→${lastDie + 1}` : '';
+      }
+    }
+    if (btnPassDice) {
+      btnPassDice.hidden = !hasNoMoves;
+    }
+    if (!canUse) {
+      stopGuardianDiceTimer();
+    }
   };
 
   const powerDockHintEl = container.querySelector('#power-dock-hint') as HTMLElement | null;
@@ -1181,27 +1304,59 @@ export function createGameScreen(
     });
   };
 
-  events.on(GameEventType.VALID_MOVES_UPDATED, (data: { player: Player; validPieceIds: string[]; diceValue: number; baseDiceValue?: number }) => {
+  events.on(GameEventType.VALID_MOVES_UPDATED, (data: { player: Player; validPieceIds: string[]; diceValue: number; baseDiceValue?: number; guardianDiceWindowMs?: number }) => {
     if (data.player.type === 'HUMAN') {
+      clearRollingIndicators();
+      if (trayPlayerEl) {
+        trayPlayerEl.textContent = t('gameTrayHumanTurn', { name: data.player.name });
+      }
       const canPauseSingleMove = isPowersEnabled && engine.hasUnusedPower(data.player);
       const hasActivePawnOnTrack = data.player.pieces.some(
         (pc) => pc.state === 'BOARD' || pc.state === 'HOME_PATH'
       );
       const isMandatoryBaseExit =
         (data.baseDiceValue ?? data.diceValue) === 6 && !hasActivePawnOnTrack && data.validPieceIds.length > 0;
-      if ((data.validPieceIds.length === 1 && !canPauseSingleMove) || isMandatoryBaseExit) {
+      const hasGuardianWindow = Boolean(data.guardianDiceWindowMs && data.guardianDiceWindowMs > 0);
+      if ((data.validPieceIds.length === 1 && !canPauseSingleMove && !hasGuardianWindow) || isMandatoryBaseExit) {
         turnBannerEl.textContent = t('gameAutoMove', { value: data.diceValue });
+      } else if (data.validPieceIds.length === 1 && hasGuardianWindow) {
+        turnBannerEl.textContent = t('gameGuardianDiceChooseOrTweak', { value: data.diceValue });
       } else if (data.validPieceIds.length >= 1) {
         turnBannerEl.textContent = t('gameSelectPiece', { value: data.diceValue });
       }
+      if (hasGuardianWindow && data.guardianDiceWindowMs) {
+        startGuardianDiceTimer(data.guardianDiceWindowMs);
+      } else {
+        stopGuardianDiceTimer();
+      }
+    } else {
+      stopGuardianDiceTimer();
     }
     updateGuardianDiceUI();
     updatePowerDockUI();
   });
 
-  events.on(GameEventType.NO_VALID_MOVES, (data: { diceValue: number; reason?: string; canRescueWithPower?: boolean }) => {
+  events.on(GameEventType.NO_VALID_MOVES, (data: { diceValue: number; reason?: string; canRescueWithPower?: boolean; canRescueWithGuardianDice?: boolean; guardianDiceWindowMs?: number }) => {
     haptic.light();
-    turnBannerEl.textContent = data.reason || t('gameNoValidMoves', { value: data.diceValue });
+    clearRollingIndicators();
+    if (data.canRescueWithGuardianDice) {
+      const active = engine.getActivePlayer();
+      if (active && trayPlayerEl) {
+        trayPlayerEl.textContent = t('gameTrayHumanTurn', { name: active.name });
+      }
+      const hasActivePawn = active?.pieces.some((p) => p.state === 'BOARD' || p.state === 'HOME_PATH');
+      turnBannerEl.textContent =
+        !hasActivePawn && data.diceValue === 5
+          ? t('gameGuardianDiceSixHint')
+          : t('gameGuardianDiceRescueHint');
+      if (data.guardianDiceWindowMs) {
+        startGuardianDiceTimer(data.guardianDiceWindowMs);
+      }
+    } else {
+      turnBannerEl.textContent = data.reason || t('gameNoValidMoves', { value: data.diceValue });
+      stopGuardianDiceTimer();
+    }
+    updateGuardianDiceUI();
     updatePowerDockUI();
   });
 
@@ -1230,7 +1385,9 @@ export function createGameScreen(
   });
 
   events.on(GameEventType.PIECE_MOVED, () => {
+    stopGuardianDiceTimer();
     updateStatsHud();
+    updateGuardianDiceUI();
     updatePowerDockUI();
     persistMatchSnapshot();
   });
@@ -1296,11 +1453,12 @@ export function createGameScreen(
         ? `${t('fatalityRevengeStamp')} · FATALITY · ${loc.fatalityName}`
         : `FATALITY · ${loc.fatalityName}`;
       container.classList.add('is-fatality-active');
+      const utilityDetails = container.querySelector('.game-utility-menu') as HTMLDetailsElement | null;
+      if (utilityDetails) utilityDetails.open = false;
       fatalityVignetteEl?.classList.add('active');
 
-      const speed = Math.max(0.5, engine.getSpeedMultiplier() || 1);
-      const rawDur = data.sequence?.totalDurationMs || data.guardian.duracaoMs + 340;
-      const fxDurationMs = Math.max(1150, Math.round(rawDur / speed));
+      const rawDur = data.sequence?.totalDurationMs ?? data.guardian.duracaoMs + data.guardian.hitstopMs + 160;
+      const fxDurationMs = Math.min(2000, Math.max(650, Math.round(rawDur)));
       fatalityScreenFx.start(data.guardian.id, fxDurationMs, Boolean(data.reduced));
 
       if (fatalityRevengeCalloutEl) {
@@ -1372,11 +1530,14 @@ export function createGameScreen(
     if (!announceToast || typeof document === 'undefined') return;
     const first = unlockedList[0];
     const loc = getLocalizedAchievement(first.id);
+    const guardianHeroSrc = getCreatureHeroPath(first.guardianStyle);
     const toast = document.createElement('div');
     toast.className = 'quick-toast achievement-toast';
     toast.style.setProperty('--badge-accent', first.accentColor);
     toast.innerHTML = `
-      <span class="achievement-toast-icon">${first.iconSvg}</span>
+      <span class="achievement-toast-icon has-guardian">
+        <img src="${guardianHeroSrc}" alt="${loc.title}" class="achievement-toast-guardian" />
+      </span>
       <span>${t('achievementUnlockedToast', { title: loc.title })}</span>
     `;
     document.body.appendChild(toast);
@@ -1533,24 +1694,56 @@ export function createGameScreen(
   });
 
   const pauseModal = container.querySelector('#pause-modal') as HTMLElement;
-  container.querySelector('#btn-pause-game')?.addEventListener('click', () => {
-    audio.playSfx('button');
-    haptic.light();
+  let isGamePaused = false;
+
+  function pauseGame(): void {
+    if (matchFinished || isGamePaused) return;
+    if (winnerModal?.classList.contains('open')) return;
+    isGamePaused = true;
     closePowerCellHelp();
+    debugPanel?.classList.remove('open');
+    const utilityDetails = container.querySelector('.game-utility-menu') as HTMLDetailsElement | null;
+    if (utilityDetails) utilityDetails.open = false;
+    fatalityScreenFx.pause();
     engine.pause();
     persistMatchSnapshot(true);
     phaserGame?.scene.pause('BoardScene');
     document.body.dataset.state = 'paused';
-    pauseModal.classList.add('open');
+    container.classList.add('is-paused');
+    pauseModal?.classList.add('open');
+  }
+
+  function resumeGame(): void {
+    if (!isGamePaused && !pauseModal?.classList.contains('open')) return;
+    isGamePaused = false;
+    engine.resume();
+    fatalityScreenFx.resume();
+    phaserGame?.scene.resume('BoardScene');
+    document.body.dataset.state = 'playing';
+    container.classList.remove('is-paused');
+    pauseModal?.classList.remove('open');
+  }
+
+  function togglePauseGame(): void {
+    if (isGamePaused || pauseModal?.classList.contains('open')) {
+      audio.playSfx('button');
+      haptic.light();
+      resumeGame();
+    } else {
+      audio.playSfx('button');
+      haptic.light();
+      pauseGame();
+    }
+  }
+
+  container.querySelector('#btn-pause-game')?.addEventListener('click', () => {
+    togglePauseGame();
   });
 
   container.querySelector('#btn-resume-game')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.light();
-    engine.resume();
-    phaserGame?.scene.resume('BoardScene');
-    document.body.dataset.state = 'playing';
-    pauseModal.classList.remove('open');
+    resumeGame();
   });
 
   container.querySelector('#btn-surrender-game')?.addEventListener('click', () => {
