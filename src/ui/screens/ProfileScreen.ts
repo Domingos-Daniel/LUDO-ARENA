@@ -173,7 +173,7 @@ export function createProfileScreen(): HTMLElement {
                   <span class="achievement-card-sheen" aria-hidden="true"></span>
                   <div class="achievement-card-top">
                     <div class="achievement-emblem-box">
-                      <img src="${guardianHero}" alt="${guardianLoc.name}" class="achievement-guardian-img" loading="lazy" />
+                      <img src="${guardianHero}" alt="${guardianLoc.name}" class="achievement-guardian-img" loading="lazy" decoding="async" />
                       <span class="achievement-emblem-sigil" aria-hidden="true">${item.definition.iconSvg}</span>
                     </div>
                     <div class="achievement-card-meta">

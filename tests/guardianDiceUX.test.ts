@@ -146,3 +146,38 @@ test('all pieces at base with 0 charges keeps fast pace even after nudging out o
   assert.ok(getGuardianDiceWindowMs(1) >= 2400);
   assert.ok(getGuardianDiceRescueWindowMs(1) >= 3000);
 });
+
+test('VALID_MOVES_UPDATED emits with SELECTING_PIECE phase so Guardian Dice 3/3 stays enabled on a roll of 6', async () => {
+  const config = getDefaultGameConfig('Classic', 2);
+  const human = createPlayer('p1', 'Você', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const bot = createPlayer('p2', 'Bot', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'SCARAB');
+  // Place one pawn on the board so rolling 6 yields multiple selectable moves
+  human.pieces[0].state = PieceState.BOARD;
+  human.pieces[0].position = 2;
+  human.pieces[0].progress = 2;
+
+  const engine = new GameEngine(config, [human, bot]);
+  engine.setSpeedMultiplier(2);
+  engine.start();
+
+  let phaseDuringEvent: TurnPhase | null = null;
+  let validCount = 0;
+  engine.getEvents().on(GameEventType.VALID_MOVES_UPDATED, (data) => {
+    phaseDuringEvent = engine.getState().phase;
+    validCount = data.validPieceIds.length;
+  });
+
+  RandomService.getInstance().forceNextRoll(6);
+  engine.rollDice();
+  await new Promise((r) => setTimeout(r, getDiceRollDurationMs(2) + 80));
+
+  assert.ok(validCount >= 2, `expected >= 2 valid moves on 6 with active pawn, got ${validCount}`);
+  assert.equal(
+    phaseDuringEvent,
+    TurnPhase.SELECTING_PIECE,
+    'state.phase must already be SELECTING_PIECE when VALID_MOVES_UPDATED fires so Guardian Dice buttons unlock'
+  );
+
+  engine.destroy();
+  RandomService.getInstance().clearForcedRolls();
+});

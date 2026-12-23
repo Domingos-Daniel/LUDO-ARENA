@@ -86,51 +86,51 @@ class App {
     });
   }
 
+  private menuScreensWarmed = false;
+
+  private warmMenuScreens(): void {
+    if (this.menuScreensWarmed) return;
+    this.menuScreensWarmed = true;
+    const loadAll = () => {
+      void import('./ui/screens/ProfileScreen').catch(() => undefined);
+      void import('./ui/screens/ModeSelect').catch(() => undefined);
+      void import('./ui/screens/PlayerSetup').catch(() => undefined);
+      void import('./ui/screens/SettingsScreen').catch(() => undefined);
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    };
+    if (idleWindow.requestIdleCallback) {
+      idleWindow.requestIdleCallback(loadAll, { timeout: 600 });
+    } else {
+      window.setTimeout(loadAll, 120);
+    }
+  }
+
   private async renderScreen(screen: ScreenName, params?: Record<string, unknown>): Promise<void> {
     const token = ++this.renderToken;
-    // Clear previous screen element
-    if (this.currentScreenElement) {
-      this.currentScreenElement.remove();
-      this.currentScreenElement = null;
-    }
-
-    this.appContainer.classList.toggle('in-arena', screen === 'GAME');
-    document.body.dataset.state =
-      screen === 'GAME' ? 'playing' : screen === 'RESULTS' ? 'gameover' : 'title';
-
-    const audio = AudioService.getInstance();
-    if (screen === 'GAME') {
-      audio.startMusic('ARENA');
-    } else {
-      audio.startMusic('MENU');
-    }
+    let nextElement: HTMLElement | null = null;
 
     switch (screen) {
       case 'MAIN_MENU': {
         const { createMainMenu } = await import('./ui/screens/MainMenu');
         if (token !== this.renderToken) return;
-        const mainMenu = createMainMenu();
-        this.screensContainer.appendChild(mainMenu);
-        this.currentScreenElement = mainMenu;
+        nextElement = createMainMenu();
+        this.warmMenuScreens();
         break;
       }
       case 'MODE_SELECT': {
         const { createModeSelect } = await import('./ui/screens/ModeSelect');
         if (token !== this.renderToken) return;
-        const modeSelect = createModeSelect();
-        this.screensContainer.appendChild(modeSelect);
-        this.currentScreenElement = modeSelect;
+        nextElement = createModeSelect();
         break;
       }
       case 'PLAYER_SETUP': {
         const { createPlayerSetup } = await import('./ui/screens/PlayerSetup');
         if (token !== this.renderToken) return;
         const mode = (params?.mode as GameModeType) || 'Classic';
-        const setup = createPlayerSetup(mode);
-        this.screensContainer.appendChild(setup);
-        this.currentScreenElement = setup;
+        nextElement = createPlayerSetup(mode);
         // Warm Phaser and the arena screen while the player configures seats.
-        // This moves the largest JS chunk out of the Start button's critical path.
         const warmArena = () => {
           if (token === this.renderToken) void import('./ui/screens/GameScreen').catch(() => undefined);
         };
@@ -150,34 +150,26 @@ class App {
         const config = params?.config as GameConfig | undefined;
         const players = params?.players as Player[] | undefined;
         const resumeSnapshot = params?.resumeSnapshot as SavedMatchSnapshot | undefined;
-        const game = createGameScreen(config, players, resumeSnapshot);
-        this.screensContainer.appendChild(game);
-        this.currentScreenElement = game;
+        nextElement = createGameScreen(config, players, resumeSnapshot);
         break;
       }
       case 'RESULTS': {
         const { createResultsScreen } = await import('./ui/screens/ResultsScreen');
         if (token !== this.renderToken) return;
         const resultsData = params as unknown as ResultsScreenData;
-        const results = createResultsScreen(resultsData);
-        this.screensContainer.appendChild(results);
-        this.currentScreenElement = results;
+        nextElement = createResultsScreen(resultsData);
         break;
       }
       case 'SETTINGS': {
         const { createSettingsScreen } = await import('./ui/screens/SettingsScreen');
         if (token !== this.renderToken) return;
-        const settings = createSettingsScreen();
-        this.screensContainer.appendChild(settings);
-        this.currentScreenElement = settings;
+        nextElement = createSettingsScreen();
         break;
       }
       case 'PROFILE': {
         const { createProfileScreen } = await import('./ui/screens/ProfileScreen');
         if (token !== this.renderToken) return;
-        const profile = createProfileScreen();
-        this.screensContainer.appendChild(profile);
-        this.currentScreenElement = profile;
+        nextElement = createProfileScreen();
         break;
       }
       default: {
@@ -202,11 +194,32 @@ class App {
           NavigationService.getInstance().navigate('MAIN_MENU');
         });
 
-        this.screensContainer.appendChild(placeholder);
-        this.currentScreenElement = placeholder;
+        nextElement = placeholder;
         break;
       }
     }
+
+    if (token !== this.renderToken || !nextElement) return;
+
+    // Swap screens atomically after the module is ready to eliminate blank loading flashes
+    if (this.currentScreenElement) {
+      this.currentScreenElement.remove();
+      this.currentScreenElement = null;
+    }
+
+    this.appContainer.classList.toggle('in-arena', screen === 'GAME');
+    document.body.dataset.state =
+      screen === 'GAME' ? 'playing' : screen === 'RESULTS' ? 'gameover' : 'title';
+
+    const audio = AudioService.getInstance();
+    if (screen === 'GAME') {
+      audio.startMusic('ARENA');
+    } else {
+      audio.startMusic('MENU');
+    }
+
+    this.screensContainer.appendChild(nextElement);
+    this.currentScreenElement = nextElement;
 
     await this.finishLaunchPresentation();
   }

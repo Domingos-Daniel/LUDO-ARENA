@@ -411,9 +411,9 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
-  padding: 6px 8px;
-  border-radius: 12px;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
   background: linear-gradient(168deg, rgba(14, 24, 42, 0.95) 0%, rgba(8, 15, 28, 0.97) 100%);
   border: 1.5px solid rgba(199, 156, 60, 0.58);
   contain: layout style paint;
@@ -427,7 +427,7 @@
 .dice-tray-main-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
   min-width: 0;
 }
@@ -504,10 +504,11 @@
 
 .dice-felt-well {
   position: relative;
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 58px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 14px;
+  overflow: hidden;
   background:
     radial-gradient(circle at 50% 44%, #3c1423 0%, #240b15 68%, #12060b 100%);
   border: 2px solid #c79c3c;
@@ -1677,9 +1678,13 @@
   .player-corner-hud.active .hud-overdrive-row { margin-top: 0; padding-top: 1px; }
   .hud-overdrive-label { font-size: .44rem; }
   .hud-overdrive-pct { font-size: .5rem; }
-  .dice-tray-card { min-height: 48px; gap: 6px; padding: 3px 6px; }
-  .dice-felt-well { width: 40px; height: 40px; border-radius: 9px; }
-  .dice-felt-well img, .dice-felt-well canvas { max-width: 35px; max-height: 35px; }
+  .dice-tray-card { min-height: 52px; gap: 6px; padding: 6px 8px; }
+  .dice-felt-well { width: 46px; height: 46px; border-radius: 11px; }
+  .dice-felt-well .dice-3d-wrapper { width: 44px; height: 44px; --dice-size: 26px; --dice-half: 13px; }
+  .dice-felt-well .dice-3d-shadow { width: 26px; height: 7px; bottom: 2px; }
+  .dice-felt-well .dice-face-3d { padding: 3px; border-radius: 5px; }
+  .dice-felt-well .pip { width: 4.5px; height: 4.5px; }
+  .dice-felt-well .pip.ruby-gold { width: 7px; height: 7px; }
   .dice-tray-action-btn { min-height: 36px; padding: 0 10px; font-size: .72rem; }
   .dice-tray-status { font-size: .72rem; }
   .dice-tray-turn-label { font-size: .61rem; }
@@ -1766,7 +1771,7 @@
   }
 
   .dice-tray-card {
-    padding: 7px 10px;
+    padding: 10px 12px;
   }
 
   .dice-tray-action-btn {

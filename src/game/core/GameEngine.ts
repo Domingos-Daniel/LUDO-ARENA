@@ -392,6 +392,13 @@ export class GameEngine {
         !(value === 6 && this.config.extraTurnOnSix)
           ? getGuardianDiceRescueWindowMs(this.getEffectiveSpeedMultiplier())
           : 0;
+      if (
+        validPieces.length > 0 ||
+        resumeRescueWindowMs > 0 ||
+        (activePlayer.type === 'HUMAN' && this.hasRescuePower(activePlayer, value))
+      ) {
+        this.state.phase = TurnPhase.SELECTING_PIECE;
+      }
       this.events.emit(GameEventType.VALID_MOVES_UPDATED, {
         player: activePlayer,
         diceValue: effective,
@@ -805,8 +812,13 @@ export class GameEngine {
         ? getGuardianDiceWindowMs(this.getEffectiveSpeedMultiplier())
         : 0;
 
-      // Unlock SELECTING_PIECE before emitting VALID_MOVES_UPDATED when offering Guardian Dice rescue
-      if (canOfferGuardianRescue) {
+      // Unlock SELECTING_PIECE before emitting VALID_MOVES_UPDATED whenever the turn
+      // can move a piece or offer a Guardian Dice / Power rescue window.
+      if (
+        validPieces.length > 0 ||
+        canOfferGuardianRescue ||
+        (activePlayer.type === 'HUMAN' && this.hasRescuePower(activePlayer, value))
+      ) {
         this.state.phase = TurnPhase.SELECTING_PIECE;
       }
 

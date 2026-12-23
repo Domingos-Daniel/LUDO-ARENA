@@ -2057,14 +2057,14 @@
 
 .dice-3d-wrapper {
   position: relative;
-  width: 52px;
-  height: 52px;
+  width: 56px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: default;
-  --dice-size: 38px;
-  --dice-half: 19px;
+  --dice-size: 32px;
+  --dice-half: 16px;
 }
 
 .dice-3d-wrapper.can-roll {
@@ -2073,9 +2073,9 @@
 
 .dice-3d-shadow {
   position: absolute;
-  bottom: 1px;
-  width: 38px;
-  height: 10px;
+  bottom: 4px;
+  width: 30px;
+  height: 8px;
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0) 74%);
   border-radius: 50%;
   transform: scale(1);
@@ -2191,7 +2191,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
-  padding: 5px;
+  padding: 4px;
   box-sizing: border-box;
   align-items: center;
   justify-items: center;
@@ -2221,16 +2221,16 @@
 .face-bottom { transform: rotateX(-90deg) translateZ(var(--dice-half)); }
 
 .pip {
-  width: 7px;
-  height: 7px;
+  width: 5.5px;
+  height: 5.5px;
   border-radius: 50%;
   background: radial-gradient(circle at 32% 30%, #fef9c3 0%, #eab308 48%, #78350f 100%);
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.88);
 }
 
 .pip.ruby-gold {
-  width: 10px;
-  height: 10px;
+  width: 8.5px;
+  height: 8.5px;
   background: radial-gradient(circle at 34% 30%, #fde68a 0%, #f59e0b 32%, #dc2626 70%, #7f1d1d 100%);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
 }
