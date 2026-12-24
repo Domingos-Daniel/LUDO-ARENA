@@ -31,6 +31,7 @@ import { Dice3D } from '../components/Dice3D';
 import { FatalityScreenFx, warmFatalityScreenFx } from '../components/FatalityScreenFx';
 import { preloadFatalityAssets } from '../components/FatalityPreviewCanvas';
 import { measureFramesOverWindow } from '../../game/core/FramePerformanceMonitor';
+import { getRuntimeArenaPerformanceProfile } from '../../game/core/ArenaPerformanceProfile';
 import type { SavedMatchSnapshot } from '../../game/core/SavedMatch';
 
 const SWORD_ICON_SVG = `
@@ -412,15 +413,20 @@ export function createGameScreen(
   const nav = NavigationService.getInstance();
   const storage = StorageService.getInstance();
 
+  const perfProfile = getRuntimeArenaPerformanceProfile();
   const activeArenaGuardian = getGuardianConfig(storage.getPieceStyle());
   container.style.setProperty('--arena-guardian-glow', activeArenaGuardian.corPrimaria);
 
-  // Warm only the active match's guardian portraits & screen FX caches during idle so 1st fatality never hitches
-  const warmFatalityTimer = window.setTimeout(() => {
-    const matchGuardians = [...new Set(engine.getState().players.map((p) => normalizeGuardianId(p.pieceStyle)))];
-    preloadFatalityAssets(activeArenaGuardian.id, matchGuardians);
-    warmFatalityScreenFx(matchGuardians);
-  }, 550);
+  // Warm only the active match's guardian portraits & screen FX caches on desktop/high-spec devices;
+  // mobile/Android skips heavy image decoding & offscreen gradient baking until a Fatality actually runs.
+  const warmFatalityTimer =
+    perfProfile.prewarmFatalityOnEnter && engine.getFatalityMode() !== 'OFF'
+      ? window.setTimeout(() => {
+          const matchGuardians = [...new Set(engine.getState().players.map((p) => normalizeGuardianId(p.pieceStyle)))];
+          preloadFatalityAssets(activeArenaGuardian.id, matchGuardians);
+          warmFatalityScreenFx(matchGuardians);
+        }, 550)
+      : 0;
 
   const turnBannerEl = container.querySelector('#hud-turn-banner') as HTMLElement;
   const transientTipEl = document.createElement('div');
@@ -682,6 +688,7 @@ export function createGameScreen(
   };
 
   let phaserGame: Phaser.Game | null = null;
+  let boardResizeObserver: ResizeObserver | null = null;
   let resultsNavTimer: ReturnType<typeof setTimeout> | null = null;
   let powerCellHelpTimer: ReturnType<typeof setTimeout> | null = null;
   let phaserInitRaf = requestAnimationFrame(() => {
@@ -689,26 +696,55 @@ export function createGameScreen(
       const boardContainer = container.querySelector('#game-board-container') as HTMLElement;
       if (!boardContainer) return;
 
-      const width = boardContainer.clientWidth || 360;
-      const height = boardContainer.clientHeight || 360;
+      const computeCanvasMetrics = () => {
+        const cssW = Math.max(200, Math.round(boardContainer.clientWidth || 360));
+        const cssH = Math.max(200, Math.round(boardContainer.clientHeight || 360));
+        const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+        const dpr = Math.min(Math.max(1, rawDpr), perfProfile.maxCanvasDpr);
+        return {
+          dpr,
+          width: Math.max(200, Math.round(cssW * dpr)),
+          height: Math.max(200, Math.round(cssH * dpr)),
+        };
+      };
+
+      const initialMetrics = computeCanvasMetrics();
 
       phaserGame = new Phaser.Game({
         type: Phaser.AUTO,
         parent: boardContainer,
-        width,
-        height,
-        transparent: true,
+        width: initialMetrics.width,
+        height: initialMetrics.height,
+        transparent: perfProfile.transparentCanvas,
+        backgroundColor: perfProfile.transparentCanvas ? undefined : '#070f1f',
         render: {
-          antialias: true,
-          roundPixels: true,
+          antialias: perfProfile.antialias,
+          antialiasGL: perfProfile.antialiasGL,
+          mipmapFilter: 'LINEAR_MIPMAP_LINEAR',
+          roundPixels: false,
           powerPreference: 'high-performance',
         },
         scene: [BoardScene],
         scale: {
-          mode: Phaser.Scale.RESIZE,
-          autoCenter: Phaser.Scale.CENTER_BOTH,
+          mode: Phaser.Scale.NONE,
+          zoom: 1 / initialMetrics.dpr,
         },
       });
+
+      if (typeof ResizeObserver !== 'undefined') {
+        boardResizeObserver = new ResizeObserver(() => {
+          if (!phaserGame) return;
+          const next = computeCanvasMetrics();
+          const targetZoom = 1 / next.dpr;
+          if (Math.abs(phaserGame.scale.zoom - targetZoom) > 0.001) {
+            phaserGame.scale.setZoom(targetZoom);
+          }
+          if (phaserGame.scale.width !== next.width || phaserGame.scale.height !== next.height) {
+            phaserGame.scale.resize(next.width, next.height);
+          }
+        });
+        boardResizeObserver.observe(boardContainer);
+      }
 
       const pickerBackdrop = container.querySelector('#piece-picker-backdrop') as HTMLElement | null;
       const pickerList = container.querySelector('#piece-picker-list') as HTMLElement | null;
@@ -771,12 +807,29 @@ export function createGameScreen(
 
   let matchFinished = false;
   let lastSaveAt = 0;
+  let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
   const persistMatchSnapshot = (force = false) => {
     if (matchFinished || engine.getState().phase === TurnPhase.GAME_OVER) return;
+    if (force) {
+      if (pendingSaveTimer !== null) {
+        clearTimeout(pendingSaveTimer);
+        pendingSaveTimer = null;
+      }
+      lastSaveAt = Date.now();
+      storage.saveMatch(engine.exportSnapshot());
+      return;
+    }
     const now = Date.now();
-    if (!force && now - lastSaveAt < 250) return;
-    lastSaveAt = now;
-    storage.saveMatch(engine.exportSnapshot());
+    if (now - lastSaveAt < 250 && pendingSaveTimer !== null) return;
+    if (pendingSaveTimer !== null) {
+      clearTimeout(pendingSaveTimer);
+    }
+    pendingSaveTimer = setTimeout(() => {
+      pendingSaveTimer = null;
+      if (matchFinished || engine.getState().phase === TurnPhase.GAME_OVER) return;
+      lastSaveAt = Date.now();
+      storage.saveMatch(engine.exportSnapshot());
+    }, 90);
   };
 
   const handleVisibilitySave = () => {
@@ -792,6 +845,11 @@ export function createGameScreen(
 
   const cleanupGame = () => {
     cancelAnimationFrame(phaserInitRaf);
+    if (pendingSaveTimer !== null) {
+      clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = null;
+    }
+    if (guardianDiceTimerRaf) cancelAnimationFrame(guardianDiceTimerRaf);
     clearTimeout(warmFatalityTimer);
     if (powerCellHelpTimer) {
       clearTimeout(powerCellHelpTimer);
@@ -805,6 +863,10 @@ export function createGameScreen(
     document.removeEventListener('visibilitychange', handleVisibilitySave);
     window.removeEventListener('pagehide', handlePageHideSave);
     fatalityScreenFx.destroy();
+    if (boardResizeObserver) {
+      boardResizeObserver.disconnect();
+      boardResizeObserver = null;
+    }
     if (phaserGame) {
       phaserGame.destroy(true);
       phaserGame = null;
@@ -819,7 +881,7 @@ export function createGameScreen(
     const tempo = engine.getDynamicTempoFactor();
     audio.setArenaTempoScale(1 + (tempo - 1) * 0.4);
     updateHudTurn();
-    persistMatchSnapshot(true);
+    persistMatchSnapshot();
   });
 
   const powerCellHelp = container.querySelector('#power-cell-help') as HTMLElement | null;
@@ -868,7 +930,7 @@ export function createGameScreen(
           turnBannerEl.textContent = t('gameRolledValue', { value: data.value });
         }
       },
-      engine.getSpeedMultiplier()
+      engine.getEffectiveSpeedMultiplier()
     );
     guardianDiceHelp?.classList.remove('visible');
     guardianDiceHelpBtn?.setAttribute('aria-expanded', 'false');
@@ -894,7 +956,12 @@ export function createGameScreen(
   const guardianDiceHelpBtn = container.querySelector('#guardian-dice-help-btn') as HTMLButtonElement | null;
   let guardianDiceHelpTimeout = 0;
 
+  let guardianDiceTimerRaf = 0;
   const stopGuardianDiceTimer = () => {
+    if (guardianDiceTimerRaf) {
+      cancelAnimationFrame(guardianDiceTimerRaf);
+      guardianDiceTimerRaf = 0;
+    }
     if (guardianDiceTimerTrackEl) guardianDiceTimerTrackEl.hidden = true;
     if (guardianDiceTimerFillEl) {
       guardianDiceTimerFillEl.style.animation = 'none';
@@ -907,10 +974,19 @@ export function createGameScreen(
       stopGuardianDiceTimer();
       return;
     }
+    if (guardianDiceTimerRaf) {
+      cancelAnimationFrame(guardianDiceTimerRaf);
+      guardianDiceTimerRaf = 0;
+    }
     guardianDiceTimerTrackEl.hidden = false;
     guardianDiceTimerFillEl.style.animation = 'none';
-    void guardianDiceTimerFillEl.offsetWidth;
-    guardianDiceTimerFillEl.style.animation = `guardian-dice-countdown ${durationMs}ms linear forwards`;
+    guardianDiceTimerFillEl.style.transform = 'scaleX(1)';
+    guardianDiceTimerRaf = requestAnimationFrame(() => {
+      guardianDiceTimerRaf = 0;
+      if (!guardianDiceTimerFillEl || guardianDiceTimerTrackEl?.hidden) return;
+      guardianDiceTimerFillEl.style.transform = '';
+      guardianDiceTimerFillEl.style.animation = `guardian-dice-countdown ${durationMs}ms linear forwards`;
+    });
   };
 
   guardianDiceHelpBtn?.addEventListener('click', (ev) => {
@@ -994,7 +1070,7 @@ export function createGameScreen(
       } else if (canUse) {
         guardianDiceStatusEl.textContent = t('gameGuardianDiceReadyHint');
       } else if (!isHuman) {
-        guardianDiceStatusEl.textContent = '';
+        guardianDiceStatusEl.textContent = '\u00A0';
       } else {
         guardianDiceStatusEl.textContent = t('gameGuardianDiceIdleHint');
       }
@@ -1113,6 +1189,14 @@ export function createGameScreen(
     powerTargetStripEl.hidden = powerTargetPillsEl.children.length === 0;
   };
 
+  let renderedPowerHandKey = '';
+  let renderedPowerOwner: Player = engine.getActivePlayer();
+  let renderedPowerCanUseMap = new Map<PowerId, boolean>();
+  const powerSlotButtons = new Map<
+    PowerId,
+    { btn: HTMLButtonElement; chargesEl: HTMLElement }
+  >();
+
   updatePowerDockUI = () => {
     if (!isPowersEnabled || !powerDockCardsEl) return;
 
@@ -1147,71 +1231,90 @@ export function createGameScreen(
       }
     }
 
-    powerDockCardsEl.innerHTML = '';
-    displayOwner.powers.forEach((slot) => {
-      const def = POWER_CATALOG[slot.id];
-      const canUse = isHumanTurn && active.id === displayOwner.id && engine.canUsePower(slot.id);
-      const nameKey = `power${slot.id}Name` as Parameters<typeof t>[0];
-      const descKey = `power${slot.id}Desc` as Parameters<typeof t>[0];
+    renderedPowerOwner = displayOwner;
+    const handKey = `${displayOwner.id}:${displayOwner.powers.map((s) => s.id).join(',')}`;
+    if (handKey !== renderedPowerHandKey) {
+      renderedPowerHandKey = handKey;
+      powerSlotButtons.clear();
+      powerDockCardsEl.innerHTML = '';
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `power-btn ${canUse ? 'ready' : 'unavailable'} ${
+      displayOwner.powers.forEach((slot) => {
+        const def = POWER_CATALOG[slot.id];
+        const nameKey = `power${slot.id}Name` as Parameters<typeof t>[0];
+        const descKey = `power${slot.id}Desc` as Parameters<typeof t>[0];
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.powerId = slot.id;
+        btn.title = t(descKey);
+        btn.style.setProperty('--power-accent', def.accentColor);
+        btn.innerHTML = `
+          <span class="power-btn-icon">${def.iconSvg}</span>
+          <span class="power-btn-name">${t(nameKey)}</span>
+          <span class="power-btn-charges tabular-nums">${slot.charges}/${slot.maxCharges}</span>
+        `;
+        const chargesEl = btn.querySelector('.power-btn-charges') as HTMLElement;
+
+        btn.addEventListener('click', () => {
+          if (!renderedPowerCanUseMap.get(slot.id)) return;
+          audio.playSfx('button');
+          haptic.light();
+
+          if (slot.id === 'WALL') {
+            const targets = engine.getEligibleWallTargets(renderedPowerOwner);
+            if (targets.length === 1) {
+              closePowerTargetStrip();
+              engine.usePower('WALL', targets[0].id);
+              updatePowerDockUI();
+            } else if (targets.length > 1) {
+              openPowerTargetStrip('WALL', renderedPowerOwner);
+              updatePowerDockUI();
+            }
+            return;
+          }
+
+          if (slot.id === 'MIST_SHIELD') {
+            const targets = engine.getEligibleShieldTargets(renderedPowerOwner);
+            if (targets.length === 1) {
+              closePowerTargetStrip();
+              engine.usePower('MIST_SHIELD', targets[0].id);
+              updatePowerDockUI();
+            } else if (targets.length > 1) {
+              openPowerTargetStrip('MIST_SHIELD', renderedPowerOwner);
+              updatePowerDockUI();
+            }
+            return;
+          }
+
+          if (slot.id === 'SWAP') {
+            openPowerTargetStrip('SWAP', renderedPowerOwner);
+            updatePowerDockUI();
+            return;
+          }
+
+          closePowerTargetStrip();
+          engine.usePower(slot.id);
+          updatePowerDockUI();
+        });
+
+        powerSlotButtons.set(slot.id, { btn, chargesEl });
+        powerDockCardsEl.appendChild(btn);
+      });
+    }
+
+    displayOwner.powers.forEach((slot) => {
+      const canUse = isHumanTurn && active.id === displayOwner.id && engine.canUsePower(slot.id);
+      renderedPowerCanUseMap.set(slot.id, canUse);
+      const refs = powerSlotButtons.get(slot.id);
+      if (!refs) return;
+      refs.btn.className = `power-btn ${canUse ? 'ready' : 'unavailable'} ${
         slot.charges <= 0 ? 'spent' : ''
       } ${pendingPowerTargetMode === slot.id ? 'picking' : ''}`;
-      btn.dataset.powerId = slot.id;
-      btn.disabled = !canUse;
-      btn.title = t(descKey);
-      btn.style.setProperty('--power-accent', def.accentColor);
-      btn.innerHTML = `
-        <span class="power-btn-icon">${def.iconSvg}</span>
-        <span class="power-btn-name">${t(nameKey)}</span>
-        <span class="power-btn-charges tabular-nums">${slot.charges}/${slot.maxCharges}</span>
-      `;
-
-      btn.addEventListener('click', () => {
-        if (!canUse) return;
-        audio.playSfx('button');
-        haptic.light();
-
-        if (slot.id === 'WALL') {
-          const targets = engine.getEligibleWallTargets(displayOwner);
-          if (targets.length === 1) {
-            closePowerTargetStrip();
-            engine.usePower('WALL', targets[0].id);
-            updatePowerDockUI();
-          } else if (targets.length > 1) {
-            openPowerTargetStrip('WALL', displayOwner);
-            updatePowerDockUI();
-          }
-          return;
-        }
-
-        if (slot.id === 'MIST_SHIELD') {
-          const targets = engine.getEligibleShieldTargets(displayOwner);
-          if (targets.length === 1) {
-            closePowerTargetStrip();
-            engine.usePower('MIST_SHIELD', targets[0].id);
-            updatePowerDockUI();
-          } else if (targets.length > 1) {
-            openPowerTargetStrip('MIST_SHIELD', displayOwner);
-            updatePowerDockUI();
-          }
-          return;
-        }
-
-        if (slot.id === 'SWAP') {
-          openPowerTargetStrip('SWAP', displayOwner);
-          updatePowerDockUI();
-          return;
-        }
-
-        closePowerTargetStrip();
-        engine.usePower(slot.id);
-        updatePowerDockUI();
-      });
-
-      powerDockCardsEl.appendChild(btn);
+      refs.btn.disabled = !canUse;
+      const nextChargesText = `${slot.charges}/${slot.maxCharges}`;
+      if (refs.chargesEl.textContent !== nextChargesText) {
+        refs.chargesEl.textContent = nextChargesText;
+      }
     });
   };
 
@@ -1554,7 +1657,7 @@ export function createGameScreen(
     }
     updateStatsHud();
     updateGuardianDiceUI();
-    persistMatchSnapshot(true);
+    persistMatchSnapshot();
   });
 
   const winnerModal = container.querySelector('#winner-modal') as HTMLElement;

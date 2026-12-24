@@ -4,6 +4,8 @@
  * every speed multiplier (0.5x – 3x) with zero dead pauses or premature moves.
  */
 
+import { getStepHopDurationMs } from '../board/guardians.config';
+
 export const BASE_DICE_ROLL_MS = 510;
 export const DICE_IMPACT_RATIO = 0.72;
 
@@ -43,6 +45,53 @@ export function getExtraTurnDelayMs(speedMultiplier: number = 1): number {
 
 export function getPostMoveSettleMs(speedMultiplier: number = 1): number {
   return Math.max(55, Math.round(90 / clampDiceSpeed(speedMultiplier)));
+}
+
+export function getPieceSettleTweenMs(speedMultiplier: number = 1): number {
+  return Math.max(95, Math.round(170 / clampDiceSpeed(speedMultiplier)));
+}
+
+export function getPortalTweenHalfDurationMs(speedMultiplier: number = 1): number {
+  return Math.max(85, Math.round(150 / clampDiceSpeed(speedMultiplier)));
+}
+
+export function getPoisonWobbleStepMs(speedMultiplier: number = 1): number {
+  return Math.max(45, Math.round(80 / clampDiceSpeed(speedMultiplier)));
+}
+
+/**
+ * Speed-synchronized wait duration after resolving a terrain rune so step-by-step
+ * BOOST/TRAP walks, PORTAL warps, POISON wobbles, and shield/kill FX always finish
+ * before chained terrain effects or turn handoff execute.
+ */
+export function getTerrainEffectDelayMs(
+  effect: string,
+  stepDelta: number,
+  speedMultiplier: number = 1,
+  movedByTerrain: boolean = false,
+  blockedByShield: boolean = false
+): number {
+  const safe = clampDiceSpeed(speedMultiplier);
+  if (!blockedByShield && effect === 'PORTAL' && movedByTerrain) {
+    return 2 * getPortalTweenHalfDurationMs(safe) + Math.max(40, Math.round(100 / safe));
+  }
+  const absSteps = Math.abs(Math.round(stepDelta));
+  if (absSteps > 0) {
+    return absSteps * getStepHopDurationMs(false, safe) + getPostMoveSettleMs(safe);
+  }
+  if (!blockedByShield && effect === 'POISON') {
+    return 4 * getPoisonWobbleStepMs(safe) + Math.max(40, Math.round(60 / safe));
+  }
+  if (
+    blockedByShield ||
+    effect === 'SHIELD' ||
+    effect === 'WALL' ||
+    effect === 'KILL_TRAP' ||
+    effect === 'FATALITY'
+  ) {
+    return Math.max(95, Math.round(180 / safe));
+  }
+  return Math.max(60, Math.round(110 / safe));
 }
 
 /**

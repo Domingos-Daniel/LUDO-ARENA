@@ -1,6 +1,7 @@
 import { App as CapacitorApp } from '@capacitor/app';
 import { StorageService, UserSettings } from './StorageService';
 import { DICE_IMPACT_RATIO, getDiceRollDurationMs } from '../game/core/diceTiming';
+import { getRuntimeArenaPerformanceProfile } from '../game/core/ArenaPerformanceProfile';
 
 export type SoundEffect =
   | 'button'
@@ -504,6 +505,7 @@ export class AudioService {
     if (!this.isAppActive) return;
     const themeChanged = this.currentTheme !== theme;
     this.currentTheme = theme;
+    const liteMusic = getRuntimeArenaPerformanceProfile().liteWebAudioMusic;
 
     if (this.isMusicMuted()) {
       this.stopMusic();
@@ -516,6 +518,9 @@ export class AudioService {
     if (!this.ctx) return;
 
     this.setupAudioGraph();
+    if (this.musicFilter) {
+      this.musicFilter.frequency.setValueAtTime(liteMusic ? 3400 : 5200, this.ctx.currentTime);
+    }
     this.refreshMusicVolume();
 
     if (this.ctx.state === 'suspended') {
@@ -531,10 +536,9 @@ export class AudioService {
     this.musicStep = 0;
     this.nextNoteTime = this.ctx.currentTime + 0.04;
 
-    // 25ms lookahead scheduler schedules sample-accurate Web Audio notes 150ms ahead
-    // so Phaser animations/GC never cause stuttering or drift.
+    // 50ms lookahead scheduler schedules Web Audio notes 180ms ahead with low main-thread wakeups.
     this.scheduleLookaheadNotes();
-    this.musicTimer = setInterval(() => this.scheduleLookaheadNotes(), 25);
+    this.musicTimer = setInterval(() => this.scheduleLookaheadNotes(), 50);
   }
 
   public stopMusic(): void {
@@ -557,14 +561,15 @@ export class AudioService {
 
     const bpm = this.currentTheme === 'MENU' ? 116 : Math.round(132 * this.arenaTempoScale);
     const stepSec = 60 / bpm / 4; // 16th note duration
-    const scheduleAheadSec = 0.15;
+    const scheduleAheadSec = 0.18;
+    const liteMusic = getRuntimeArenaPerformanceProfile().liteWebAudioMusic;
 
     let guard = 0;
     while (this.nextNoteTime < now + scheduleAheadSec && guard < 8) {
       if (this.currentTheme === 'MENU') {
-        this.scheduleMenuStep(this.musicStep, this.nextNoteTime, stepSec);
+        this.scheduleMenuStep(this.musicStep, this.nextNoteTime, stepSec, liteMusic);
       } else {
-        this.scheduleArenaStep(this.musicStep, this.nextNoteTime, stepSec);
+        this.scheduleArenaStep(this.musicStep, this.nextNoteTime, stepSec, liteMusic);
       }
       this.nextNoteTime += stepSec;
       this.musicStep++;
@@ -572,7 +577,7 @@ export class AudioService {
     }
   }
 
-  private scheduleMenuStep(rawStep: number, when: number, stepSec: number): void {
+  private scheduleMenuStep(rawStep: number, when: number, stepSec: number, liteMusic: boolean): void {
     const step = rawStep % 64;
     const stepInBar = step % 16;
     const bar = Math.floor(step / 16);
@@ -581,8 +586,8 @@ export class AudioService {
 
     // Warm rhythmic pad pulses
     if (stepInBar === 0 || stepInBar === 6 || stepInBar === 10) {
-      chord.slice(0, 3).forEach((freq) => {
-        this.playSynthVoice(freq, when, stepInBar === 0 ? stepSec * 4.2 : stepSec * 2.2, 0.055, 'triangle', 1700);
+      chord.slice(0, liteMusic ? 2 : 3).forEach((freq) => {
+        this.playSynthVoice(freq, when, stepInBar === 0 ? stepSec * 4.2 : stepSec * 2.2, 0.055, 'triangle', 1700, liteMusic);
       });
     }
 
@@ -597,25 +602,27 @@ export class AudioService {
     }
 
     // Crisp shaker groove
-    if (step % 2 === 0 || stepInBar === 15) {
+    if (step % 2 === 0 || (!liteMusic && stepInBar === 15)) {
       this.playHiHat(when, stepInBar % 4 === 2 ? 0.075 : 0.036, stepInBar % 4 === 2 ? 0.065 : 0.026);
     }
 
     // Bouncy octave bassline
     if (stepInBar % 2 === 0) {
       const bassHz = stepInBar % 4 === 2 ? root * 2 : root;
-      this.playBassNote(bassHz, when, stepSec * 1.5, 0.16);
+      this.playBassNote(bassHz, when, stepSec * 1.5, 0.16, liteMusic);
     }
 
     // Crystalline menu melody hook
     const leadHz = MENU_LEAD_64[step];
     if (leadHz > 0) {
-      this.playSynthVoice(leadHz, when, stepSec * 1.85, 0.11, 'sawtooth', 3000);
-      this.playSynthVoice(leadHz * 1.003, when, stepSec * 1.85, 0.055, 'triangle', 4000);
+      this.playSynthVoice(leadHz, when, stepSec * 1.85, 0.11, liteMusic ? 'triangle' : 'sawtooth', 3000, liteMusic);
+      if (!liteMusic) {
+        this.playSynthVoice(leadHz * 1.003, when, stepSec * 1.85, 0.055, 'triangle', 4000, false);
+      }
     }
   }
 
-  private scheduleArenaStep(rawStep: number, when: number, stepSec: number): void {
+  private scheduleArenaStep(rawStep: number, when: number, stepSec: number, liteMusic: boolean): void {
     const step = rawStep % 128;
     const stepInBar = step % 16;
     const bar = Math.floor(step / 16);
@@ -640,36 +647,43 @@ export class AudioService {
       this.playCrispSnare(when, 0.08);
     }
 
-    // 3) Tight 16th-note hi-hats with accented offbeats
-    const isOffbeat = stepInBar % 4 === 2;
-    this.playHiHat(when, isOffbeat ? 0.09 : 0.04, isOffbeat ? 0.065 : 0.025);
+    // 3) Tight hi-hats (8th-note on mobile lite mode to halve noise+filter node churn)
+    if (!liteMusic || step % 2 === 0) {
+      const isOffbeat = stepInBar % 4 === 2;
+      this.playHiHat(when, isOffbeat ? 0.09 : 0.04, isOffbeat ? 0.065 : 0.025);
+    }
 
     // 4) Rolling octave synth bass (clean punchy groove without mud)
     if (step % 2 === 0 || stepInBar === 11 || stepInBar === 15) {
       const octaveBoost = stepInBar % 4 === 2 || stepInBar === 11 ? 2 : 1;
       const gain = step % 2 === 0 ? 0.22 : 0.15;
-      this.playBassNote(root * octaveBoost, when, stepSec * 1.35, gain);
+      this.playBassNote(root * octaveBoost, when, stepSec * 1.35, gain, liteMusic);
     }
 
     // 5) Exotic Realms marimba/crystal counter-arpeggio on 16th offbeats
     if (stepInBar % 2 === 1) {
       const chordIdx = ARENA_ARP_PATTERN[(stepInBar >> 1) % ARENA_ARP_PATTERN.length];
       const arpHz = chord[chordIdx % chord.length] * 2;
-      this.playSynthVoice(arpHz, when, stepSec * 1.1, 0.062, 'triangle', 4600);
+      this.playSynthVoice(arpHz, when, stepSec * 1.1, 0.062, 'triangle', 4600, liteMusic);
     }
 
     // 6) Syncopated arena power chord stabs
-    if (stepInBar === 0 || stepInBar === 3 || stepInBar === 6 || stepInBar === 10 || stepInBar === 14) {
-      chord.slice(0, 3).forEach((freq) => {
-        this.playSynthVoice(freq, when, stepSec * 1.5, 0.055, 'sawtooth', 2300);
+    const chordBeat = liteMusic
+      ? stepInBar === 0 || stepInBar === 6 || stepInBar === 10
+      : stepInBar === 0 || stepInBar === 3 || stepInBar === 6 || stepInBar === 10 || stepInBar === 14;
+    if (chordBeat) {
+      chord.slice(0, liteMusic ? 2 : 3).forEach((freq) => {
+        this.playSynthVoice(freq, when, stepSec * 1.5, 0.055, liteMusic ? 'triangle' : 'sawtooth', 2300, liteMusic);
       });
     }
 
     // 7) Dynamic 8-bar battle lead melody
     const leadHz = ARENA_LEAD_128[step];
     if (leadHz > 0) {
-      this.playSynthVoice(leadHz, when, stepSec * 1.9, 0.125, 'sawtooth', 3900);
-      this.playSynthVoice(leadHz * 0.5, when, stepSec * 1.6, 0.055, 'square', 2200);
+      this.playSynthVoice(leadHz, when, stepSec * 1.9, 0.12, liteMusic ? 'triangle' : 'sawtooth', 3900, liteMusic);
+      if (!liteMusic) {
+        this.playSynthVoice(leadHz * 0.5, when, stepSec * 1.6, 0.055, 'square', 2200, false);
+      }
     }
   }
 
@@ -679,52 +693,72 @@ export class AudioService {
     duration: number,
     peakGain: number,
     wave: OscillatorType,
-    cutoffHz: number
+    cutoffHz: number,
+    skipLocalFilter = false
   ): void {
     if (!this.ctx || !this.musicFilter) return;
     const osc = this.ctx.createOscillator();
-    const filt = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
 
     osc.type = wave;
     osc.frequency.setValueAtTime(freq, startTime);
 
-    filt.type = 'lowpass';
-    filt.frequency.setValueAtTime(cutoffHz, startTime);
-    filt.frequency.exponentialRampToValueAtTime(Math.max(420, cutoffHz * 0.35), startTime + duration);
-
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
-    osc.connect(filt);
-    filt.connect(gain);
-    gain.connect(this.musicFilter);
+    if (skipLocalFilter) {
+      osc.connect(gain);
+      gain.connect(this.musicFilter);
+    } else {
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(cutoffHz, startTime);
+      filt.frequency.exponentialRampToValueAtTime(Math.max(420, cutoffHz * 0.35), startTime + duration);
+
+      osc.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.musicFilter);
+    }
+
     osc.start(startTime);
     osc.stop(startTime + duration + 0.025);
   }
 
-  private playBassNote(freq: number, startTime: number, duration: number, peakGain: number): void {
+  private playBassNote(
+    freq: number,
+    startTime: number,
+    duration: number,
+    peakGain: number,
+    liteMusic = false
+  ): void {
     if (!this.ctx || !this.musicBus) return;
     const osc = this.ctx.createOscillator();
-    const filt = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
 
-    osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(freq, startTime);
-
-    filt.type = 'lowpass';
-    filt.frequency.setValueAtTime(980, startTime);
-    filt.frequency.exponentialRampToValueAtTime(185, startTime + duration);
-    filt.Q.setValueAtTime(3.0, startTime);
 
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.007);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
-    osc.connect(filt);
-    filt.connect(gain);
-    gain.connect(this.musicBus);
+    if (liteMusic) {
+      osc.type = 'triangle';
+      osc.connect(gain);
+      gain.connect(this.musicBus);
+    } else {
+      const filt = this.ctx.createBiquadFilter();
+      osc.type = 'sawtooth';
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(980, startTime);
+      filt.frequency.exponentialRampToValueAtTime(185, startTime + duration);
+      filt.Q.setValueAtTime(3.0, startTime);
+
+      osc.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.musicBus);
+    }
+
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
   }

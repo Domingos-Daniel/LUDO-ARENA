@@ -41,6 +41,16 @@ import { AudioService, SoundEffect } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
 import { getLocalizedGuardian, t } from '../../services/I18nService';
+import {
+  ArenaPerformanceProfile,
+  getRuntimeArenaPerformanceProfile,
+} from '../../game/core/ArenaPerformanceProfile';
+import {
+  getPieceSettleTweenMs,
+  getPoisonWobbleStepMs,
+  getPortalTweenHalfDurationMs,
+  getPostMoveSettleMs,
+} from '../../game/core/diceTiming';
 
 interface PieceVisual {
   pieceId: string;
@@ -51,7 +61,7 @@ interface PieceVisual {
   pawnSprite: Phaser.GameObjects.Sprite;
   teamBase: Phaser.GameObjects.Image;
   shadow: Phaser.GameObjects.Image;
-  glowRing: Phaser.GameObjects.Arc;
+  glowRing: Phaser.GameObjects.Image;
   restX: number;
   restY: number;
   restScale: number;
@@ -61,13 +71,17 @@ interface PieceVisual {
   activeAnimState?: AnimationState;
   activeTargetHeight?: number;
   livingTween?: Phaser.Tweens.Tween;
+  positionTween?: Phaser.Tweens.Tween;
+  tweenTargetX?: number;
+  tweenTargetY?: number;
+  tweenTargetScale?: number;
   pieceIndex: number;
   badge?: Phaser.GameObjects.Container;
   badgeText?: Phaser.GameObjects.Text;
   badgePips?: Phaser.GameObjects.Graphics;
   shieldGraphic?: Phaser.GameObjects.Image;
-  powerRingGraphic?: Phaser.GameObjects.Graphics;
-  statusGraphic?: Phaser.GameObjects.Graphics;
+  powerRingSprite?: Phaser.GameObjects.Image;
+  statusContainer?: Phaser.GameObjects.Container;
   lastPowerRingKey?: string;
   lastStatusKey?: string;
 }
@@ -94,14 +108,15 @@ export class BoardScene extends Phaser.Scene {
   private cellSize = 48;
   private baseCameraZoom = 1;
   private isCompactViewport = false;
+  private perfProfile: ArenaPerformanceProfile = getRuntimeArenaPerformanceProfile();
   private debugPreviewNodes: Phaser.GameObjects.GameObject[] = [];
   private debugPreviewTimer?: Phaser.Time.TimerEvent;
-  private courtyardGlowGraphics: Map<PlayerColor, Phaser.GameObjects.Graphics> = new Map();
+  private courtyardGlowImages: Map<PlayerColor, Phaser.GameObjects.Image> = new Map();
   private activeGlowTween?: Phaser.Tweens.Tween;
   private activeCourtyardColor?: PlayerColor;
   private activeCourtyardRolling = false;
   private centerCrownGroup?: Phaser.GameObjects.Container;
-  private centerSanctumPulse?: Phaser.GameObjects.Arc;
+  private centerSanctumPulse?: Phaser.GameObjects.Image;
 
   // Active Fatality tracking for clean skip/cancel restoration
   private fatalityVignette: Phaser.GameObjects.Rectangle | null = null;
@@ -128,6 +143,7 @@ export class BoardScene extends Phaser.Scene {
     this.boardSize = this.engine.getBoardModel().size;
     this.cellSize = this.boardSize / 15;
     this.isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 700;
+    this.perfProfile = getRuntimeArenaPerformanceProfile();
   }
 
   public preload(): void {
@@ -241,7 +257,8 @@ export class BoardScene extends Phaser.Scene {
 
   private syncPieceHitArea(container: Phaser.GameObjects.Container, scale: number): void {
     const safeZoom = Math.max(0.25, this.baseCameraZoom * Math.max(0.35, scale));
-    const minBoardPx = Math.round(44 / safeZoom);
+    const dprScale = Math.max(1, this.scale.displayScale?.x || 1);
+    const minBoardPx = Math.round((44 * dprScale) / safeZoom);
     const hitW = Math.min(84, Math.max(52, minBoardPx));
     const hitH = Math.min(92, Math.max(58, minBoardPx));
     container.setSize(hitW, hitH);
@@ -268,8 +285,9 @@ export class BoardScene extends Phaser.Scene {
     if (!cam) return;
     const wp = cam.getWorldPoint(pointer.x, pointer.y);
     const safeZoom = Math.max(0.28, this.baseCameraZoom || 0.5);
+    const dprScale = Math.max(1, this.scale.displayScale?.x || 1);
     // Generous ~32 CSS px radius (~64 CSS px diameter) centered on each piece visual
-    const maxRadius = Math.max(42, 32 / safeZoom);
+    const maxRadius = Math.max(42, (32 * dprScale) / safeZoom);
     const maxRadiusSq = maxRadius * maxRadius;
 
     let closestPiece: PieceModel | null = null;
@@ -425,6 +443,168 @@ export class BoardScene extends Phaser.Scene {
       g.generateTexture('ludo-fx-ring', 48, 48);
       g.destroy();
     }
+
+    if (!this.textures.exists('ludo-fx-aura')) {
+      const size = 64;
+      const tex = this.textures.createCanvas('ludo-fx-aura', size, size);
+      if (tex) {
+        const ctx = tex.getContext();
+        const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+        grad.addColorStop(0, 'rgba(255,255,255,0.68)');
+        grad.addColorStop(0.55, 'rgba(255,255,255,0.28)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+        tex.refresh();
+      }
+    }
+
+    if (!this.textures.exists('ludo-center-pulse')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xfde68a, 0.09);
+      g.fillCircle(36, 36, 32);
+      g.lineStyle(1.6, 0xfde68a, 0.42);
+      g.strokeCircle(36, 36, 32);
+      g.generateTexture('ludo-center-pulse', 72, 72);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-hl-piece')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 0.28);
+      g.fillCircle(34, 34, 28);
+      g.lineStyle(3.8, 0xfde68a, 1);
+      g.strokeCircle(34, 34, 28);
+      g.generateTexture('ludo-hl-piece', 68, 68);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-hl-tile')) {
+      const tw = Math.max(24, Math.round(this.cellSize - 4));
+      const th = Math.max(22, Math.round(this.cellSize - 6));
+      const pad = 4;
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0x38bdf8, 0.32);
+      g.fillRect(pad, pad, tw, th);
+      g.lineStyle(3, 0xfde047, 0.98);
+      g.strokeRect(pad, pad, tw, th);
+      g.generateTexture('ludo-hl-tile', tw + pad * 2, th + pad * 2);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-hl-target')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xfde047, 0.28);
+      g.fillCircle(18, 18, 14);
+      g.lineStyle(2.4, 0xe0f2fe, 0.98);
+      g.strokeCircle(18, 18, 14);
+      g.generateTexture('ludo-hl-target', 36, 36);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('ludo-courtyard-glow')) {
+      const baseW = Math.round(this.cellSize * 6);
+      const outerPad = 3;
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 0.14);
+      g.fillRoundedRect(outerPad, outerPad, baseW - outerPad * 2, baseW - outerPad * 2, 10);
+      g.lineStyle(8, 0xffffff, 0.48);
+      g.strokeRoundedRect(outerPad + 1, outerPad + 1, baseW - (outerPad + 1) * 2, baseW - (outerPad + 1) * 2, 10);
+      g.lineStyle(3.6, 0xffffff, 0.95);
+      g.strokeRoundedRect(outerPad + 2, outerPad + 2, baseW - (outerPad + 2) * 2, baseW - (outerPad + 2) * 2, 9);
+      g.generateTexture('ludo-courtyard-glow', baseW, baseW);
+      g.destroy();
+    }
+
+    const powerRings: Array<{ key: string; draw: (g: Phaser.GameObjects.Graphics) => void }> = [
+      {
+        key: 'ludo-power-ring-W',
+        draw: (g) => {
+          g.fillStyle(0x78350f, 0.36).fillEllipse(32, 15, 52, 20);
+          g.lineStyle(3.2, 0xf59e0b, 0.96).strokeEllipse(32, 15, 52, 20);
+          g.lineStyle(1.6, 0xfef3c7, 0.9).strokeEllipse(32, 15, 58, 24);
+        },
+      },
+      {
+        key: 'ludo-power-ring-S',
+        draw: (g) => {
+          g.fillStyle(0x0284c7, 0.24).fillEllipse(32, 15, 50, 19);
+          g.lineStyle(2.8, 0x38bdf8, 0.96).strokeEllipse(32, 15, 50, 19);
+          g.lineStyle(1.5, 0xe0f2fe, 0.92).strokeEllipse(32, 15, 56, 23);
+        },
+      },
+      {
+        key: 'ludo-power-ring-F',
+        draw: (g) => {
+          g.fillStyle(0x155e75, 0.34).fillEllipse(32, 15, 52, 20);
+          g.lineStyle(2.8, 0x67e8f9, 0.96).strokeEllipse(32, 15, 54, 21);
+        },
+      },
+      {
+        key: 'ludo-power-ring-I',
+        draw: (g) => {
+          g.lineStyle(2.4, 0xfacc15, 0.92).strokeEllipse(32, 15, 48, 18);
+        },
+      },
+    ];
+    powerRings.forEach(({ key, draw }) => {
+      if (this.textures.exists(key)) return;
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      draw(g);
+      g.generateTexture(key, 64, 30);
+      g.destroy();
+    });
+
+    const statusDefs: Array<{ key: string; kind: 'shield' | 'frozen' | 'wall'; color: number }> = [
+      { key: 'ludo-status-shield', kind: 'shield', color: 0x38bdf8 },
+      { key: 'ludo-status-frozen', kind: 'frozen', color: 0x67e8f9 },
+      { key: 'ludo-status-wall', kind: 'wall', color: 0xfacc15 },
+    ];
+    statusDefs.forEach(({ key, kind, color }) => {
+      if (this.textures.exists(key)) return;
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      const cx = 18;
+      const cy = 18;
+      const radius = 13.5;
+      g.fillStyle(color, 0.2).fillCircle(cx, cy, radius + 2.5);
+      g.fillStyle(0x071326, 0.96).fillCircle(cx, cy, radius);
+      g.lineStyle(2, color, 0.98).strokeCircle(cx, cy, radius);
+      g.lineStyle(1, 0xffffff, 0.22).strokeCircle(cx, cy, radius - 2.2);
+      g.lineStyle(1.4, 0xfff7dc, 0.98);
+      if (kind === 'shield') {
+        const points = [
+          new Phaser.Math.Vector2(cx, cy - 8),
+          new Phaser.Math.Vector2(cx + 6.2, cy - 5),
+          new Phaser.Math.Vector2(cx + 5, cy + 2),
+          new Phaser.Math.Vector2(cx, cy + 8),
+          new Phaser.Math.Vector2(cx - 5, cy + 2),
+          new Phaser.Math.Vector2(cx - 6.2, cy - 5),
+        ];
+        g.fillStyle(color, 0.36).fillPoints(points, true).strokePoints(points, true);
+        g.lineStyle(1.5, 0xe0f2fe, 1);
+        g.lineBetween(cx - 2.8, cy, cx - 0.4, cy + 2.4);
+        g.lineBetween(cx - 0.4, cy + 2.4, cx + 3.8, cy - 2.6);
+      } else if (kind === 'frozen') {
+        g.fillStyle(0x67e8f9, 0.26).fillCircle(cx, cy, 5.2);
+        for (let branch = 0; branch < 3; branch++) {
+          const angle = (branch * Math.PI) / 3;
+          const dx = Math.cos(angle) * 7.2;
+          const dy = Math.sin(angle) * 7.2;
+          g.lineBetween(cx - dx, cy - dy, cx + dx, cy + dy);
+        }
+        g.fillStyle(0xffffff, 0.98).fillCircle(cx, cy, 2.2);
+      } else {
+        g.fillStyle(color, 0.46);
+        g.fillRoundedRect(cx - 6.5, cy - 5.5, 13, 11, 2).strokeRoundedRect(cx - 6.5, cy - 5.5, 13, 11, 2);
+        g.fillStyle(0xfff7dc, 0.96);
+        g.fillRoundedRect(cx - 6.5, cy - 7.5, 3.2, 2.6, 0.8);
+        g.fillRoundedRect(cx - 1.6, cy - 7.5, 3.2, 2.6, 0.8);
+        g.fillRoundedRect(cx + 3.3, cy - 7.5, 3.2, 2.6, 0.8);
+        g.fillStyle(0x071326, 0.92).fillRoundedRect(cx - 2.2, cy - 0.5, 4.4, 6, 1.5);
+      }
+      g.generateTexture(key, 36, 36);
+      g.destroy();
+    });
   }
 
   private createAstralBedTexture(): void {
@@ -1129,6 +1309,22 @@ export class BoardScene extends Phaser.Scene {
     visual.shadow.setScale(baseShadowScale, baseShadowScale).setAlpha(isYard ? 0.42 : 0.38);
   }
 
+  private shouldRunLivingIdleForPiece(animState: AnimationState): boolean {
+    if (animState === 'offArena') return this.perfProfile.animateIdleYardPieces;
+    if (animState === 'victoryCenter') return this.perfProfile.animateIdleFinishedPieces;
+    if (this.perfProfile.animateNonActiveBoardPieces) return true;
+    return false;
+  }
+
+  private shouldAnimateRestingSprite(visual: PieceVisual, animState: AnimationState): boolean {
+    if (animState === 'offArena') return this.perfProfile.animateIdleYardPieces;
+    if (animState === 'victoryCenter') return this.perfProfile.animateIdleFinishedPieces;
+    if (this.perfProfile.animateNonActiveBoardPieces) return true;
+    if (!this.perfProfile.animateActiveBoardSprites) return false;
+    const activePlayer = this.engine?.getActivePlayer();
+    return Boolean(activePlayer && activePlayer.color === visual.color);
+  }
+
   private setPieceAnimationState(
     visual: PieceVisual,
     animState: AnimationState,
@@ -1155,11 +1351,15 @@ export class BoardScene extends Phaser.Scene {
       options?.loopOverride === undefined;
 
     if (isRestingLoop) {
-      if (
+      const wantLivingTween = this.shouldRunLivingIdleForPiece(animState);
+      const wantSpriteLoop = this.shouldAnimateRestingSprite(visual, animState);
+      const alreadyMatching =
         !forceRestart &&
         visual.activeAnimState === animState &&
-        visual.livingTween?.isPlaying()
-      ) {
+        (!wantLivingTween || Boolean(visual.livingTween?.isPlaying())) &&
+        (wantSpriteLoop ? Boolean(visual.pawnSprite.anims?.isPlaying) : !visual.pawnSprite.anims?.isPlaying);
+
+      if (alreadyMatching) {
         if (visual.activeTargetHeight !== resolvedHeight) {
           visual.activeTargetHeight = resolvedHeight;
           this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
@@ -1170,7 +1370,7 @@ export class BoardScene extends Phaser.Scene {
       visual.activeAnimState = animState;
       visual.activeTargetHeight = resolvedHeight;
 
-      if (this.anims.exists(animSpec.key) && this.textures.exists(baseAtlas)) {
+      if (wantSpriteLoop && this.anims.exists(animSpec.key) && this.textures.exists(baseAtlas)) {
         const startFrameIdx = visual.pieceIndex % Math.max(1, animSpec.frames);
         const startFrameName = `${animState}_${startFrameIdx}`;
         if (this.textures.get(baseAtlas).has(startFrameName)) {
@@ -1178,7 +1378,7 @@ export class BoardScene extends Phaser.Scene {
         }
         this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
         const isCompact = this.isCompactViewport;
-        const baseFps = isYard ? (isCompact ? 2.8 : 3.4) : isCenter ? 4.4 : isCompact ? 4.0 : 4.6;
+        const baseFps = isYard ? (isCompact ? 2.6 : 3.4) : isCenter ? 4.4 : isCompact ? 3.0 : 4.6;
         visual.pawnSprite.play({
           key: animSpec.key,
           frameRate: baseFps,
@@ -1190,7 +1390,13 @@ export class BoardScene extends Phaser.Scene {
         visual.pawnSprite.setTexture(baseAtlas, this.getCoherentStaticFrame(gid, animState));
         this.applyNormalizedSpriteSize(visual, animState, resolvedHeight);
       }
-      this.startLivingIdleAnimation(visual, animState);
+
+      if (wantLivingTween) {
+        this.startLivingIdleAnimation(visual, animState);
+      } else {
+        this.stopLivingIdleAnimation(visual);
+        visual.shadow.setScale(isYard ? 1.12 : 1.04).setAlpha(isYard ? 0.42 : 0.38);
+      }
       return;
     }
 
@@ -1433,17 +1639,14 @@ export class BoardScene extends Phaser.Scene {
       });
       staticTarget.add(pod);
 
-      // Dynamic active-turn & dice-rolling highlight overlay framing this player's courtyard
-      const glow = this.add.graphics();
-      glow.fillStyle(q.lightHex, 0.12);
-      glow.fillRoundedRect(q.x + outerPad, q.y + outerPad, baseW - outerPad * 2, baseH - outerPad * 2, 10);
-      glow.lineStyle(8, q.lightHex, 0.45);
-      glow.strokeRoundedRect(q.x + outerPad + 1, q.y + outerPad + 1, baseW - (outerPad + 1) * 2, baseH - (outerPad + 1) * 2, 10);
-      glow.lineStyle(4, 0xffffff, 0.92);
-      glow.strokeRoundedRect(q.x + outerPad + 2, q.y + outerPad + 2, baseW - (outerPad + 2) * 2, baseH - (outerPad + 2) * 2, 9);
-      glow.setAlpha(0).setVisible(false);
+      // Dynamic active-turn & dice-rolling highlight overlay (cached texture, tinted per seat)
+      const glow = this.add
+        .image(q.x + baseW / 2, q.y + baseH / 2, 'ludo-courtyard-glow')
+        .setTint(q.lightHex)
+        .setAlpha(0)
+        .setVisible(false);
       dynamicTarget.add(glow);
-      this.courtyardGlowGraphics.set(q.color, glow);
+      this.courtyardGlowImages.set(q.color, glow);
     });
   }
 
@@ -1575,6 +1778,40 @@ export class BoardScene extends Phaser.Scene {
     });
   }
 
+  private getTerrainMarkerTexture(effect: GuardianTerrainEffect, mobile: boolean): string {
+    const key = `ludo-terrain-rune-${effect}-${mobile ? 'm' : 'd'}`;
+    if (this.textures.exists(key)) return key;
+
+    const accents: Record<GuardianTerrainEffect, number> = {
+      BOOST: 0x34d399,
+      SHIELD: 0x38bdf8,
+      WALL: 0xfacc15,
+      TRAP: 0xf87171,
+      POISON: 0xa3e635,
+      PORTAL: 0xc084fc,
+      FATALITY: 0xfb7185,
+      KILL_TRAP: 0xf97316,
+    };
+    const accent = accents[effect];
+    const radius = this.cellSize * (mobile ? 0.43 : 0.37);
+    const pad = 6;
+    const size = Math.ceil((radius + pad) * 2);
+    const ox = size * 0.5;
+    const oy = size * 0.5;
+
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    const plateBg = effect === 'KILL_TRAP' ? 0x240a08 : effect === 'FATALITY' ? 0x250814 : 0x091324;
+    g.fillStyle(plateBg, 0.96).fillCircle(ox, oy, radius);
+    g.lineStyle(mobile ? 2.2 : 2.6, accent, 0.98).strokeCircle(ox, oy, radius);
+    g.fillStyle(accent, effect === 'KILL_TRAP' ? 0.24 : 0.18).fillCircle(ox, oy, radius * 0.82);
+    g.lineStyle(1, effect === 'KILL_TRAP' ? 0xfde047 : 0xfff7dc, 0.62).strokeCircle(ox, oy, radius * 0.82);
+    g.fillStyle(0xffffff, 0.14).fillEllipse(ox, oy - radius * 0.36, radius * 1.15, radius * 0.42);
+    this.drawTerrainIconInto(g, effect, radius * (mobile ? 0.88 : 0.8), accent, ox, oy);
+    g.generateTexture(key, size, size);
+    g.destroy();
+    return key;
+  }
+
   private createPowerTerrainMarker(markerData: GuardianTerrainMarker, animateSpawn = false): void {
     const coord = MAIN_PATH_GRID_COORDS[markerData.cellIndex];
     const owner = this.engine.getState().players.find((player) => player.id === markerData.ownerId);
@@ -1583,7 +1820,6 @@ export class BoardScene extends Phaser.Scene {
     const mobile = this.isCompactViewport;
     const x = (coord.gridX + 0.5) * this.cellSize;
     const y = (coord.gridY + 0.5) * this.cellSize;
-    // The chip stays cleanly inside its square while preserving crisp rune legibility on phones.
     const radius = this.cellSize * (mobile ? 0.43 : 0.37);
     const accents: Record<GuardianTerrainEffect, number> = {
       BOOST: 0x34d399,
@@ -1597,16 +1833,12 @@ export class BoardScene extends Phaser.Scene {
     };
     const accent = accents[effect];
     const container = this.add.container(x, y).setDepth(8);
-    const aura = this.add.circle(0, 0, radius * 1.46, accent, mobile ? 0.2 : 0.16);
-    const plateBg = effect === 'KILL_TRAP' ? 0x240a08 : effect === 'FATALITY' ? 0x250814 : 0x091324;
-    const plate = this.add.circle(0, 0, radius, plateBg, 0.96)
-      .setStrokeStyle(mobile ? 2.2 : 2.6, accent, 0.98);
-    const inner = this.add.circle(0, 0, radius * 0.82, accent, effect === 'KILL_TRAP' ? 0.24 : 0.18)
-      .setStrokeStyle(1, effect === 'KILL_TRAP' ? 0xfde047 : 0xfff7dc, 0.62);
-    const gloss = this.add.graphics();
-    gloss.fillStyle(0xffffff, 0.14);
-    gloss.fillEllipse(0, -radius * 0.36, radius * 1.15, radius * 0.42);
-    const icon = this.drawTerrainIcon(effect, radius * (mobile ? 0.88 : 0.8), accent);
+    const aura = this.add
+      .image(0, 0, 'ludo-fx-aura')
+      .setTint(accent)
+      .setDisplaySize(radius * 3.05, radius * 3.05)
+      .setAlpha(mobile ? 0.42 : 0.34);
+    const chipSprite = this.add.image(0, 0, this.getTerrainMarkerTexture(effect, mobile));
     const hitArea = this.add.zone(0, 0, Math.max(this.cellSize * 1.15, mobile ? 32 : this.cellSize), this.cellSize * 1.15)
       .setInteractive({ useHandCursor: true });
     hitArea.on('pointerdown', () => {
@@ -1616,7 +1848,7 @@ export class BoardScene extends Phaser.Scene {
         cellIndex: markerData.cellIndex,
       });
     });
-    container.add([aura, plate, inner, gloss, icon, hitArea]);
+    container.add([aura, chipSprite, hitArea]);
     this.boardLayer.add(container);
     this.terrainMarkerVisuals.set(markerData.id, { container, cellIndex: markerData.cellIndex });
     if (animateSpawn) {
@@ -1627,153 +1859,154 @@ export class BoardScene extends Phaser.Scene {
       HapticService.getInstance().light();
     }
 
-    const duration = effect === 'FATALITY' ? 680 : effect === 'PORTAL' ? 1450 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 980 : 1650;
-    this.tweens.add({
-      targets: aura,
-      alpha: { from: effect === 'FATALITY' ? 0.2 : 0.1, to: effect === 'FATALITY' ? 0.56 : 0.36 },
-      scale: { from: effect === 'FATALITY' ? 0.84 : 0.88, to: effect === 'FATALITY' ? 1.1 : 1.07 },
-      duration,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-    if (effect === 'PORTAL') {
-      this.tweens.add({ targets: icon, angle: 360, duration: 4800, repeat: -1, ease: 'Linear' });
-    } else if (effect === 'FATALITY') {
-      this.tweens.add({ targets: icon, scale: { from: 0.94, to: 1.12 }, duration: 680, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (this.perfProfile.pulseTerrainMarkers) {
+      const duration = effect === 'FATALITY' ? 680 : effect === 'PORTAL' ? 1450 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 980 : 1650;
+      const baseScale = aura.scaleX;
+      this.tweens.add({
+        targets: aura,
+        alpha: { from: effect === 'FATALITY' ? 0.25 : 0.16, to: effect === 'FATALITY' ? 0.62 : 0.42 },
+        scaleX: { from: baseScale * 0.88, to: baseScale * 1.08 },
+        scaleY: { from: baseScale * 0.88, to: baseScale * 1.08 },
+        duration,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      if (effect === 'PORTAL') {
+        this.tweens.add({ targets: chipSprite, angle: 360, duration: 4800, repeat: -1, ease: 'Linear' });
+      } else if (effect === 'FATALITY') {
+        this.tweens.add({ targets: chipSprite, scale: { from: 0.94, to: 1.1 }, duration: 680, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      }
     }
   }
 
-  private drawTerrainIcon(effect: GuardianTerrainEffect, size: number, accent = 0xfff8e8): Phaser.GameObjects.Graphics {
-    const icon = this.add.graphics();
+  private drawTerrainIconInto(
+    icon: Phaser.GameObjects.Graphics,
+    effect: GuardianTerrainEffect,
+    size: number,
+    accent = 0xfff8e8,
+    ox = 0,
+    oy = 0
+  ): void {
     const cream = 0xfff8e8;
     const line = Math.max(1.5, size * 0.14);
     switch (effect) {
       case 'BOOST': {
-        // Dual-tier glowing propulsion chevron + luminous core trail
         icon.fillStyle(accent, 0.42);
-        icon.fillTriangle(-size * 0.42, size * 0.42, 0, -size * 0.18, size * 0.42, size * 0.42);
+        icon.fillTriangle(ox - size * 0.42, oy + size * 0.42, ox, oy - size * 0.18, ox + size * 0.42, oy + size * 0.42);
         icon.fillStyle(cream, 0.98);
         icon.fillPoints([
-          new Phaser.Math.Vector2(0, -size * 0.58),
-          new Phaser.Math.Vector2(size * 0.44, -size * 0.04),
-          new Phaser.Math.Vector2(size * 0.17, -size * 0.04),
-          new Phaser.Math.Vector2(size * 0.17, size * 0.36),
-          new Phaser.Math.Vector2(-size * 0.17, size * 0.36),
-          new Phaser.Math.Vector2(-size * 0.17, -size * 0.04),
-          new Phaser.Math.Vector2(-size * 0.44, -size * 0.04),
+          new Phaser.Math.Vector2(ox, oy - size * 0.58),
+          new Phaser.Math.Vector2(ox + size * 0.44, oy - size * 0.04),
+          new Phaser.Math.Vector2(ox + size * 0.17, oy - size * 0.04),
+          new Phaser.Math.Vector2(ox + size * 0.17, oy + size * 0.36),
+          new Phaser.Math.Vector2(ox - size * 0.17, oy + size * 0.36),
+          new Phaser.Math.Vector2(ox - size * 0.17, oy - size * 0.04),
+          new Phaser.Math.Vector2(ox - size * 0.44, oy - size * 0.04),
         ], true);
         icon.fillStyle(0xfef08a, 0.96);
-        icon.fillRoundedRect(-size * 0.11, size * 0.42, size * 0.22, size * 0.16, 1);
+        icon.fillRoundedRect(ox - size * 0.11, oy + size * 0.42, size * 0.22, size * 0.16, 1);
         break;
       }
       case 'SHIELD': {
-        // Faceted arcane kite shield + crisp check core
         const shield = [
-          new Phaser.Math.Vector2(0, -size * 0.56),
-          new Phaser.Math.Vector2(size * 0.46, -size * 0.36),
-          new Phaser.Math.Vector2(size * 0.38, size * 0.16),
-          new Phaser.Math.Vector2(0, size * 0.56),
-          new Phaser.Math.Vector2(-size * 0.38, size * 0.16),
-          new Phaser.Math.Vector2(-size * 0.46, -size * 0.36),
+          new Phaser.Math.Vector2(ox, oy - size * 0.56),
+          new Phaser.Math.Vector2(ox + size * 0.46, oy - size * 0.36),
+          new Phaser.Math.Vector2(ox + size * 0.38, oy + size * 0.16),
+          new Phaser.Math.Vector2(ox, oy + size * 0.56),
+          new Phaser.Math.Vector2(ox - size * 0.38, oy + size * 0.16),
+          new Phaser.Math.Vector2(ox - size * 0.46, oy - size * 0.36),
         ];
         icon.fillStyle(accent, 0.36).fillPoints(shield, true);
         icon.lineStyle(line, cream, 0.98).strokePoints(shield, true);
         icon.lineStyle(line * 1.05, 0xe0f2fe, 1);
-        icon.lineBetween(-size * 0.21, -size * 0.05, -size * 0.04, size * 0.14);
-        icon.lineBetween(-size * 0.04, size * 0.14, size * 0.25, -size * 0.19);
+        icon.lineBetween(ox - size * 0.21, oy - size * 0.05, ox - size * 0.04, oy + size * 0.14);
+        icon.lineBetween(ox - size * 0.04, oy + size * 0.14, ox + size * 0.25, oy - size * 0.19);
         break;
       }
       case 'WALL': {
-        // Golden crenellated fortress parapet with central arch
         icon.fillStyle(accent, 0.38);
-        icon.fillRoundedRect(-size * 0.44, -size * 0.2, size * 0.88, size * 0.66, 2);
+        icon.fillRoundedRect(ox - size * 0.44, oy - size * 0.2, size * 0.88, size * 0.66, 2);
         icon.fillStyle(cream, 0.96);
-        icon.fillRoundedRect(-size * 0.44, -size * 0.42, size * 0.22, size * 0.24, 1);
-        icon.fillRoundedRect(-size * 0.11, -size * 0.42, size * 0.22, size * 0.24, 1);
-        icon.fillRoundedRect(size * 0.22, -size * 0.42, size * 0.22, size * 0.24, 1);
+        icon.fillRoundedRect(ox - size * 0.44, oy - size * 0.42, size * 0.22, size * 0.24, 1);
+        icon.fillRoundedRect(ox - size * 0.11, oy - size * 0.42, size * 0.22, size * 0.24, 1);
+        icon.fillRoundedRect(ox + size * 0.22, oy - size * 0.42, size * 0.22, size * 0.24, 1);
         icon.lineStyle(line, cream, 0.98);
-        icon.strokeRoundedRect(-size * 0.44, -size * 0.18, size * 0.88, size * 0.62, 2);
+        icon.strokeRoundedRect(ox - size * 0.44, oy - size * 0.18, size * 0.88, size * 0.62, 2);
         icon.fillStyle(0x091324, 0.92);
-        icon.fillRoundedRect(-size * 0.14, size * 0.05, size * 0.28, size * 0.38, 2);
+        icon.fillRoundedRect(ox - size * 0.14, oy + size * 0.05, size * 0.28, size * 0.38, 2);
         break;
       }
       case 'TRAP': {
-        // Interlocking steel bear-trap jaws with soft hazard glow
         icon.fillStyle(accent, 0.3);
-        icon.fillRoundedRect(-size * 0.46, -size * 0.18, size * 0.92, size * 0.5, 3);
+        icon.fillRoundedRect(ox - size * 0.46, oy - size * 0.18, size * 0.92, size * 0.5, 3);
         icon.lineStyle(line * 0.95, cream, 0.98);
-        icon.lineBetween(-size * 0.46, size * 0.34, size * 0.46, size * 0.34);
+        icon.lineBetween(ox - size * 0.46, oy + size * 0.34, ox + size * 0.46, oy + size * 0.34);
         icon.fillStyle(cream, 0.96);
         [-0.3, -0.1, 0.1, 0.3].forEach((tx) => {
           icon.fillTriangle(
-            size * (tx - 0.1),
-            size * 0.24,
-            size * tx,
-            -size * 0.28,
-            size * (tx + 0.1),
-            size * 0.24
+            ox + size * (tx - 0.1),
+            oy + size * 0.24,
+            ox + size * tx,
+            oy - size * 0.28,
+            ox + size * (tx + 0.1),
+            oy + size * 0.24
           );
         });
-        icon.fillStyle(0xfef08a, 0.95).fillCircle(0, size * 0.34, size * 0.1);
+        icon.fillStyle(0xfef08a, 0.95).fillCircle(ox, oy + size * 0.34, size * 0.1);
         break;
       }
       case 'POISON': {
-        // Toxic alchemical flask with luminous venom core + rising droplet
         icon.fillStyle(accent, 0.45);
-        icon.fillCircle(0, size * 0.14, size * 0.38);
+        icon.fillCircle(ox, oy + size * 0.14, size * 0.38);
         icon.lineStyle(line, cream, 0.98);
-        icon.strokeCircle(0, size * 0.14, size * 0.38);
+        icon.strokeCircle(ox, oy + size * 0.14, size * 0.38);
         icon.fillStyle(cream, 0.96);
-        icon.fillRoundedRect(-size * 0.14, -size * 0.46, size * 0.28, size * 0.26, 1.5);
+        icon.fillRoundedRect(ox - size * 0.14, oy - size * 0.46, size * 0.28, size * 0.26, 1.5);
         icon.fillStyle(0xd9f99d, 0.95);
-        icon.fillCircle(-size * 0.12, size * 0.16, size * 0.1);
-        icon.fillCircle(size * 0.14, size * 0.1, size * 0.08);
-        icon.fillCircle(0, -size * 0.56, size * 0.085);
+        icon.fillCircle(ox - size * 0.12, oy + size * 0.16, size * 0.1);
+        icon.fillCircle(ox + size * 0.14, oy + size * 0.1, size * 0.08);
+        icon.fillCircle(ox, oy - size * 0.56, size * 0.085);
         break;
       }
       case 'PORTAL': {
-        // Counter-sweeping orbital vortex arcs + radiant singularity
         icon.lineStyle(line * 0.95, 0xf3e8ff, 0.98);
         icon.beginPath();
-        icon.arc(0, 0, size * 0.48, -0.35, Math.PI * 0.88);
+        icon.arc(ox, oy, size * 0.48, -0.35, Math.PI * 0.88);
         icon.strokePath();
         icon.beginPath();
-        icon.arc(0, 0, size * 0.48, Math.PI - 0.35, Math.PI * 1.88);
+        icon.arc(ox, oy, size * 0.48, Math.PI - 0.35, Math.PI * 1.88);
         icon.strokePath();
         icon.lineStyle(line * 0.8, accent, 0.92);
-        icon.strokeCircle(0, 0, size * 0.28);
-        icon.fillStyle(cream, 1).fillCircle(0, 0, size * 0.12);
+        icon.strokeCircle(ox, oy, size * 0.28);
+        icon.fillStyle(cream, 1).fillCircle(ox, oy, size * 0.12);
         break;
       }
       case 'FATALITY': {
-        // Crossed executioner blades + ruby guard jewel
         icon.lineStyle(line * 1.08, cream, 0.98);
-        icon.lineBetween(-size * 0.4, size * 0.4, size * 0.36, -size * 0.36);
-        icon.lineBetween(-size * 0.36, -size * 0.36, size * 0.4, size * 0.4);
+        icon.lineBetween(ox - size * 0.4, oy + size * 0.4, ox + size * 0.36, oy - size * 0.36);
+        icon.lineBetween(ox - size * 0.36, oy - size * 0.36, ox + size * 0.4, oy + size * 0.4);
         icon.lineStyle(line * 0.9, 0xfef08a, 0.96);
-        icon.lineBetween(-size * 0.45, size * 0.24, -size * 0.22, size * 0.47);
-        icon.lineBetween(size * 0.22, size * 0.47, size * 0.45, size * 0.24);
-        icon.fillStyle(accent, 1).fillCircle(0, 0, size * 0.13);
-        icon.lineStyle(1, cream, 0.9).strokeCircle(0, 0, size * 0.13);
+        icon.lineBetween(ox - size * 0.45, oy + size * 0.24, ox - size * 0.22, oy + size * 0.47);
+        icon.lineBetween(ox + size * 0.22, oy + size * 0.47, ox + size * 0.45, oy + size * 0.24);
+        icon.fillStyle(accent, 1).fillCircle(ox, oy, size * 0.13);
+        icon.lineStyle(1, cream, 0.9).strokeCircle(ox, oy, size * 0.13);
         break;
       }
       case 'KILL_TRAP': {
-        // Distinct horned hazard skull emblem (sharp contrast vs Fatality blades)
         icon.fillStyle(0xfef08a, 0.98);
-        icon.fillCircle(0, -size * 0.08, size * 0.35);
-        icon.fillRoundedRect(-size * 0.21, size * 0.12, size * 0.42, size * 0.26, 2);
+        icon.fillCircle(ox, oy - size * 0.08, size * 0.35);
+        icon.fillRoundedRect(ox - size * 0.21, oy + size * 0.12, size * 0.42, size * 0.26, 2);
         icon.fillStyle(0x240a08, 1);
-        icon.fillCircle(-size * 0.13, -size * 0.1, size * 0.09);
-        icon.fillCircle(size * 0.13, -size * 0.1, size * 0.09);
-        icon.fillTriangle(-size * 0.06, size * 0.12, size * 0.06, size * 0.12, 0, size * 0.02);
+        icon.fillCircle(ox - size * 0.13, oy - size * 0.1, size * 0.09);
+        icon.fillCircle(ox + size * 0.13, oy - size * 0.1, size * 0.09);
+        icon.fillTriangle(ox - size * 0.06, oy + size * 0.12, ox + size * 0.06, oy + size * 0.12, ox, oy + size * 0.02);
         icon.lineStyle(Math.max(1.2, line * 0.6), 0x240a08, 1);
-        icon.lineBetween(-size * 0.08, size * 0.22, -size * 0.08, size * 0.35);
-        icon.lineBetween(size * 0.08, size * 0.22, size * 0.08, size * 0.35);
+        icon.lineBetween(ox - size * 0.08, oy + size * 0.22, ox - size * 0.08, oy + size * 0.35);
+        icon.lineBetween(ox + size * 0.08, oy + size * 0.22, ox + size * 0.08, oy + size * 0.35);
         break;
       }
     }
-    return icon;
   }
 
   private drawVectorStar(
@@ -2022,27 +2255,31 @@ export class BoardScene extends Phaser.Scene {
     vortex.setDisplaySize((daisRadius - 2) * 2, (daisRadius - 2) * 2);
     vortex.setAlpha(0.95);
     dynamicTarget.add(vortex);
-    this.tweens.add({
-      targets: vortex,
-      angle: 360,
-      duration: 24000,
-      repeat: -1,
-      ease: 'Linear',
-    });
+    if (this.perfProfile.pulseCenterSanctum) {
+      this.tweens.add({
+        targets: vortex,
+        angle: 360,
+        duration: 24000,
+        repeat: -1,
+        ease: 'Linear',
+      });
+    }
 
     // Ambient pulse ring behind the crown (flares up on piece finish)
-    this.centerSanctumPulse = this.add.circle(cx, cy, daisRadius + 3, 0xfde68a, 0.08);
-    this.centerSanctumPulse.setStrokeStyle(1.6, 0xfde68a, 0.35);
+    this.centerSanctumPulse = this.add.image(cx, cy, 'ludo-center-pulse');
+    this.centerSanctumPulse.setDisplaySize((daisRadius + 3) * 2, (daisRadius + 3) * 2).setAlpha(0.55);
     dynamicTarget.add(this.centerSanctumPulse);
-    this.tweens.add({
-      targets: this.centerSanctumPulse,
-      alpha: 0.22,
-      scale: 1.12,
-      yoyo: true,
-      repeat: -1,
-      duration: 2000,
-      ease: 'Sine.easeInOut',
-    });
+    if (this.perfProfile.pulseCenterSanctum) {
+      this.tweens.add({
+        targets: this.centerSanctumPulse,
+        alpha: 0.9,
+        scale: this.centerSanctumPulse.scaleX * 1.12,
+        yoyo: true,
+        repeat: -1,
+        duration: 2000,
+        ease: 'Sine.easeInOut',
+      });
+    }
 
     // Sculpted 3D Royal Golden Crown Centerpiece (baked texture)
     const crownGroup = this.add.container(cx, cy);
@@ -2050,15 +2287,17 @@ export class BoardScene extends Phaser.Scene {
     crownGroup.add(crownImage);
     dynamicTarget.add(crownGroup);
     this.centerCrownGroup = crownGroup;
-    this.tweens.add({
-      targets: crownGroup,
-      scaleX: 1.05,
-      scaleY: 1.05,
-      duration: 1850,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
+    if (this.perfProfile.pulseCenterSanctum) {
+      this.tweens.add({
+        targets: crownGroup,
+        scaleX: 1.05,
+        scaleY: 1.05,
+        duration: 1850,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
   }
 
   /**
@@ -2081,20 +2320,30 @@ export class BoardScene extends Phaser.Scene {
     aura.strokeCircle(cx, cy, 42);
     staticTarget.add(aura);
 
-    // Gentle pulsing center sanctum glow in the Guardian's primary elemental color
-    const sanctumGlow = this.add.circle(cx, cy, 38, guardian.corPrimariaHex, 0.16);
+    // Gentle center sanctum glow in the Guardian's primary elemental color (batched image)
+    const sanctumGlow = this.add
+      .image(cx, cy, 'ludo-fx-aura')
+      .setTint(guardian.corPrimariaHex)
+      .setDisplaySize(76, 76)
+      .setAlpha(0.32);
     dynamicTarget.add(sanctumGlow);
-    this.tweens.add({
-      targets: sanctumGlow,
-      alpha: 0.28,
-      scale: 1.12,
-      yoyo: true,
-      repeat: -1,
-      duration: 2100,
-      ease: 'Sine.easeInOut',
-    });
+    if (this.perfProfile.pulseCenterSanctum) {
+      const baseScale = sanctumGlow.scaleX;
+      this.tweens.add({
+        targets: sanctumGlow,
+        alpha: 0.52,
+        scaleX: baseScale * 1.12,
+        scaleY: baseScale * 1.12,
+        yoyo: true,
+        repeat: -1,
+        duration: 2100,
+        ease: 'Sine.easeInOut',
+      });
+    }
 
-    // Ambient floating elemental motes drifting along board perimeter
+    // Ambient floating elemental motes drifting along board perimeter (omitted on mobile_balanced)
+    if (this.perfProfile.ambientBoardMotesCount <= 0) return;
+
     const perimeterSpots = [
       { x: -12, y: this.boardSize * 0.22 },
       { x: -12, y: this.boardSize * 0.78 },
@@ -2104,11 +2353,15 @@ export class BoardScene extends Phaser.Scene {
       { x: this.boardSize * 0.76, y: -12 },
       { x: this.boardSize * 0.24, y: this.boardSize + 12 },
       { x: this.boardSize * 0.76, y: this.boardSize + 12 },
-    ];
+    ].slice(0, this.perfProfile.ambientBoardMotesCount);
 
     perimeterSpots.forEach((spot, idx) => {
       const color = idx % 2 === 0 ? guardian.corPrimariaHex : guardian.corSecundariaHex;
-      const mote = this.add.circle(spot.x, spot.y, idx % 2 === 0 ? 3.2 : 2.4, color, 0.65);
+      const mote = this.add
+        .image(spot.x, spot.y, 'ludo-fx-spark')
+        .setTint(color)
+        .setScale(idx % 2 === 0 ? 0.55 : 0.42)
+        .setAlpha(0.65);
       dynamicTarget.add(mote);
       this.tweens.add({
         targets: mote,
@@ -2135,10 +2388,12 @@ export class BoardScene extends Phaser.Scene {
         const seatPal = this.getSeatPalette(piece.color);
         const container = this.add.container(0, 0);
 
-        // Selection golden halo directly on the ground plane under feet
-        const glowRing = this.add.arc(0, 1, 28, 0, 360, false, seatPal.accentHex, 0.34);
-        glowRing.setStrokeStyle(4, 0xfde68a, 0);
-        glowRing.setAlpha(0).setVisible(false);
+        // Selection golden halo directly on the ground plane under feet (batched cached texture)
+        const glowRing = this.add
+          .image(0, 1, 'ludo-hl-piece')
+          .setTint(seatPal.accentHex)
+          .setAlpha(0)
+          .setVisible(false);
 
         // Soft sculpted ground contact shadow directly beneath feet (shared cached texture)
         const shadow = this.add.image(0, 4, 'ludo-piece-shadow').setAlpha(0.72);
@@ -2175,13 +2430,13 @@ export class BoardScene extends Phaser.Scene {
         const shieldGraphic = this.add.image(-20.5, -42, 'ludo-piece-shield');
         shieldGraphic.setAlpha(0).setVisible(false);
 
-        const powerRingGraphic = this.add.graphics();
-        powerRingGraphic.setAlpha(0).setVisible(false);
+        const powerRingSprite = this.add.image(0, 2, 'ludo-power-ring-I');
+        powerRingSprite.setAlpha(0).setVisible(false);
 
-        const statusGraphic = this.add.graphics();
-        statusGraphic.setAlpha(0).setVisible(false);
+        const statusContainer = this.add.container(0, 0);
+        statusContainer.setAlpha(0).setVisible(false);
 
-        container.add([glowRing, shadow, teamBase, powerRingGraphic, pawnBody, badge, shieldGraphic, statusGraphic]);
+        container.add([glowRing, shadow, teamBase, powerRingSprite, pawnBody, badge, shieldGraphic, statusContainer]);
         container.setSize(56, 62);
         container.setInteractive({ useHandCursor: true });
 
@@ -2223,8 +2478,8 @@ export class BoardScene extends Phaser.Scene {
           badgeText,
           badgePips,
           shieldGraphic,
-          powerRingGraphic,
-          statusGraphic,
+          powerRingSprite,
+          statusContainer,
         };
         this.pieceVisuals.set(piece.id, visual);
         this.applyNormalizedSpriteSize(visual, initialState, targetHeight);
@@ -2293,7 +2548,12 @@ export class BoardScene extends Phaser.Scene {
   }
 
   private updateActiveCourtyardGlow(color: PlayerColor, isRolling: boolean): void {
-    if (this.activeCourtyardColor === color && this.activeCourtyardRolling === isRolling && this.activeGlowTween?.isPlaying()) {
+    const canPulse = this.perfProfile.pulseCourtyardGlow;
+    if (
+      this.activeCourtyardColor === color &&
+      this.activeCourtyardRolling === isRolling &&
+      (!canPulse || this.activeGlowTween?.isPlaying())
+    ) {
       return;
     }
 
@@ -2306,12 +2566,14 @@ export class BoardScene extends Phaser.Scene {
       this.activeGlowTween = undefined;
     }
 
-    this.courtyardGlowGraphics.forEach((glow, col) => {
+    this.courtyardGlowImages.forEach((glow, col) => {
       const isTarget = col === color;
-      glow.setVisible(isTarget).setAlpha(isTarget ? (isRolling ? 0.95 : 0.48) : 0);
+      glow.setVisible(isTarget).setAlpha(isTarget ? (isRolling ? 0.85 : 0.42) : 0);
     });
 
-    const activeGlow = this.courtyardGlowGraphics.get(color);
+    if (!canPulse) return;
+
+    const activeGlow = this.courtyardGlowImages.get(color);
     if (!activeGlow) return;
 
     this.activeGlowTween = this.tweens.add({
@@ -2325,18 +2587,24 @@ export class BoardScene extends Phaser.Scene {
   }
 
   private spawnEntryBurst(x: number, y: number, colorHex: number, isFinish: boolean = false): void {
-    const outerR = isFinish ? 64 : 46;
-    const ringOuter = this.add.circle(x, y, isFinish ? 20 : 12, colorHex, 0.18);
-    ringOuter.setStrokeStyle(isFinish ? 5 : 4, 0xfde68a, 1);
+    const outerTargetScale = (isFinish ? 64 : 46) / 20;
+    const ringOuter = this.add
+      .image(x, y, 'ludo-fx-ring')
+      .setTint(0xfde68a)
+      .setScale(isFinish ? 0.9 : 0.55)
+      .setAlpha(0.95);
     this.effectsLayer.add(ringOuter);
 
-    const ringInner = this.add.circle(x, y, isFinish ? 14 : 8, 0xffffff, 0.22);
-    ringInner.setStrokeStyle(3, colorHex, 1);
+    const ringInner = this.add
+      .image(x, y, 'ludo-fx-ring')
+      .setTint(colorHex)
+      .setScale(isFinish ? 0.65 : 0.38)
+      .setAlpha(0.9);
     this.effectsLayer.add(ringInner);
 
     this.tweens.add({
       targets: ringOuter,
-      radius: outerR,
+      scale: outerTargetScale,
       alpha: 0,
       duration: isFinish ? 540 : 420,
       ease: 'Cubic.easeOut',
@@ -2345,24 +2613,27 @@ export class BoardScene extends Phaser.Scene {
 
     this.tweens.add({
       targets: ringInner,
-      radius: outerR * 0.72,
+      scale: outerTargetScale * 0.72,
       alpha: 0,
       duration: isFinish ? 400 : 320,
       ease: 'Quad.easeOut',
       onComplete: () => ringInner.destroy(),
     });
 
-    const moteCount = isFinish ? 14 : 10;
+    const moteCount = isFinish ? 12 : this.perfProfile.entryBurstMotesCount;
     for (let i = 0; i < moteCount; i++) {
       const angle = (Math.PI * 2 * i) / moteCount + (Math.random() - 0.5) * 0.25;
       const dist = (isFinish ? 56 : 38) + Math.random() * 18;
-      const mote = this.add.circle(x, y, isFinish ? 4.5 : 3.5, i % 2 === 0 ? 0xfde68a : colorHex, 1);
+      const mote = this.add
+        .image(x, y, 'ludo-fx-spark')
+        .setTint(i % 2 === 0 ? 0xfde68a : colorHex)
+        .setScale(isFinish ? 0.65 : 0.5);
       this.effectsLayer.add(mote);
       this.tweens.add({
         targets: mote,
         x: x + Math.cos(angle) * dist,
         y: y + Math.sin(angle) * dist - (isFinish ? 10 : 4),
-        scale: 0.2,
+        scale: 0.15,
         alpha: 0,
         duration: isFinish ? 520 : 380,
         ease: 'Cubic.easeOut',
@@ -2394,7 +2665,7 @@ export class BoardScene extends Phaser.Scene {
     });
 
     events.on(GameEventType.PIECE_MOVED, (data: any) => {
-      this.clearHighlights();
+      this.clearHighlights(data.piece.id);
       this.clearPreviewDots();
       const impulseSteps = Number(data.diceValue) - Number(data.baseDiceValue);
       if (impulseSteps > 0 && data.steps?.length) {
@@ -2415,12 +2686,18 @@ export class BoardScene extends Phaser.Scene {
         data.targetState === PieceState.BOARD &&
         typeof data.targetPosition === 'number' &&
         SAFE_CELL_INDICES.includes(data.targetPosition);
+      const targetBoardCell =
+        data.targetState === PieceState.BOARD && typeof data.targetPosition === 'number'
+          ? data.targetPosition
+          : undefined;
       void this.moveStepByStep(
         data.piece.id,
         data.steps,
         data.targetState === PieceState.FINISHED,
         data.previousState === PieceState.BASE,
-        landedOnSafeTile
+        landedOnSafeTile,
+        true,
+        targetBoardCell
       );
     });
 
@@ -2476,6 +2753,8 @@ export class BoardScene extends Phaser.Scene {
 
       if (data.effect === 'PORTAL' && data.fromPosition !== data.toPosition) {
         const visual = this.pieceVisuals.get(data.piece.id);
+        const effSpeed = this.engine.getEffectiveSpeedMultiplier();
+        const halfPortalMs = getPortalTweenHalfDurationMs(effSpeed);
         const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
         const livePiece = allPieces.find((p) => p.id === data.piece.id) || data.piece;
         const targetPos =
@@ -2488,6 +2767,8 @@ export class BoardScene extends Phaser.Scene {
         if (visual) {
           const destScale = targetPos?.scale ?? visual.restScale;
           const portalToken = ++visual.activeMoveToken;
+          visual.isMoving = true;
+          this.stopPositionTween(visual);
           // Update rest coordinates immediately so any highlight clear or sync snaps to destination, never origin
           visual.restX = destinationX;
           visual.restY = destinationY;
@@ -2496,6 +2777,7 @@ export class BoardScene extends Phaser.Scene {
           visual.container.setVisible(true).setAlpha(1);
           const finalizePortalVisual = () => {
             if (!visual.container.scene || visual.activeMoveToken !== portalToken) return;
+            visual.isMoving = false;
             visual.container.setAlpha(1).setVisible(true);
             this.updateAllPiecePositions();
           };
@@ -2504,7 +2786,7 @@ export class BoardScene extends Phaser.Scene {
             alpha: { from: 1, to: 0.3 },
             scaleX: { from: visual.container.scaleX, to: destScale * 0.65 },
             scaleY: { from: visual.container.scaleY, to: destScale * 0.65 },
-            duration: 150,
+            duration: halfPortalMs,
             yoyo: true,
             onYoyo: () => {
               if (!visual.container.scene || visual.activeMoveToken !== portalToken) return;
@@ -2514,13 +2796,28 @@ export class BoardScene extends Phaser.Scene {
             onComplete: finalizePortalVisual,
           });
           // Fail-safe recovery in case another animation interrupts the tween mid-fade
-          this.time.delayedCall(420, finalizePortalVisual);
+          this.time.delayedCall(halfPortalMs * 2 + 120, finalizePortalVisual);
         }
         this.spawnPowerRingPulse(x, y, 0xa78bfa);
       } else if (data.effect === 'POISON') {
         const visual = this.pieceVisuals.get(data.piece.id);
+        const effSpeed = this.engine.getEffectiveSpeedMultiplier();
         if (visual) {
-          this.tweens.add({ targets: visual.container, angle: { from: -9, to: 9 }, duration: 90, yoyo: true, repeat: 3, onComplete: () => visual.container.setAngle(0) });
+          this.stopLivingIdleAnimation(visual);
+          this.tweens.killTweensOf(visual.pawnBody);
+          visual.pawnBody.angle = 0;
+          this.tweens.add({
+            targets: visual.pawnBody,
+            angle: { from: -9, to: 9 },
+            duration: getPoisonWobbleStepMs(effSpeed),
+            yoyo: true,
+            repeat: 1,
+            onComplete: () => {
+              if (visual.pawnBody.scene) {
+                visual.pawnBody.angle = 0;
+              }
+            },
+          });
         }
         this.spawnPowerRingPulse(x, y, 0x84cc16);
         this.updateAllPiecePositions();
@@ -2535,12 +2832,19 @@ export class BoardScene extends Phaser.Scene {
         });
         const origin = MAIN_PATH_GRID_COORDS[data.fromPosition];
         const visual = this.pieceVisuals.get(data.piece.id);
-        if (origin && visual) visual.container.setPosition((origin.gridX + 0.5) * this.cellSize, (origin.gridY + 0.5) * this.cellSize);
+        if (origin && visual) {
+          const originX = (origin.gridX + 0.5) * this.cellSize;
+          const originY = (origin.gridY + 0.5) * this.cellSize;
+          if (Math.hypot(visual.container.x - originX, visual.container.y - originY) > 1.5) {
+            visual.container.setPosition(originX, originY);
+          }
+        }
         if (data.effect === 'BOOST' && steps.length > 0) {
           const destination = steps[steps.length - 1];
           this.spawnPowerRingPulse(destination.x, destination.y, profile.accent);
         }
-        void this.moveStepByStep(data.piece.id, steps, false, false, false, false);
+        const toCell = typeof data.toPosition === 'number' ? data.toPosition : undefined;
+        void this.moveStepByStep(data.piece.id, steps, false, false, false, false, toCell);
       } else {
         this.updateAllPiecePositions();
       }
@@ -2642,7 +2946,7 @@ export class BoardScene extends Phaser.Scene {
             x = pPos.x;
             y = pPos.y;
           }
-          this.spawnRadialBurst(x, y, 14, [accentHex, 0xffffff, 0xfde68a], 78, this.engine.getSpeedMultiplier());
+          this.spawnRadialBurst(x, y, 14, [accentHex, 0xffffff, 0xfde68a], 78, this.engine.getEffectiveSpeedMultiplier());
           this.spawnPowerRingPulse(x, y, accentHex);
           if (withCallout) {
             this.spawnPowerCallout(x, y, calloutText, def?.accentColor ?? '#fde047');
@@ -2679,7 +2983,7 @@ export class BoardScene extends Phaser.Scene {
           x = pos.x;
           y = pos.y;
         }
-        this.spawnRadialBurst(x, y, 16, [0x38bdf8, 0xe0f2fe, 0xffffff], 86, this.engine.getSpeedMultiplier());
+        this.spawnRadialBurst(x, y, 16, [0x38bdf8, 0xe0f2fe, 0xffffff], 86, this.engine.getEffectiveSpeedMultiplier());
         this.spawnPowerRingPulse(x, y, 0x38bdf8);
         this.spawnPowerCallout(x, y, t('powerShieldAbsorbedCallout'), '#7dd3fc');
         this.updateAllPiecePositions();
@@ -2688,12 +2992,11 @@ export class BoardScene extends Phaser.Scene {
   }
 
   private spawnPowerRingPulse(x: number, y: number, colorHex: number): void {
-    const ring = this.add.circle(x, y, 12, colorHex, 0.2);
-    ring.setStrokeStyle(3, 0xffffff, 0.95);
+    const ring = this.add.image(x, y, 'ludo-fx-ring').setTint(colorHex).setScale(0.55).setAlpha(0.95);
     this.effectsLayer.add(ring);
     this.tweens.add({
       targets: ring,
-      radius: 44,
+      scale: 2.2,
       alpha: 0,
       duration: 420,
       ease: 'Cubic.easeOut',
@@ -2825,8 +3128,10 @@ export class BoardScene extends Phaser.Scene {
         strokeThickness: 5,
       })
       .setOrigin(0.5)
-      .setPadding(10, 6)
-      .setShadow(0, 2, '#000000', 5, true, true);
+      .setPadding(10, 6);
+    if (this.perfProfile.tier === 'full') {
+      label.setShadow(0, 2, '#000000', 5, true, true);
+    }
     const accent = Number.parseInt(colorCss.replace('#', ''), 16) || 0xfbbf24;
     const badge = this.add.graphics();
     badge.fillStyle(0x071326, 0.96);
@@ -2851,6 +3156,7 @@ export class BoardScene extends Phaser.Scene {
     this.clearHighlights();
     const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
     const seenTargets = new Set<string>();
+    const isLite = this.perfProfile.tier === 'mobile_balanced';
 
     validIds.forEach((id) => {
       const visual = this.pieceVisuals.get(id);
@@ -2865,7 +3171,6 @@ export class BoardScene extends Phaser.Scene {
 
         this.piecesLayer.bringToTop(visual.container);
         visual.glowRing.setVisible(true).setAlpha(1);
-        visual.glowRing.setStrokeStyle(3.8, 0xfde68a, 1);
         const gid = normalizeGuardianId(visual.styleId);
         const targetHeight = this.getTargetHeightForState(gid, piece.state);
         this.setPieceAnimationState(visual, this.getRestingAnimationState(piece.id), targetHeight);
@@ -2873,54 +3178,58 @@ export class BoardScene extends Phaser.Scene {
         this.tweens.add({
           targets: visual.container,
           y: natural.y - 6,
-          scaleX: natural.scale * 1.1,
-          scaleY: natural.scale * 1.1,
+          scaleX: natural.scale * 1.08,
+          scaleY: natural.scale * 1.08,
           yoyo: true,
           repeat: -1,
-          duration: 380,
+          duration: 420,
           ease: 'Sine.easeInOut',
         });
 
-        // Highlight every reachable destination tile on the board cleanly
+        // Highlight every reachable destination tile on the board cleanly (batched cached Images)
         const targetPixel = this.engine.getMoveTargetPixel(id);
         if (targetPixel) {
           const coordKey = `${Math.round(targetPixel.x)}:${Math.round(targetPixel.y)}`;
           if (!seenTargets.has(coordKey)) {
             seenTargets.add(coordKey);
-            const tileHighlight = this.add.rectangle(
-              targetPixel.x,
-              targetPixel.y - 1,
-              this.cellSize - 4,
-              this.cellSize - 6,
-              0x38bdf8,
-              0.34
-            );
-            tileHighlight.setStrokeStyle(3, 0xfde047, 0.98);
+            const tileHighlight = this.add.image(targetPixel.x, targetPixel.y - 1, 'ludo-hl-tile');
             this.effectsLayer.add(tileHighlight);
             this.reachableMarkers.push(tileHighlight);
 
-            const targetRing = this.add.circle(targetPixel.x, targetPixel.y - 1, 14, 0xfde047, 0.28);
-            targetRing.setStrokeStyle(2.4, 0xe0f2fe, 0.98);
+            const targetRing = this.add.image(targetPixel.x, targetPixel.y - 1, 'ludo-hl-target');
             this.effectsLayer.add(targetRing);
             this.reachableMarkers.push(targetRing);
 
-            this.tweens.add({
-              targets: [tileHighlight, targetRing],
-              alpha: 0.72,
-              scaleX: 1.09,
-              scaleY: 1.09,
-              yoyo: true,
-              repeat: -1,
-              duration: 480,
-              ease: 'Sine.easeInOut',
-            });
+            if (!isLite) {
+              this.tweens.add({
+                targets: [tileHighlight, targetRing],
+                alpha: 0.72,
+                scaleX: 1.09,
+                scaleY: 1.09,
+                yoyo: true,
+                repeat: -1,
+                duration: 480,
+                ease: 'Sine.easeInOut',
+              });
+            }
           }
         }
       }
     });
   }
 
-  private clearHighlights(): void {
+  private stopPositionTween(visual: PieceVisual): void {
+    if (visual.positionTween) {
+      visual.positionTween.stop();
+      visual.positionTween.remove();
+      visual.positionTween = undefined;
+    }
+    visual.tweenTargetX = undefined;
+    visual.tweenTargetY = undefined;
+    visual.tweenTargetScale = undefined;
+  }
+
+  private clearHighlights(excludePieceId?: string): void {
     this.clearReachableMarkers();
     const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
     this.pieceVisuals.forEach((visual) => {
@@ -2929,7 +3238,8 @@ export class BoardScene extends Phaser.Scene {
         visual.pieceId === this.activeFatalityAttackerId ||
         visual.pieceId === this.activeFatalityVictimId ||
         this.activeFatalityJubileeIds.includes(visual.pieceId);
-      if (visual.isMoving || isInActiveFatality) return;
+      if (visual.isMoving || isInActiveFatality || visual.pieceId === excludePieceId) return;
+      this.stopPositionTween(visual);
       this.tweens.killTweensOf(visual.container);
       visual.container.setAlpha(1).setVisible(true);
       visual.container.setPosition(visual.restX, visual.restY);
@@ -2957,67 +3267,39 @@ export class BoardScene extends Phaser.Scene {
     this.previewDots = [];
   }
 
-  private spawnStepDust(x: number, y: number, colorHex: number, isHeavy: boolean = false): void {
-    const count = isHeavy ? 7 : 4;
+  private spawnStepDust(x: number, y: number, colorHex: number, isHeavy: boolean = false, speed: number = 1): void {
+    const count = isHeavy ? this.perfProfile.stepDustHeavyCount : this.perfProfile.stepDustCount;
     for (let i = 0; i < count; i++) {
       const spreadX = (Math.random() - 0.5) * (isHeavy ? 28 : 18);
-      const puff = this.add.circle(
-        x + spreadX,
-        y + 4,
-        isHeavy ? Phaser.Math.Between(3, 6) : Phaser.Math.Between(2.2, 4.2),
-        i % 2 === 0 ? 0xf8fafc : colorHex,
-        isHeavy ? 0.68 : 0.48
-      );
+      const puff = this.add
+        .image(x + spreadX, y + 4, 'ludo-fx-spark')
+        .setTint(i % 2 === 0 ? 0xf8fafc : colorHex)
+        .setScale(isHeavy ? 0.58 : 0.42)
+        .setAlpha(isHeavy ? 0.68 : 0.48);
       this.effectsLayer.add(puff);
       this.tweens.add({
         targets: puff,
         x: puff.x + spreadX * 1.4,
         y: puff.y - Phaser.Math.Between(5, isHeavy ? 18 : 12),
-        scale: 0.18,
+        scale: 0.14,
         alpha: 0,
-        duration: isHeavy ? 320 : 240,
+        duration: Math.max(120, Math.round((isHeavy ? 320 : 240) / speed)),
         ease: 'Quad.easeOut',
         onComplete: () => puff.destroy(),
       });
     }
   }
 
-  private playLandingSquash(visual: PieceVisual, isHeavy: boolean, speed: number): Promise<void> {
-    return new Promise((resolve) => {
-      if (!visual.pawnBody.scene) {
-        resolve();
-        return;
-      }
-      this.tweens.add({
-        targets: visual.pawnBody,
-        scaleX: isHeavy ? 1.16 : 1.1,
-        scaleY: isHeavy ? 0.84 : 0.9,
-        duration: Math.max(30, Math.round((isHeavy ? 58 : 42) / speed)),
-        yoyo: true,
-        ease: 'Quad.easeOut',
-        onComplete: () => {
-          if (visual.pawnBody.scene) {
-            visual.pawnBody.setScale(1, 1);
-            visual.pawnBody.y = 0;
-          }
-          resolve();
-        },
-      });
-    });
-  }
-
   private spawnSafeSanctuaryEffect(x: number, y: number): void {
-    const outer = this.add.circle(x, y, 10, 0xfde68a, 0.24);
-    outer.setStrokeStyle(3.2, 0xfacc15, 0.98);
+    const outer = this.add.image(x, y, 'ludo-fx-ring').setTint(0xfacc15).setScale(0.5).setAlpha(0.95);
     this.effectsLayer.add(outer);
 
-    const inner = this.add.circle(x, y, 6, 0x38bdf8, 0.2);
-    inner.setStrokeStyle(2.2, 0xffffff, 0.95);
+    const inner = this.add.image(x, y, 'ludo-fx-ring').setTint(0xe0f2fe).setScale(0.3).setAlpha(0.95);
     this.effectsLayer.add(inner);
 
     this.tweens.add({
       targets: outer,
-      radius: 44,
+      scale: 2.2,
       alpha: 0,
       duration: 480,
       ease: 'Cubic.easeOut',
@@ -3026,7 +3308,7 @@ export class BoardScene extends Phaser.Scene {
 
     this.tweens.add({
       targets: inner,
-      radius: 30,
+      scale: 1.5,
       alpha: 0,
       duration: 360,
       ease: 'Quad.easeOut',
@@ -3067,7 +3349,8 @@ export class BoardScene extends Phaser.Scene {
     isFinish: boolean,
     isBaseExit: boolean = false,
     landedOnSafeTile: boolean = false,
-    syncPositionsBeforeMove: boolean = true
+    syncPositionsBeforeMove: boolean = true,
+    targetBoardCell?: number
   ): Promise<void> {
     const visual = this.pieceVisuals.get(pieceId);
     if (!visual || steps.length === 0) {
@@ -3079,7 +3362,7 @@ export class BoardScene extends Phaser.Scene {
     visual.isMoving = true;
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
-    const speed = this.engine.getSpeedMultiplier();
+    const speed = this.engine.getEffectiveSpeedMultiplier();
     const pal = this.getSeatPalette(visual.color);
     const gid = normalizeGuardianId(visual.styleId);
     const manifest = GUARDIANS_MANIFEST[gid];
@@ -3089,6 +3372,7 @@ export class BoardScene extends Phaser.Scene {
     // Sync any non-moving pieces (e.g., victim staged by debugForceKill) without interrupting active motion
     if (syncPositionsBeforeMove) this.updateAllPiecePositions();
 
+    this.stopPositionTween(visual);
     this.stopLivingIdleAnimation(visual);
     this.tweens.killTweensOf(visual.container);
     this.tweens.killTweensOf(visual.pawnBody);
@@ -3096,7 +3380,8 @@ export class BoardScene extends Phaser.Scene {
 
     this.reparentToLayer(visual.container, this.piecesLayer);
     visual.container.setAlpha(1).setVisible(true);
-    visual.container.setScale(Math.max(visual.restScale, 1.0));
+    const startScale = visual.container.scaleX;
+    const activeScale = Math.max(visual.restScale, 1.0);
     visual.teamBase.setVisible(true).setAlpha(0.92);
 
     const isStomp = loco.mode === 'stomp';
@@ -3114,20 +3399,18 @@ export class BoardScene extends Phaser.Scene {
       visual.activeTargetHeight = moveHeight;
     } else {
       // Keep full moveTile strip active continuously throughout the path
-      this.setPieceAnimationState(visual, 'moveTile', moveHeight, true, {
+      this.setPieceAnimationState(visual, 'moveTile', moveHeight, false, {
         loopOverride: -1,
-        // Keep each Guardian's authored movement cadence (4–5 frame wing,
-        // glide, slither or stomp cycle) instead of squeezing the whole strip
-        // into a single 215 ms cell hop. The strip then reads as locomotion
-        // across several cells rather than a rapid pose flicker on every step.
+        // Keep each Guardian's authored movement cadence across cells rather than squeezing into one hop
         durationOverrideMs: Math.max(240, Math.round(manifest.animations.moveTile.durationMs / speed)),
       });
     }
     const moveDuration = Math.max(1, steps.length) * getStepHopDurationMs(isBaseExit, speed);
     const moveCycleDuration = Math.max(240, Math.round(manifest.animations.moveTile.durationMs / speed));
+    const trailCadenceSlither = Math.max(95, Math.round(150 / speed));
+    const trailCadenceGlide = Math.max(115, Math.round(180 / speed));
     const startX = visual.container.x;
     const startY = visual.container.y;
-    const startTime = performance.now();
     let crossedStepCount = 0;
     let facingSegment = -1;
     let lastTrailAt = -Infinity;
@@ -3145,7 +3428,7 @@ export class BoardScene extends Phaser.Scene {
       const target = steps[index];
       const isLastStep = index === steps.length - 1;
       if (loco.mode === 'stomp' || (isLastStep && !isSlither && !isLevitate)) {
-        this.spawnStepDust(target.x, target.y, pal.accentHex, isBaseExit || isFinish);
+        this.spawnStepDust(target.x, target.y, pal.accentHex, isBaseExit || isFinish, speed);
       }
       if (isBaseExit) this.spawnEntryBurst(target.x, target.y, pal.accentHex, false);
       if (isLastStep) {
@@ -3186,14 +3469,20 @@ export class BoardScene extends Phaser.Scene {
             facingSegment = segment;
           }
 
-          const stepSample = isStomp ? sampleOniWalkStep(segment, segmentProgress) : null;
+          const stepSample = isStomp
+            ? sampleOniWalkStep(segment, segmentProgress, segment === steps.length - 1)
+            : null;
           const interpT = stepSample ? stepSample.easedProgress : segmentProgress;
           const curX = Phaser.Math.Linear(segmentStart.x, target.x, interpT);
           const curY = Phaser.Math.Linear(segmentStart.y, target.y, interpT);
+          const scaleRamp = Math.min(1, progress * 3.2);
+          const curScale = Phaser.Math.Linear(startScale, activeScale, scaleRamp);
           visual.container.setPosition(curX, curY);
+          visual.container.setScale(curScale);
 
-          const elapsed = Math.max(0, performance.now() - startTime);
-          const phase = (elapsed / moveCycleDuration) * Math.PI * 2;
+          // Lock animation waveform to simulation progress so frame hitches or pause/resume never jump phase.
+          const simElapsed = progress * moveDuration;
+          const phase = (simElapsed / moveCycleDuration) * Math.PI * 2;
           const wave = Math.sin(phase);
           const arc = Math.sin(Math.PI * progress);
           if (isSlither) {
@@ -3206,15 +3495,15 @@ export class BoardScene extends Phaser.Scene {
             visual.shadow.setScale(1.06 + stretch * 0.5, 1.0);
             visual.shadow.setAlpha(0.56);
 
-            if (elapsed - lastTrailAt >= 150) {
-              lastTrailAt = elapsed;
+            if (simElapsed - lastTrailAt >= trailCadenceSlither) {
+              lastTrailAt = simElapsed;
               const trail = this.add.image(curX, curY + 7, 'ludo-fx-spark').setTint(loco.trailColor).setScale(0.7).setAlpha(0.45);
               this.effectsLayer.add(trail);
               this.tweens.add({
                 targets: trail,
                 alpha: 0,
                 scale: 0.18,
-                duration: Math.round(280 / speed),
+                duration: Math.max(120, Math.round(280 / speed)),
                 onComplete: () => trail.destroy(),
               });
             }
@@ -3228,15 +3517,15 @@ export class BoardScene extends Phaser.Scene {
             visual.shadow.setScale(1.06, 0.96);
             visual.shadow.setAlpha(0.5);
 
-            if (elapsed - lastTrailAt >= 180) {
-              lastTrailAt = elapsed;
+            if (simElapsed - lastTrailAt >= trailCadenceGlide) {
+              lastTrailAt = simElapsed;
               const ripple = this.add.image(curX, curY + 6, 'ludo-fx-ring').setTint(0xbae6fd).setScale(0.38).setAlpha(0.7);
               this.effectsLayer.add(ripple);
               this.tweens.add({
                 targets: ripple,
                 scale: 0.85,
                 alpha: 0,
-                duration: Math.round(320 / speed),
+                duration: Math.max(130, Math.round(320 / speed)),
                 onComplete: () => ripple.destroy(),
               });
             }
@@ -3298,6 +3587,7 @@ export class BoardScene extends Phaser.Scene {
         onComplete: () => {
           if (visual.container.scene) {
             visual.container.setPosition(steps[steps.length - 1].x, steps[steps.length - 1].y);
+            visual.container.setScale(activeScale);
             visual.restX = steps[steps.length - 1].x;
             visual.restY = steps[steps.length - 1].y;
             while (crossedStepCount < steps.length) onCellCrossed(crossedStepCount++);
@@ -3322,26 +3612,48 @@ export class BoardScene extends Phaser.Scene {
       return;
     }
 
-    // Only the grounded Oni gets a weighty squash, once at the destination.
-    if (loco.mode === 'stomp') await this.playLandingSquash(visual, isBaseExit || isFinish, speed);
-
     visual.isMoving = false;
-    if (token !== visual.activeMoveToken || !visual.container.scene) return;
-    if (pieceId === this.activeFatalityAttackerId || pieceId === this.activeFatalityVictimId) {
-      return;
-    }
 
     if (isFinish) {
       this.playCenterVictoryCeremony(visual, speed);
-    } else {
-      this.setPieceAnimationState(
-        visual,
-        this.getRestingAnimationState(pieceId),
-        this.getTargetHeightForState(gid, PieceState.BOARD),
-        true
-      );
-      this.updateAllPiecePositions();
+      return;
     }
+
+    const expectsTerrainChain =
+      targetBoardCell !== undefined && this.engine.hasPendingMovementTerrainAt(targetBoardCell);
+
+    if (expectsTerrainChain) {
+      // Hold stride briefly so chained BOOST/TRAP/PORTAL motion triggers without an idle flicker;
+      // fall back cleanly to resting pose if a capture or shield prevented chained movement.
+      const settleGraceMs = getPostMoveSettleMs(speed) + 80;
+      this.time.delayedCall(settleGraceMs, () => {
+        if (
+          token !== visual.activeMoveToken ||
+          visual.isMoving ||
+          !visual.container.scene ||
+          pieceId === this.activeFatalityAttackerId ||
+          pieceId === this.activeFatalityVictimId
+        ) {
+          return;
+        }
+        this.setPieceAnimationState(
+          visual,
+          this.getRestingAnimationState(pieceId),
+          this.getTargetHeightForState(gid, PieceState.BOARD),
+          false
+        );
+        this.updateAllPiecePositions();
+      });
+      return;
+    }
+
+    this.setPieceAnimationState(
+      visual,
+      this.getRestingAnimationState(pieceId),
+      this.getTargetHeightForState(gid, PieceState.BOARD),
+      false
+    );
+    this.updateAllPiecePositions();
   }
 
   /**
@@ -3548,20 +3860,44 @@ export class BoardScene extends Phaser.Scene {
         visual.container.setAlpha(1).setVisible(true);
       }
 
-      if (
+      const needsPosTween =
         Math.abs(visual.container.x - targetPos.x) > 0.4 ||
         Math.abs(visual.container.y - targetPos.y) > 0.4 ||
-        Math.abs(visual.container.scaleX - targetPos.scale) > 0.005
-      ) {
-        this.tweens.add({
-          targets: visual.container,
-          x: targetPos.x,
-          y: targetPos.y,
-          scaleX: targetPos.scale,
-          scaleY: targetPos.scale,
-          duration: 180,
-          ease: 'Cubic.easeOut',
-        });
+        Math.abs(visual.container.scaleX - targetPos.scale) > 0.005;
+
+      if (needsPosTween) {
+        const alreadyHeadingThere =
+          Boolean(visual.positionTween?.isPlaying()) &&
+          visual.tweenTargetX !== undefined &&
+          visual.tweenTargetY !== undefined &&
+          visual.tweenTargetScale !== undefined &&
+          Math.abs(visual.tweenTargetX - targetPos.x) < 0.4 &&
+          Math.abs(visual.tweenTargetY - targetPos.y) < 0.4 &&
+          Math.abs(visual.tweenTargetScale - targetPos.scale) < 0.005;
+
+        if (!alreadyHeadingThere) {
+          this.stopPositionTween(visual);
+          visual.tweenTargetX = targetPos.x;
+          visual.tweenTargetY = targetPos.y;
+          visual.tweenTargetScale = targetPos.scale;
+          visual.positionTween = this.tweens.add({
+            targets: visual.container,
+            x: targetPos.x,
+            y: targetPos.y,
+            scaleX: targetPos.scale,
+            scaleY: targetPos.scale,
+            duration: getPieceSettleTweenMs(this.engine.getEffectiveSpeedMultiplier()),
+            ease: 'Cubic.easeOut',
+            onComplete: () => {
+              visual.positionTween = undefined;
+              visual.tweenTargetX = undefined;
+              visual.tweenTargetY = undefined;
+              visual.tweenTargetScale = undefined;
+            },
+          });
+        }
+      } else {
+        this.stopPositionTween(visual);
       }
 
       const gid = normalizeGuardianId(visual.styleId);
@@ -3637,7 +3973,7 @@ export class BoardScene extends Phaser.Scene {
         }
         this.syncPieceStatusIndicator(visual, piece, targetPos.scale);
 
-        if (visual.powerRingGraphic) {
+        if (visual.powerRingSprite) {
           const activePlayer = this.engine.getActivePlayer();
           const hasImpulse =
             Boolean(activePlayer && activePlayer.id === piece.playerId && activePlayer.activeImpulseBonus > 0);
@@ -3653,119 +3989,59 @@ export class BoardScene extends Phaser.Scene {
 
           if (visual.lastPowerRingKey !== powerKey) {
             visual.lastPowerRingKey = powerKey;
-            visual.powerRingGraphic.clear();
-            if (powerKey === 'W') {
-              visual.powerRingGraphic.fillStyle(0x78350f, 0.36);
-              visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
-              visual.powerRingGraphic.lineStyle(3.2, 0xf59e0b, 0.96);
-              visual.powerRingGraphic.strokeEllipse(0, 2, 52, 20);
-              visual.powerRingGraphic.lineStyle(1.6, 0xfef3c7, 0.9);
-              visual.powerRingGraphic.strokeEllipse(0, 2, 58, 24);
-              visual.powerRingGraphic.setVisible(true).setAlpha(1);
-            } else if (powerKey === 'S') {
-              visual.powerRingGraphic.fillStyle(0x0284c7, 0.24);
-              visual.powerRingGraphic.fillEllipse(0, 2, 50, 19);
-              visual.powerRingGraphic.lineStyle(2.8, 0x38bdf8, 0.96);
-              visual.powerRingGraphic.strokeEllipse(0, 2, 50, 19);
-              visual.powerRingGraphic.lineStyle(1.5, 0xe0f2fe, 0.92);
-              visual.powerRingGraphic.strokeEllipse(0, 2, 56, 23);
-              visual.powerRingGraphic.setVisible(true).setAlpha(1);
-            } else if (powerKey === 'F') {
-              visual.powerRingGraphic.fillStyle(0x155e75, 0.34);
-              visual.powerRingGraphic.fillEllipse(0, 2, 52, 20);
-              visual.powerRingGraphic.lineStyle(2.8, 0x67e8f9, 0.96);
-              visual.powerRingGraphic.strokeEllipse(0, 2, 54, 21);
-              visual.powerRingGraphic.setVisible(true).setAlpha(1);
-            } else if (powerKey === 'I') {
-              visual.powerRingGraphic.lineStyle(2.4, 0xfacc15, 0.9);
-              visual.powerRingGraphic.strokeEllipse(0, 2, 48, 18);
-              visual.powerRingGraphic.setVisible(true).setAlpha(0.9);
+            if (powerKey === '0') {
+              visual.powerRingSprite.setAlpha(0).setVisible(false);
             } else {
-              visual.powerRingGraphic.setAlpha(0).setVisible(false);
+              visual.powerRingSprite
+                .setTexture(`ludo-power-ring-${powerKey}`)
+                .setVisible(true)
+                .setAlpha(powerKey === 'I' ? 0.9 : 1);
             }
           }
         }
       } else {
         if (visual.badge) visual.badge.setAlpha(0).setVisible(false);
         if (visual.shieldGraphic) visual.shieldGraphic.setAlpha(0).setVisible(false);
-        if (visual.powerRingGraphic && visual.lastPowerRingKey !== '0') {
+        if (visual.powerRingSprite && visual.lastPowerRingKey !== '0') {
           visual.lastPowerRingKey = '0';
-          visual.powerRingGraphic.clear();
-          visual.powerRingGraphic.setAlpha(0).setVisible(false);
+          visual.powerRingSprite.setAlpha(0).setVisible(false);
         }
-        if (visual.statusGraphic && visual.lastStatusKey !== '0') {
+        if (visual.statusContainer && visual.lastStatusKey !== '0') {
           visual.lastStatusKey = '0';
-          visual.statusGraphic.clear();
-          visual.statusGraphic.setAlpha(0).setVisible(false);
+          visual.statusContainer.removeAll(true);
+          visual.statusContainer.setAlpha(0).setVisible(false);
         }
       }
     });
   }
 
   private syncPieceStatusIndicator(visual: PieceVisual, piece: PieceModel, targetScale: number): void {
-    const graphic = visual.statusGraphic;
-    if (!graphic) return;
+    const statusCont = visual.statusContainer;
+    if (!statusCont) return;
     const statusKey = `${piece.shielded ? 1 : 0}${piece.frozen ? 1 : 0}${piece.isWall ? 1 : 0}:${targetScale.toFixed(2)}`;
     if (visual.lastStatusKey === statusKey) return;
     visual.lastStatusKey = statusKey;
 
-    graphic.clear();
-    const statuses = [
-      ...(piece.shielded ? [{ kind: 'shield', color: 0x38bdf8 }] : []),
-      ...(piece.frozen ? [{ kind: 'frozen', color: 0x67e8f9 }] : []),
-      ...(piece.isWall ? [{ kind: 'wall', color: 0xfacc15 }] : []),
+    statusCont.removeAll(true);
+    const statuses: string[] = [
+      ...(piece.shielded ? ['ludo-status-shield'] : []),
+      ...(piece.frozen ? ['ludo-status-frozen'] : []),
+      ...(piece.isWall ? ['ludo-status-wall'] : []),
     ];
     if (statuses.length === 0) {
-      graphic.setAlpha(0).setVisible(false);
+      statusCont.setAlpha(0).setVisible(false);
       return;
     }
 
     // Inverse-scale the badge so the status stays legible when the board is
     // reduced to a phone viewport, while the guardian art itself scales down.
     const inverseScale = 1 / Math.max(0.42, targetScale);
-    const radius = 13.5;
     const spacing = 28;
     const badgeY = -Math.max(50, this.cellSize * 1.05);
-    graphic.setPosition(0, 0).setScale(inverseScale).setVisible(true).setAlpha(1);
-    statuses.forEach((status, index) => {
+    statusCont.setPosition(0, 0).setScale(inverseScale).setVisible(true).setAlpha(1);
+    statuses.forEach((texKey, index) => {
       const cx = (index - (statuses.length - 1) / 2) * spacing;
-      const cy = badgeY;
-      graphic.fillStyle(status.color, 0.2).fillCircle(cx, cy, radius + 2.5);
-      graphic.fillStyle(0x071326, 0.96).fillCircle(cx, cy, radius);
-      graphic.lineStyle(2, status.color, 0.98).strokeCircle(cx, cy, radius);
-      graphic.lineStyle(1, 0xffffff, 0.22).strokeCircle(cx, cy, radius - 2.2);
-      graphic.lineStyle(1.4, 0xfff7dc, 0.98);
-      if (status.kind === 'shield') {
-        const points = [
-          new Phaser.Math.Vector2(cx, cy - 8),
-          new Phaser.Math.Vector2(cx + 6.2, cy - 5),
-          new Phaser.Math.Vector2(cx + 5, cy + 2),
-          new Phaser.Math.Vector2(cx, cy + 8),
-          new Phaser.Math.Vector2(cx - 5, cy + 2),
-          new Phaser.Math.Vector2(cx - 6.2, cy - 5),
-        ];
-        graphic.fillStyle(status.color, 0.36).fillPoints(points, true).strokePoints(points, true);
-        graphic.lineStyle(1.5, 0xe0f2fe, 1);
-        graphic.lineBetween(cx - 2.8, cy, cx - 0.4, cy + 2.4);
-        graphic.lineBetween(cx - 0.4, cy + 2.4, cx + 3.8, cy - 2.6);
-      } else if (status.kind === 'frozen') {
-        graphic.fillStyle(0x67e8f9, 0.26).fillCircle(cx, cy, 5.2);
-        for (let branch = 0; branch < 3; branch++) {
-          const angle = (branch * Math.PI) / 3;
-          const dx = Math.cos(angle) * 7.2;
-          const dy = Math.sin(angle) * 7.2;
-          graphic.lineBetween(cx - dx, cy - dy, cx + dx, cy + dy);
-        }
-        graphic.fillStyle(0xffffff, 0.98).fillCircle(cx, cy, 2.2);
-      } else {
-        graphic.fillStyle(status.color, 0.46);
-        graphic.fillRoundedRect(cx - 6.5, cy - 5.5, 13, 11, 2).strokeRoundedRect(cx - 6.5, cy - 5.5, 13, 11, 2);
-        graphic.fillStyle(0xfff7dc, 0.96);
-        graphic.fillRoundedRect(cx - 6.5, cy - 7.5, 3.2, 2.6, 0.8);
-        graphic.fillRoundedRect(cx - 1.6, cy - 7.5, 3.2, 2.6, 0.8);
-        graphic.fillRoundedRect(cx + 3.3, cy - 7.5, 3.2, 2.6, 0.8);
-        graphic.fillStyle(0x071326, 0.92).fillRoundedRect(cx - 2.2, cy - 0.5, 4.4, 6, 1.5);
-      }
+      statusCont.add(this.add.image(cx, badgeY, texKey));
     });
   }
 
@@ -3806,7 +4082,7 @@ export class BoardScene extends Phaser.Scene {
 
     AudioService.getInstance().playSfx('capture');
     HapticService.getInstance().medium();
-    this.spawnRadialBurst(ix, iy, 12, [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff], 80, this.engine.getSpeedMultiplier());
+    this.spawnRadialBurst(ix, iy, 12, [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff], 80, this.engine.getEffectiveSpeedMultiplier());
 
     const piece = this.engine
       .getState()
@@ -3820,18 +4096,28 @@ export class BoardScene extends Phaser.Scene {
     victimVisual.restY = basePos.y;
     victimVisual.restScale = basePos.scale;
     const victimGid = normalizeGuardianId(victimVisual.styleId);
+    this.stopPositionTween(victimVisual);
     this.tweens.killTweensOf(victimVisual.container);
     victimVisual.container.setAlpha(1).setVisible(true);
     this.setPieceAnimationState(victimVisual, 'offArena', this.getTargetHeightForState(victimGid, PieceState.BASE), true);
 
-    this.tweens.add({
+    victimVisual.tweenTargetX = basePos.x;
+    victimVisual.tweenTargetY = basePos.y;
+    victimVisual.tweenTargetScale = basePos.scale;
+    victimVisual.positionTween = this.tweens.add({
       targets: victimVisual.container,
       x: basePos.x,
       y: basePos.y,
       scaleX: basePos.scale,
       scaleY: basePos.scale,
-      duration: 240,
+      duration: Math.max(120, Math.round(240 / this.engine.getEffectiveSpeedMultiplier())),
       ease: 'Cubic.easeOut',
+      onComplete: () => {
+        victimVisual.positionTween = undefined;
+        victimVisual.tweenTargetX = undefined;
+        victimVisual.tweenTargetY = undefined;
+        victimVisual.tweenTargetScale = undefined;
+      },
     });
   }
 
@@ -3865,7 +4151,7 @@ export class BoardScene extends Phaser.Scene {
 
     const attackerVisual = attackerPieceId ? this.pieceVisuals.get(attackerPieceId) : undefined;
     const manifest = GUARDIANS_MANIFEST[guardian.id];
-    const speed = this.engine.getSpeedMultiplier();
+    const speed = this.engine.getEffectiveSpeedMultiplier();
     const audio = AudioService.getInstance();
     const haptic = HapticService.getInstance();
     const stageScale = getFatalityStageScale(sequence.reduced);
@@ -4820,7 +5106,7 @@ export class BoardScene extends Phaser.Scene {
     const victimVisual = this.pieceVisuals.get(capturedPieceId);
     if (!victimVisual) return;
 
-    const speed = this.engine.getSpeedMultiplier();
+    const speed = this.engine.getEffectiveSpeedMultiplier();
     const guardian = sequence.guardian;
     const ix = this.activeFatalityImpactCoord?.x ?? victimVisual.container.x;
     const iy = this.activeFatalityImpactCoord?.y ?? victimVisual.container.y;
@@ -5276,14 +5562,16 @@ export class BoardScene extends Phaser.Scene {
       }
     }
 
-    this.tweens.add({
-      targets: container,
-      alpha: 0.72,
-      yoyo: true,
-      repeat: -1,
-      duration: 1100,
-      ease: 'Sine.easeInOut',
-    });
+    if (this.perfProfile.pulseDecals) {
+      this.tweens.add({
+        targets: container,
+        alpha: 0.72,
+        yoyo: true,
+        repeat: -1,
+        duration: 1100,
+        ease: 'Sine.easeInOut',
+      });
+    }
   }
 
   private clearDebugPreviewNodes(): void {
@@ -5317,7 +5605,8 @@ export class BoardScene extends Phaser.Scene {
     };
 
     const sampleCells = [3, 5, 8, 16, 21, 29, 34, 44];
-    const radius = this.cellSize * (this.isCompactViewport ? 0.43 : 0.37);
+    const mobile = this.isCompactViewport;
+    const radius = this.cellSize * (mobile ? 0.43 : 0.37);
 
     effects.forEach((effect, idx) => {
       const cellIdx = selectedEffect === 'ALL' ? sampleCells[idx % sampleCells.length] : 22;
@@ -5327,12 +5616,13 @@ export class BoardScene extends Phaser.Scene {
       const accent = accents[effect];
 
       const chip = this.add.container(x, y).setDepth(32);
-      const aura = this.add.circle(0, 0, radius * 1.48, accent, 0.24);
-      const plateBg = effect === 'KILL_TRAP' ? 0x240a08 : effect === 'FATALITY' ? 0x250814 : 0x091324;
-      const plate = this.add.circle(0, 0, radius, plateBg, 0.96).setStrokeStyle(2.4, accent, 0.98);
-      const inner = this.add.circle(0, 0, radius * 0.82, accent, 0.22).setStrokeStyle(1, 0xfff7dc, 0.65);
-      const icon = this.drawTerrainIcon(effect, radius * 0.86, accent);
-      chip.add([aura, plate, inner, icon]);
+      const aura = this.add
+        .image(0, 0, 'ludo-fx-aura')
+        .setTint(accent)
+        .setDisplaySize(radius * 3.05, radius * 3.05)
+        .setAlpha(0.45);
+      const chipSprite = this.add.image(0, 0, this.getTerrainMarkerTexture(effect, mobile));
+      chip.add([aura, chipSprite]);
       this.effectsLayer.add(chip);
       this.debugPreviewNodes.push(chip);
 

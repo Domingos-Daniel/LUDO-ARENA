@@ -30,6 +30,7 @@ import {
 } from '../modes/PowerCatalog';
 import {
   createGuardianTerrainMarkers,
+  GuardianTerrainEffect,
   GuardianTerrainMarker,
   getGuardianTerrainProfile,
   getPortalDestinationCell,
@@ -47,6 +48,7 @@ import {
   getInterTurnDelayMs,
   getNoMovesDelayMs,
   getPostMoveSettleMs,
+  getTerrainEffectDelayMs,
 } from './diceTiming';
 import { SAVED_MATCH_SCHEMA_VERSION, SavedMatchSnapshot } from './SavedMatch';
 
@@ -668,6 +670,14 @@ export class GameEngine {
     return Math.max(0.5, Math.min(3, this.speedMultiplier * this.getDynamicTempoFactor()));
   }
 
+  public hasPendingMovementTerrainAt(cellIndex: number): boolean {
+    if (!this.isGuardianTerrainEnabled() || cellIndex < 0) return false;
+    const marker = this.activeTerrainMarkers.find((candidate) => candidate.cellIndex === cellIndex);
+    if (!marker) return false;
+    const effect = getGuardianTerrainProfile(marker.ownerStyle, marker.runeIndex).effect;
+    return effect === 'BOOST' || effect === 'TRAP' || effect === 'PORTAL' || effect === 'FATALITY';
+  }
+
   /**
    * Roll the die for active player
    */
@@ -1073,7 +1083,15 @@ export class GameEngine {
       // Effects resolve on the piece's current cell. A rune movement can land
       // on another active rune, which is resolved after its movement animation.
       const prevTerrainKills = activePlayer.stats.piecesCaptured;
-      const terrainFatality = this.resolveGuardianTerrain(activePlayer, piece, piece.state, positionBeforeTerrain, true);
+      const terrainMeta: { effect?: GuardianTerrainEffect; stepDelta?: number; blockedByShield?: boolean } = {};
+      const terrainFatality = this.resolveGuardianTerrain(
+        activePlayer,
+        piece,
+        piece.state,
+        positionBeforeTerrain,
+        true,
+        terrainMeta
+      );
       if (terrainFatality) {
         bonusTurn = true;
         const terrainCombat = this.resolveCaptureCombatProgression(
@@ -1101,7 +1119,13 @@ export class GameEngine {
         return;
       }
       const movedByTerrain = piece.boardPosition !== positionBeforeTerrain;
-      const nextDelay = movedByTerrain ? (terrainEffect === 'PORTAL' ? 520 : 360) : 30;
+      const nextDelay = getTerrainEffectDelayMs(
+        terrainMeta.effect ?? terrainEffect,
+        terrainMeta.stepDelta ?? 0,
+        this.getEffectiveSpeedMultiplier(),
+        movedByTerrain,
+        Boolean(terrainMeta.blockedByShield)
+      );
       this.botTimeout = this.scheduleGameTimeout(() => resolveTerrainChain(chainDepth + 1), nextDelay);
     };
     const finalizeMoveTurn = () => resolveTerrainChain();
@@ -1187,7 +1211,7 @@ export class GameEngine {
 
       // Check player win condition (all pieces inside the Center Throne!)
       if (this.winManager.checkPlayerWin(activePlayer)) {
-        const animFinishDelay = hopLandMs + Math.round(180 / this.speedMultiplier);
+        const animFinishDelay = hopLandMs + Math.round(180 / this.getEffectiveSpeedMultiplier());
         this.clearTurnTimer();
         this.botTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
@@ -1211,7 +1235,8 @@ export class GameEngine {
     piece: PieceModel,
     targetState: PieceState,
     targetPosition: number,
-    allowFatality: boolean
+    allowFatality: boolean,
+    outMeta?: { effect?: GuardianTerrainEffect; stepDelta?: number; blockedByShield?: boolean }
   ): { piece: PieceModel; player: Player; victimProgress: number; isLeader: boolean; impactCoord: BoardPixelCoord } | null {
     if (!this.isGuardianTerrainEnabled() || targetState !== PieceState.BOARD || targetPosition < 0) return null;
     const marker = this.activeTerrainMarkers.find((candidate) => candidate.cellIndex === targetPosition);
@@ -1476,6 +1501,12 @@ export class GameEngine {
         reason: 'TERRAIN',
         blockedEffect: effect,
       });
+    }
+
+    if (outMeta) {
+      outMeta.effect = effect;
+      outMeta.stepDelta = stepDelta;
+      outMeta.blockedByShield = blockedByShield;
     }
 
     this.events.emit(GameEventType.POWER_TERRAIN_TRIGGERED, {
@@ -1783,7 +1814,7 @@ export class GameEngine {
         if (next && this.state.phase !== TurnPhase.GAME_OVER) {
           next();
         }
-      }, Math.round(320 / this.speedMultiplier));
+      }, Math.round(320 / this.getEffectiveSpeedMultiplier()));
     }
   }
 
@@ -2597,7 +2628,7 @@ export class GameEngine {
           ) {
             this.movePiece(solePiece.id);
           }
-        }, Math.round(320 / this.speedMultiplier));
+        }, Math.round(320 / this.getEffectiveSpeedMultiplier()));
       }
     }
 

@@ -101,6 +101,12 @@ body {
   opacity: 0.24;
 }
 
+@media (max-width: 899px) {
+  .app-container.in-arena::before {
+    display: none;
+  }
+}
+
 #screens-container {
   position: relative;
   z-index: 1;

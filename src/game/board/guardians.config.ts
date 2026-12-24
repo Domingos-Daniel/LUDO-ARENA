@@ -673,7 +673,11 @@ export const GUARDIAN_LOCOMOTION: Record<GuardianId, LocomotionProfile> = {
  * Maps a single cell step (`segment`, `segmentProgress` 0..1) into the
  * grounded 4-frame Shadow Oni walk cycle so each foot lands squarely on each tile.
  */
-export function sampleOniWalkStep(segment: number, segmentProgress: number): {
+export function sampleOniWalkStep(
+  segment: number,
+  segmentProgress: number,
+  isLastSegment: boolean = false
+): {
   frameName: 'moveTile_0' | 'moveTile_1' | 'moveTile_2' | 'moveTile_3';
   easedProgress: number;
   liftY: number;
@@ -689,15 +693,17 @@ export function sampleOniWalkStep(segment: number, segmentProgress: number): {
     ? (t < 0.5 ? 'moveTile_0' : 'moveTile_1')
     : (t < 0.5 ? 'moveTile_2' : 'moveTile_3');
   const strideArc = Math.sin(Math.PI * t);
-  const plantPulse = t >= 0.78 ? Math.sin(Math.PI * ((t - 0.78) / 0.22)) : 0;
+  const plantPulse = t >= 0.74 ? Math.sin(Math.PI * ((t - 0.74) / 0.26)) : 0;
+  const squashMag = isLastSegment ? 0.1 : 0.042;
+  const compressMag = isLastSegment ? 0.115 : 0.055;
   return {
     frameName,
     easedProgress,
     // Keep feet grounded: only a subtle 2.2px lift as the knee swings through mid-step
     liftY: -2.2 * strideArc,
     rollDeg: (even ? 1 : -1) * 2.8 * strideArc,
-    squashX: 1 + 0.042 * plantPulse - 0.015 * strideArc,
-    squashY: 1 - 0.055 * plantPulse + 0.018 * strideArc,
+    squashX: 1 + squashMag * plantPulse - 0.015 * strideArc,
+    squashY: 1 - compressMag * plantPulse + 0.018 * strideArc,
   };
 }
 
