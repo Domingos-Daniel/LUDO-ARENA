@@ -296,8 +296,8 @@ test('Respeita modos de acessibilidade (REDUCED, CRITICAL_ONLY, OFF) e fallback 
     });
     assert.ok(seq, `${guardianId} should start a Fatality sequence`);
     assert.ok(
-      seq.totalDurationMs >= 1600 && seq.totalDurationMs <= 2000,
-      `${guardianId} full Fatality must stay crisp and <= 2000ms, got ${seq.totalDurationMs}ms`
+      seq.totalDurationMs >= 2400 && seq.totalDurationMs <= 3100,
+      `${guardianId} full Fatality must stay cinematic and <= 3100ms, got ${seq.totalDurationMs}ms`
     );
     if (guardianId === 'solar-phoenix') fullDuration = seq.totalDurationMs;
     director.cancel();
@@ -310,7 +310,7 @@ test('Respeita modos de acessibilidade (REDUCED, CRITICAL_ONLY, OFF) e fallback 
   });
   assert.ok(reducedSeq);
   assert.equal(reducedSeq.reduced, true);
-  assert.ok(reducedSeq.totalDurationMs >= 900, 'REDUCED should remain brief but still readable in the arena');
+  assert.ok(reducedSeq.totalDurationMs >= 1000, 'REDUCED should remain brief but still readable in the arena');
   assert.ok(reducedSeq.totalDurationMs < fullDuration, 'Modo reduzido deve encurtar drasticamente a sequência');
   director.cancel();
 

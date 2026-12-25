@@ -867,6 +867,34 @@
   pointer-events: none;
 }
 
+.fatality-banner-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--fatality-vfx, #eab308), #ffffff 65%, var(--fatality-accent, #f97316));
+  box-shadow: 0 0 10px var(--fatality-vfx, #eab308);
+  opacity: 0.92;
+  pointer-events: none;
+  transform: scaleX(0);
+}
+
+.fatality-banner-overlay.active .fatality-banner-card::after {
+  animation: fatalityDurationDrain var(--fatality-duration-ms, 2850ms) linear forwards;
+}
+
+@keyframes fatalityDurationDrain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 .fatality-banner-crest {
   position: relative;
   width: 56px;
@@ -900,7 +928,7 @@
   object-position: center 22%;
   transform: scale(1.16);
   will-change: transform;
-  animation: fatalitySinisterZoom 1500ms ease-in-out both;
+  animation: fatalitySinisterZoom var(--fatality-duration-ms, 2850ms) ease-in-out both;
 }
 
 .fatality-portrait-gleam {
@@ -2489,4 +2517,66 @@
 @media (prefers-reduced-motion: reduce) {
   .power-legend-backdrop,
   .power-legend-sheet { animation: none; }
+}
+
+/* Universal tactile micro-interactions across all 5 modes (compositor-only) */
+.dice-tray-card.can-roll .dice-tray-action-btn:not(:disabled) {
+  position: relative;
+  overflow: hidden;
+  animation: rollReadyBreathe 1.85s ease-in-out infinite;
+}
+
+.dice-tray-card.can-roll .dice-tray-action-btn:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.34) 50%, transparent 70%);
+  transform: translateX(-140%);
+  animation: rollBtnSheen 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes rollReadyBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.028); }
+}
+
+@keyframes rollBtnSheen {
+  0%, 58% { transform: translateX(-140%); }
+  92%, 100% { transform: translateX(140%); }
+}
+
+.dice-tray-action-btn:active:not(:disabled),
+.power-slot-btn:active:not(:disabled),
+.btn-dice-tweak:active:not(:disabled),
+.hud-speed-btn:active,
+.hud-pause-btn:active,
+.power-legend-trigger:active {
+  transform: scale(0.95) translateY(1px);
+  transition-duration: 70ms;
+}
+
+.fatality-banner-overlay.active .fatality-banner-card {
+  animation: fatalityCardSlamIn 260ms cubic-bezier(0.2, 1.18, 0.35, 1) both;
+}
+
+@keyframes fatalityCardSlamIn {
+  0% {
+    transform: translateY(-14px) scale(0.92) skewX(-3deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1) skewX(0deg);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dice-tray-card.can-roll .dice-tray-action-btn:not(:disabled),
+  .dice-tray-card.can-roll .dice-tray-action-btn:not(:disabled)::after,
+  .fatality-banner-overlay.active .fatality-banner-card,
+  .fatality-banner-overlay.active .fatality-banner-card::after,
+  .fatality-banner-crest img {
+    animation: none !important;
+  }
 }

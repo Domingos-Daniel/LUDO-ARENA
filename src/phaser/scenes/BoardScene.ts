@@ -4458,6 +4458,26 @@ export class BoardScene extends Phaser.Scene {
       this.faceTarget(attackerVisual, stageVictimX);
       this.faceTarget(victimVisual, stageAttackerX);
 
+      // Pulsing Guardian elemental halo beneath the attacker so the fighter pops crisply
+      if (!sequence.reduced) {
+        const auraRing = this.trackFatalityNode(
+          this.add.ellipse(stageAttackerX, stageY + 12, 64, 24, guardian.corPrimariaHex, 0.28)
+        );
+        auraRing.setStrokeStyle(2.4, 0xffffff, 0.7);
+        this.fatalityStageLayer.add(auraRing);
+        this.fatalityStageLayer.sendToBack(auraRing);
+        this.tweens.add({
+          targets: auraRing,
+          scaleX: 1.55,
+          scaleY: 1.38,
+          alpha: 0.08,
+          yoyo: true,
+          repeat: -1,
+          duration: Math.max(220, Math.round(340 / speed)),
+          ease: 'Sine.easeInOut',
+        });
+      }
+
       const normH = this.getTargetHeightForState(guardian.id, PieceState.BOARD);
       const beats = GUARDIAN_FATALITY_BEATS[guardian.id];
       attackerVisual.pawnSprite.anims?.stop();
@@ -4489,7 +4509,7 @@ export class BoardScene extends Phaser.Scene {
 
     // Resume full fatality sprite strip + strike VFX right after hitstop freeze
     const hitstopTimer = this.time.delayedCall(sequence.hitstopMs, () => {
-      audio.playSfx(guardian.sfxKey as SoundEffect);
+      audio.playSfx(guardian.sfxKey as SoundEffect, { speedMultiplier: speed });
       haptic.heavy();
       if (cam) {
         const shakeIntensity = sequence.reduced
@@ -4695,21 +4715,75 @@ export class BoardScene extends Phaser.Scene {
           cam.shake(Math.round(Math.min(480, beatDurMs * 1.1) / speed), beat.shake);
         }
 
-        // Reactive victim flinch, recoil squash & impact flash on heavy beats
+        // Reactive victim flinch, recoil squash, diagonal slash flash & impact launch on heavy beats
         if (victimVisual.container.scene && (beat.shake || beat.fxCue === 'impact' || beat.fxCue === 'show')) {
-          this.tweens.add({
-            targets: victimVisual.pawnBody,
-            x: dirSign * 9,
-            scaleX: 1.16,
-            scaleY: 0.82,
-            angle: dirSign * 14,
-            duration: Math.max(55, Math.round(85 / speed)),
-            yoyo: true,
-            ease: 'Quad.easeOut',
-          });
+          const isMainImpact = beat.fxCue === 'impact';
+          if (isMainImpact) {
+            // Crisp fighting-game impact flash + dual diagonal energy slashes
+            const flashRect = this.trackFatalityNode(
+              this.add.rectangle(this.boardSize * 0.5, this.boardSize * 0.5, this.boardSize + 900, this.boardSize + 900, 0xffffff, 0.34)
+            );
+            this.fatalityStageLayer.add(flashRect);
+            this.tweens.add({
+              targets: flashRect,
+              alpha: 0,
+              duration: Math.max(95, Math.round(165 / speed)),
+              ease: 'Quad.easeOut',
+              onComplete: () => flashRect.destroy(),
+            });
+            [-28, 22].forEach((deg, sIdx) => {
+              const slash = this.trackFatalityNode(
+                this.add.rectangle(targetVictimX, iy - 12, sIdx === 0 ? 184 : 138, sIdx === 0 ? 10 : 6, sIdx === 0 ? 0xffffff : guardian.corPrimariaHex, 0.94)
+              );
+              slash.setAngle(dirSign * deg);
+              this.fatalityStageLayer.add(slash);
+              this.tweens.add({
+                targets: slash,
+                scaleX: 1.75,
+                scaleY: 0.12,
+                alpha: 0,
+                duration: Math.max(160, Math.round(280 / speed)),
+                ease: 'Cubic.easeOut',
+                onComplete: () => slash.destroy(),
+              });
+            });
+            // Dramatic knockback spin + shatter burst on the victim
+            this.tweens.killTweensOf(victimVisual.pawnBody);
+            this.tweens.add({
+              targets: victimVisual.pawnBody,
+              x: dirSign * 38,
+              y: -52,
+              angle: dirSign * 54,
+              scaleX: 0.65,
+              scaleY: 0.65,
+              alpha: 0.18,
+              duration: Math.max(240, Math.round(480 / speed)),
+              ease: 'Cubic.easeOut',
+            });
+            this.spawnRadialBurst(
+              targetVictimX,
+              iy - 14,
+              18,
+              [0xffffff, guardian.corPrimariaHex, guardian.corSecundariaHex, 0xfde68a],
+              124,
+              speed,
+              this.fatalityStageLayer
+            );
+          } else {
+            this.tweens.add({
+              targets: victimVisual.pawnBody,
+              x: dirSign * 9,
+              scaleX: 1.16,
+              scaleY: 0.82,
+              angle: dirSign * 14,
+              duration: Math.max(55, Math.round(90 / speed)),
+              yoyo: true,
+              ease: 'Quad.easeOut',
+            });
+          }
           victimVisual.pawnSprite.setTint(0xffccd5).setTintMode(Phaser.TintModes.FILL);
           this.fatalityTimers.push(
-            this.time.delayedCall(Math.max(55, Math.round(90 / speed)), () => {
+            this.time.delayedCall(Math.max(55, Math.round(95 / speed)), () => {
               if (victimVisual.pawnSprite.scene) {
                 victimVisual.pawnSprite.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
               }

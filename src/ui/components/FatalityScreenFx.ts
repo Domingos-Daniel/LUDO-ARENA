@@ -1394,7 +1394,7 @@ export class FatalityScreenFx {
   public start(guardianId: GuardianId, durationMs: number, reduced: boolean): void {
     this.stop();
     this.guardianId = guardianId;
-    this.durationMs = Math.min(2000, Math.max(650, durationMs));
+    this.durationMs = Math.min(3100, Math.max(650, durationMs));
     this.reduced = reduced;
     this.active = true;
     this.paused = false;

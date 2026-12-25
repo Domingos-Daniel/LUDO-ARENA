@@ -332,6 +332,7 @@ export class AudioService {
       this.setupAudioGraph();
       this.installLifecycleListeners();
       this.loadMusicAssets();
+      this.preloadCoreSfx();
 
       if (this.ctx.state === 'suspended') {
         const resume = () => {
@@ -1114,20 +1115,34 @@ export class AudioService {
 
     // Prefer the real OGG/MP3 asset once decoded; while loading or on failure fall back to synth.
     const audioPath = getAudioAssetPath(effect, 'ogg');
+    const mp3FallbackPath = getAudioAssetPath(effect, 'mp3');
     if (audioPath) {
       const cached = this.audioBufferCache.get(audioPath);
       if (cached) {
         if (this.canSpawnSfxVoice(channel === 'fanfare' || channel === 'fatality')) {
-          // Keep the dice tumble/impact locked to the visual roll at faster game speeds.
-          const rate = effect === 'diceRoll'
-            ? Math.max(0.75, Math.min(3, options.speedMultiplier ?? 1))
+          // Enforce clean voice isolation so real OGG/MP3 SFX never collide or clip.
+          if (effect === 'diceRoll') {
+            this.stopChannel('dice', 0.012);
+            this.stopChannel('move', 0.02);
+            this.duckMusicTemporarily(0.4, 0.56);
+          } else if (effect === 'diceResult') {
+            this.stopChannel('dice', 0.01);
+          } else if (FATALITY_EFFECTS.has(effect)) {
+            this.stopChannel('fatality', 0.025);
+            this.stopChannel('dice', 0.018);
+            this.stopChannel('move', 0.02);
+            this.duckMusicTemporarily(0.18, 2.85 / Math.max(0.75, Math.min(2.5, options.speedMultiplier ?? 1)));
+          }
+          const isSpeedSynced = effect === 'diceRoll' || FATALITY_EFFECTS.has(effect);
+          const rate = isSpeedSynced
+            ? Math.max(0.8, Math.min(3, options.speedMultiplier ?? 1))
             : 1;
           this.playAudioBuffer(cached, getAudioAssetVolume(effect) * settings.sfxVolume, rate);
         }
         return;
       }
       if (!this.audioBufferCache.has(audioPath) && !this.audioBufferLoads.has(audioPath)) {
-        void this.loadAudioBuffer(audioPath);
+        void this.loadAudioBuffer(audioPath, mp3FallbackPath || undefined);
       }
     }
 
@@ -1543,17 +1558,46 @@ export class AudioService {
     noise.stop(now + duration);
   }
 
-  private loadAudioBuffer(path: string): Promise<AudioBuffer | null> {
+  private preloadCoreSfx(): void {
+    const coreKeys: SoundEffect[] = [
+      'diceRoll',
+      'diceResult',
+      'sfx_fatality_temporal',
+      'sfx_fatality_abyss',
+      'sfx_fatality_supernova',
+      'sfx_fatality_kanabo',
+      'sfx_fatality_gravity',
+      'sfx_fatality_acid',
+    ];
+    for (const key of coreKeys) {
+      const ogg = getAudioAssetPath(key, 'ogg');
+      const mp3 = getAudioAssetPath(key, 'mp3');
+      if (ogg && !this.audioBufferCache.has(ogg) && !this.audioBufferLoads.has(ogg)) {
+        void this.loadAudioBuffer(ogg, mp3 || undefined);
+      }
+    }
+  }
+
+  private loadAudioBuffer(path: string, fallbackPath?: string): Promise<AudioBuffer | null> {
     const existing = this.audioBufferLoads.get(path);
     if (existing) return existing;
     const ctx = this.ctx;
     if (!ctx) return Promise.resolve(null);
-    const pending = fetch(path)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.arrayBuffer();
+    const tryDecode = (url: string): Promise<AudioBuffer> =>
+      fetch(url)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then((data) => ctx.decodeAudioData(data.slice(0)));
+
+    const pending = tryDecode(path)
+      .catch(() => {
+        if (fallbackPath && fallbackPath !== path) {
+          return tryDecode(fallbackPath);
+        }
+        throw new Error('decode failed');
       })
-      .then((data) => ctx.decodeAudioData(data.slice(0)))
       .then((decoded) => {
         this.audioBufferCache.set(path, decoded);
         return decoded;

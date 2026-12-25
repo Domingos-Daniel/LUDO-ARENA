@@ -1666,8 +1666,8 @@ export function createGameScreen(
       if (utilityDetails) utilityDetails.open = false;
       fatalityVignetteEl?.classList.add('active');
 
-      const rawDur = data.sequence?.totalDurationMs ?? data.guardian.duracaoMs + data.guardian.hitstopMs + 160;
-      const fxDurationMs = Math.min(2000, Math.max(650, Math.round(rawDur)));
+      const rawDur = data.sequence?.totalDurationMs ?? data.guardian.duracaoMs + data.guardian.hitstopMs + 220;
+      const fxDurationMs = Math.min(3100, Math.max(650, Math.round(rawDur)));
       fatalityScreenFx.start(data.guardian.id, fxDurationMs, Boolean(data.reduced));
 
       if (fatalityRevengeCalloutEl) {
@@ -1685,6 +1685,7 @@ export function createGameScreen(
         fatalityOverlayElRef.classList.toggle('dock-bottom', dockBottom);
         fatalityCardEl?.style.setProperty('--fatality-accent', data.guardian.corPrimaria);
         fatalityCardEl?.style.setProperty('--fatality-vfx', data.guardian.corVfx || data.guardian.corPrimaria);
+        fatalityCardEl?.style.setProperty('--fatality-duration-ms', `${fxDurationMs}ms`);
         fatalityCardEl?.setAttribute('data-guardian', data.guardian.id);
         fatalityCardEl?.classList.toggle('is-revenge', isRevenge);
         if (fatalityRevengeStampEl) {

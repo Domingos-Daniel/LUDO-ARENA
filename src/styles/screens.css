@@ -5206,8 +5206,14 @@
 }
 
 .profile-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 2px 5px;
   font-size: 0.74rem;
   color: rgba(214, 226, 244, 0.85);
+  text-align: left;
 }
 
 .profile-inline-edit {
@@ -5523,22 +5529,26 @@
 }
 
 .guardian-emblem-pill {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 3px;
-  padding: 8px 4px;
+  padding: 8px 5px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(6, 13, 27, 0.76);
-  color: rgba(214, 226, 244, 0.85);
+  background: rgba(10, 18, 36, 0.94);
+  color: rgba(214, 226, 244, 0.88);
   cursor: pointer;
   min-width: 0;
+  overflow: hidden;
+  isolation: isolate;
 }
 
 .guardian-emblem-pill.is-unlocked {
   border-color: color-mix(in srgb, var(--badge-accent, #eab308) 72%, transparent);
-  background: rgba(26, 42, 74, 0.9);
+  background: rgba(26, 42, 74, 0.96);
   color: #fef9c3;
 }
 
@@ -5547,7 +5557,7 @@
 }
 
 .guardian-emblem-pill.is-locked {
-  opacity: 0.58;
+  opacity: 0.62;
   cursor: default;
 }
 
@@ -5558,14 +5568,14 @@
 }
 
 .guardian-emblem-pill-name {
-  font-size: 0.62rem;
+  display: block;
+  width: 100%;
+  font-size: 0.63rem;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.2;
   text-align: center;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .guardian-emblem-pill-prog {

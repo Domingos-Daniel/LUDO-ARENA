@@ -11,7 +11,7 @@ import {
 } from '../../services/I18nService';
 import { PIECE_STYLES, getCreatureHeroPath } from '../../game/board/PieceCatalog';
 import { AchievementId, evaluateAchievements } from '../../game/progression/Achievements';
-import { COSMETIC_MILESTONES, getXpProgress } from '../../game/progression/PlayerProgression';
+import { COSMETIC_MILESTONES } from '../../game/progression/PlayerProgression';
 import { MODE_TROPHIES_CATALOG, POWER_RUNES_CATALOG } from '../../game/progression/Collection';
 
 type CollectionTab = 'guardians' | 'general' | 'emblems' | 'cosmetics' | 'trophies' | 'runes';
@@ -40,7 +40,6 @@ export function createCollectionScreen(): HTMLElement {
   const mastery = storage.getGuardianMastery().records || {};
   const stats = storage.getStats();
   const progression = storage.getProgression();
-  const xpInfo = getXpProgress(progression);
 
   let activeTab: CollectionTab = 'guardians';
 
@@ -201,7 +200,7 @@ export function createCollectionScreen(): HTMLElement {
         </button>
         <div class="screen-title-group">
           <h2 class="screen-title">${t('collectionTitle')}</h2>
-          <span class="screen-subtitle tabular-nums">${t('resultsLevelShort', { level: progression.level })} · ${xpInfo.percent}% · ${overallPct}%</span>
+          <span class="screen-subtitle tabular-nums">${t('resultsLevelShort', { level: progression.level })} · ${totalUnlocked}/${totalItems} (${overallPct}%)</span>
         </div>
         <div style="width: 44px;"></div>
       </header>
@@ -247,8 +246,13 @@ export function createCollectionScreen(): HTMLElement {
         haptic.light();
         activeTab = nextTab;
         renderAll();
+        const nextBtn = container.querySelector<HTMLButtonElement>(`.collection-tab[data-tab="${activeTab}"]`);
+        nextBtn?.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
       });
     });
+
+    const activeBtn = container.querySelector<HTMLButtonElement>(`.collection-tab[data-tab="${activeTab}"]`);
+    activeBtn?.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
 
     container.querySelectorAll<HTMLButtonElement>('[data-equip-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
