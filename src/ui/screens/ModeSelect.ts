@@ -2,11 +2,15 @@ import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { createGameModeCard, GameModeInfo } from '../components/GameModeCard';
-import { t } from '../../services/I18nService';
+import { getLocalizedGuardian, t } from '../../services/I18nService';
 import { StorageService } from '../../services/StorageService';
 import { createPlayer } from '../../game/players/Player';
 import { createBotPowerHand } from '../../game/modes/PowerCatalog';
-import { advanceTournamentStage, buildTournamentMatchConfig } from '../../game/modes/TournamentManager';
+import {
+  advanceTournamentStage,
+  buildTournamentMatchConfig,
+  getTournamentBracketSummary,
+} from '../../game/modes/TournamentManager';
 
 export function createModeSelect(): HTMLElement {
   const container = document.createElement('div');
@@ -158,12 +162,22 @@ export function createModeSelect(): HTMLElement {
           : tourney.stage === 'SEMIFINAL'
             ? t('tourneyStageSemi')
             : t('tourneyStageRound1');
+      const bracketSummary = getTournamentBracketSummary(tourney);
+      const nextOppName = bracketSummary?.nextOpponent
+        ? getLocalizedGuardian(bracketSummary.nextOpponent.pieceStyle).name
+        : null;
+      const resumeMeta = bracketSummary
+        ? `${stageLabel} · ${t('tourneyWinsProgress', {
+            won: bracketSummary.matchesWonByHuman,
+            total: bracketSummary.totalMatchesToCrown,
+          })}${nextOppName ? ` · ${t('tourneyYouVs', { name: nextOppName })}` : ''}`
+        : `${stageLabel} · ${t('tourneyResumeSub', { players: tourney.playerCount })}`;
       const banner = document.createElement('div');
       banner.className = 'tourney-resume-banner';
       banner.innerHTML = `
         <div class="tourney-resume-copy">
           <strong class="tourney-resume-title">${t('tourneyResumeTitle')}</strong>
-          <span class="tourney-resume-sub">${stageLabel} · ${t('tourneyResumeSub', { players: tourney.playerCount })}</span>
+          <span class="tourney-resume-sub">${resumeMeta}</span>
         </div>
         <div class="tourney-resume-actions">
           <button type="button" class="btn-primary tourney-resume-go" id="btn-tourney-resume">${t('tourneyResumeGo')}</button>

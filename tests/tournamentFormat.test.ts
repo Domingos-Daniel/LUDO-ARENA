@@ -4,7 +4,10 @@ import { PlayerColor } from '../src/game/board/PieceState';
 import { createPlayer } from '../src/game/players/Player';
 import {
   advanceTournamentStage,
+  createTournamentRematchState,
   createTournamentState,
+  getTournamentBracketSummary,
+  getTournamentNextOpponent,
   resolveTournamentMatchResult,
   TournamentState,
 } from '../src/game/modes/TournamentManager';
@@ -117,4 +120,39 @@ test('FRIENDS cup has no bracket and keeps the same human seats across stages', 
   assert.equal(cup.stage, 'SEMIFINAL');
   assert.deepEqual(cup.seats, seats);
   assert.ok(cup.seats.every((s) => s.type === 'HUMAN'));
+});
+
+test('bracket summary and rematch helpers track next opponent and preserve format', () => {
+  const cup = botsCup();
+  const initialSummary = getTournamentBracketSummary(cup)!;
+  assert.equal(initialSummary.matchesWonByHuman, 0);
+  assert.equal(initialSummary.totalMatchesToCrown, 3);
+  assert.ok(initialSummary.nextOpponent != null);
+  assert.equal(initialSummary.nextOpponent.name, getTournamentNextOpponent(cup)?.name);
+
+  const s1 = standingsFor(cup, true);
+  const res = resolveTournamentMatchResult(cup, s1.list, s1.id);
+  const afterQf = getTournamentBracketSummary(res.nextState)!;
+  assert.equal(afterQf.matchesWonByHuman, 1);
+  assert.ok(afterQf.eliminatedEntrantIndices.length >= 2);
+  assert.ok(afterQf.nextOpponent != null);
+
+  const botsRematch = createTournamentRematchState(res.nextState);
+  assert.ok(botsRematch.bracket != null, 'BOTS Cup rematch preserves 8-entrant bracket');
+  assert.equal(botsRematch.stage, 'ROUND_1');
+  assert.equal(botsRematch.bracket!.entrants[0].pieceStyle, 'PHOENIX');
+
+  const friendsCup = createTournamentState({
+    playerCount: 3,
+    format: 'FRIENDS',
+    seats: [
+      { color: PlayerColor.RED, name: 'Ana', type: 'HUMAN' as const, pieceStyle: 'PHOENIX' as const },
+      { color: PlayerColor.GREEN, name: 'Bruno', type: 'HUMAN' as const, pieceStyle: 'WYRM' as const },
+      { color: PlayerColor.YELLOW, name: 'Carla', type: 'HUMAN' as const, pieceStyle: 'SCARAB' as const },
+    ],
+  });
+  const friendsRematch = createTournamentRematchState(friendsCup);
+  assert.equal(friendsRematch.bracket, undefined, 'FRIENDS rematch keeps no bracket');
+  assert.equal(friendsRematch.format, 'FRIENDS');
+  assert.equal(friendsRematch.playerCount, 3);
 });

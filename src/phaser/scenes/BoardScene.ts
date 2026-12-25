@@ -2779,6 +2779,9 @@ export class BoardScene extends Phaser.Scene {
         steps: boostSteps || profile.trapSteps,
       });
 
+      const chainDepth = Math.max(0, Number(data.chainDepth) || 0);
+      const chainOffsetY = Math.min(chainDepth, 3) * 26;
+
       if (data.blockedByShield) {
         const shieldedPiece = data.shieldBlockedPiece as PieceModel | undefined;
         const allPieces = this.engine.getState().players.flatMap((candidate) => candidate.pieces);
@@ -2794,16 +2797,38 @@ export class BoardScene extends Phaser.Scene {
         this.spawnPowerTerrainVfx('SHIELD', blockedX, blockedY, 0x38bdf8);
         this.spawnPowerCallout(
           blockedX,
-          blockedY,
+          blockedY - chainOffsetY,
           t('powerTerrainBlockedByShield', { effect: effectName }),
-          '#7dd3fc'
+          '#7dd3fc',
+          1180
         );
       } else {
-        AudioService.getInstance().playSfx(data.effect === 'TRAP' || data.effect === 'POISON' ? 'powerShieldBlock' : 'powerUse');
+        if (chainDepth >= 1) {
+          AudioService.getInstance().playSfx('powerChain');
+          this.spawnPowerCallout(
+            x,
+            y - chainOffsetY - 26,
+            t('powerChainCallout', { count: chainDepth + 1 }),
+            '#fde047',
+            1240
+          );
+        } else {
+          AudioService.getInstance().playSfx(
+            data.effect === 'TRAP' || data.effect === 'POISON' || data.effect === 'KILL_TRAP'
+              ? 'powerShieldBlock'
+              : 'powerUse'
+          );
+        }
         HapticService.getInstance().medium();
         this.spawnPowerRingPulse(x, y, profile.accent);
         this.spawnPowerTerrainVfx(data.effect, x, y, profile.accent);
-        this.spawnPowerCallout(x, y, callout, `#${profile.accent.toString(16).padStart(6, '0')}`);
+        this.spawnPowerCallout(
+          x,
+          y - chainOffsetY,
+          callout,
+          `#${profile.accent.toString(16).padStart(6, '0')}`,
+          1180
+        );
       }
 
       if (data.effect === 'PORTAL' && data.fromPosition !== data.toPosition) {
@@ -3061,120 +3086,238 @@ export class BoardScene extends Phaser.Scene {
 
   private spawnPowerTerrainVfx(effect: GuardianTerrainEffect, x: number, y: number, accent: number): void {
     const mobile = this.isCompactViewport;
-    const scale = mobile ? 0.84 : 1;
+    const scale = mobile ? 0.88 : 1.06;
+    const isFull = this.perfProfile.tier === 'full';
     const graphic = this.add.graphics({ x, y });
     graphic.setScale(scale);
     this.effectsLayer.add(graphic);
 
+    const emitBurst = (count: number, color: number, radius: number, speed: number, duration: number) => {
+      const actual = isFull ? count : Math.max(4, Math.round(count * 0.65));
+      for (let i = 0; i < actual; i++) {
+        const ang = (Math.PI * 2 * i) / actual + (i % 2) * 0.16;
+        const spark = this.add.circle(x, y, radius, color, 0.96);
+        this.effectsLayer.add(spark);
+        this.tweens.add({
+          targets: spark,
+          x: x + Math.cos(ang) * speed * scale,
+          y: y + Math.sin(ang) * speed * scale,
+          scale: 0.15,
+          alpha: 0,
+          duration: duration + (i % 3) * 55,
+          ease: 'Cubic.easeOut',
+          onComplete: () => spark.destroy(),
+        });
+      }
+    };
+
+    const spawnShockwave = (color: number, startR: number, endScale: number, duration: number, lineW = 3) => {
+      const wave = this.add.circle(x, y, startR, color, 0).setStrokeStyle(lineW, color, 0.92);
+      this.effectsLayer.add(wave);
+      this.tweens.add({
+        targets: wave,
+        scale: endScale * scale,
+        alpha: 0,
+        duration,
+        ease: 'Cubic.easeOut',
+        onComplete: () => wave.destroy(),
+      });
+    };
+
     if (effect === 'BOOST') {
-      graphic.lineStyle(6, accent, 0.28);
-      [-10, 0, 10].forEach((offset) => {
-        graphic.lineBetween(offset, 14, offset, -12);
+      spawnShockwave(0xfde047, 10, 2.8, 520, 3);
+      emitBurst(8, 0xfef08a, 3.2, 42, 480);
+      graphic.lineStyle(7, accent, 0.34);
+      [-12, 0, 12].forEach((offset) => {
+        graphic.lineBetween(offset, 18, offset, -15);
       });
-      graphic.lineStyle(3, 0xfef08a, 0.96);
-      [-10, 0, 10].forEach((offset) => {
-        graphic.lineBetween(offset, 12, offset, -11);
-        graphic.lineBetween(offset - 5, -5, offset, -11);
-        graphic.lineBetween(offset + 5, -5, offset, -11);
+      graphic.lineStyle(3.2, 0xfef08a, 0.98);
+      [-12, 0, 12].forEach((offset) => {
+        graphic.lineBetween(offset, 16, offset, -14);
+        graphic.lineBetween(offset - 6, -6, offset, -14);
+        graphic.lineBetween(offset + 6, -6, offset, -14);
       });
-      this.tweens.add({ targets: graphic, y: y - 30, alpha: 0, scale: 1.32 * scale, duration: 540, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
+      this.tweens.add({
+        targets: graphic,
+        y: y - 44,
+        alpha: 0,
+        scale: 1.44 * scale,
+        duration: 680,
+        ease: 'Cubic.easeOut',
+        onComplete: () => graphic.destroy(),
+      });
       return;
     }
 
     if (effect === 'SHIELD') {
-      const outer = this.add.circle(x, y, 14, 0x38bdf8, 0.08).setStrokeStyle(4, accent, 0.42);
-      const dome = this.add.circle(x, y, 11, 0x38bdf8, 0.1).setStrokeStyle(2.4, 0xe0f2fe, 0.96);
-      const inner = this.add.circle(x, y, 6, 0x7dd3fc, 0.16).setStrokeStyle(1.4, accent, 0.92);
+      const outer = this.add.circle(x, y, 14, 0x38bdf8, 0.1).setStrokeStyle(4.2, accent, 0.5);
+      const dome = this.add.circle(x, y, 11, 0x38bdf8, 0.14).setStrokeStyle(2.8, 0xe0f2fe, 0.98);
+      const inner = this.add.circle(x, y, 7, 0x7dd3fc, 0.22).setStrokeStyle(1.8, accent, 0.96);
       this.effectsLayer.add([outer, dome, inner]);
-      this.tweens.add({ targets: outer, scale: 2.7, alpha: 0, duration: 560, ease: 'Cubic.easeOut', onComplete: () => outer.destroy() });
-      this.tweens.add({ targets: dome, scale: 2.35, alpha: 0, duration: 500, ease: 'Sine.easeOut', onComplete: () => dome.destroy() });
-      this.tweens.add({ targets: inner, scale: 1.55, alpha: 0, duration: 420, ease: 'Quad.easeOut', onComplete: () => inner.destroy() });
+      emitBurst(6, 0xe0f2fe, 2.6, 36, 460);
+      this.tweens.add({ targets: outer, scale: 3.1 * scale, alpha: 0, duration: 720, ease: 'Cubic.easeOut', onComplete: () => outer.destroy() });
+      this.tweens.add({ targets: dome, scale: 2.55 * scale, alpha: 0, duration: 640, ease: 'Sine.easeOut', onComplete: () => dome.destroy() });
+      this.tweens.add({ targets: inner, scale: 1.7 * scale, alpha: 0, duration: 520, ease: 'Quad.easeOut', onComplete: () => inner.destroy() });
       graphic.destroy();
       return;
     }
 
     if (effect === 'WALL') {
-      graphic.fillStyle(accent, 0.28);
-      graphic.fillRoundedRect(-19, -18, 16, 36, 5);
-      graphic.fillRoundedRect(3, -18, 16, 36, 5);
-      graphic.fillStyle(accent, 0.88);
-      graphic.lineStyle(2, 0xfff7dc, 0.96);
-      graphic.fillRoundedRect(-16, -15, 11, 30, 4);
-      graphic.strokeRoundedRect(-16, -15, 11, 30, 4);
-      graphic.fillRoundedRect(5, -15, 11, 30, 4);
-      graphic.strokeRoundedRect(5, -15, 11, 30, 4);
-      this.tweens.add({ targets: graphic, scaleY: 1.48 * scale, alpha: 0, duration: 560, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
+      spawnShockwave(accent, 11, 2.6, 560, 3);
+      emitBurst(8, 0xfff7dc, 2.8, 34, 480);
+      graphic.fillStyle(accent, 0.34);
+      graphic.fillRoundedRect(-22, -20, 18, 40, 5);
+      graphic.fillRoundedRect(4, -20, 18, 40, 5);
+      graphic.fillStyle(accent, 0.94);
+      graphic.lineStyle(2.4, 0xfff7dc, 0.98);
+      graphic.fillRoundedRect(-18, -16, 12, 32, 4);
+      graphic.strokeRoundedRect(-18, -16, 12, 32, 4);
+      graphic.fillRoundedRect(6, -16, 12, 32, 4);
+      graphic.strokeRoundedRect(6, -16, 12, 32, 4);
+      graphic.setScale(scale, 0.25 * scale);
+      this.tweens.add({
+        targets: graphic,
+        scaleY: 1.48 * scale,
+        duration: 240,
+        ease: 'Back.easeOut',
+        onComplete: () => {
+          this.tweens.add({
+            targets: graphic,
+            alpha: 0,
+            scaleY: 1.65 * scale,
+            duration: 460,
+            ease: 'Sine.easeOut',
+            onComplete: () => graphic.destroy(),
+          });
+        },
+      });
       return;
     }
 
     if (effect === 'TRAP') {
-      graphic.lineStyle(6, accent, 0.28);
-      graphic.lineBetween(-18, 0, 18, 0);
-      graphic.lineStyle(2.8, 0xfecaca, 0.96);
-      graphic.fillStyle(0xfff7dc, 0.9);
-      [-12, 0, 12].forEach((tx) => {
-        graphic.fillTriangle(tx - 4, 9, tx, -9, tx + 4, 9);
+      this.cameras?.main?.shake?.(140, 0.0045);
+      spawnShockwave(0xf87171, 10, 2.9, 540, 3.5);
+      emitBurst(10, 0xfecaca, 3, 44, 520);
+      graphic.lineStyle(7, accent, 0.35);
+      graphic.lineBetween(-22, 0, 22, 0);
+      graphic.lineStyle(3.2, 0xfecaca, 0.98);
+      graphic.fillStyle(0xfff7dc, 0.96);
+      [-14, -4, 6, 14].forEach((tx) => {
+        graphic.fillTriangle(tx - 4, 11, tx, -12, tx + 4, 11);
       });
-      this.tweens.add({ targets: graphic, angle: 12, alpha: 0, scale: 1.45 * scale, duration: 480, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
+      this.tweens.add({
+        targets: graphic,
+        angle: 16,
+        alpha: 0,
+        scale: 1.56 * scale,
+        duration: 640,
+        ease: 'Cubic.easeOut',
+        onComplete: () => graphic.destroy(),
+      });
       return;
     }
 
     if (effect === 'POISON') {
-      graphic.fillStyle(0xa3e635, 0.32);
-      [[-11, 5, 7], [0, -3, 8.5], [11, 7, 6.5]].forEach(([bx, by, radius]) => {
+      spawnShockwave(0x84cc16, 10, 2.7, 680, 2.8);
+      emitBurst(10, 0xa3e635, 3.8, 38, 660);
+      graphic.fillStyle(0x84cc16, 0.38);
+      [[-13, 6, 8], [0, -4, 10], [13, 8, 7.5]].forEach(([bx, by, radius]) => {
         graphic.fillCircle(bx, by, radius);
       });
-      graphic.fillStyle(0xd9f99d, 0.88);
-      graphic.lineStyle(1.4, 0xecfccb, 0.92);
-      [[-11, 5, 4], [0, -3, 5], [11, 7, 3.5]].forEach(([bx, by, radius]) => {
+      graphic.fillStyle(0xd9f99d, 0.92);
+      graphic.lineStyle(1.8, 0xecfccb, 0.96);
+      [[-13, 6, 4.5], [0, -4, 5.5], [13, 8, 4]].forEach(([bx, by, radius]) => {
         graphic.fillCircle(bx, by, radius);
         graphic.strokeCircle(bx, by, radius);
       });
-      this.tweens.add({ targets: graphic, y: y - 28, angle: 14, alpha: 0, duration: 640, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
+      this.tweens.add({
+        targets: graphic,
+        y: y - 40,
+        angle: 22,
+        scale: 1.32 * scale,
+        alpha: 0,
+        duration: 820,
+        ease: 'Sine.easeOut',
+        onComplete: () => graphic.destroy(),
+      });
       return;
     }
 
     if (effect === 'PORTAL') {
-      graphic.lineStyle(5, accent, 0.3);
-      graphic.strokeEllipse(0, 0, 26, 38);
-      graphic.lineStyle(2.4, 0xf3e8ff, 0.96);
-      graphic.strokeEllipse(0, 0, 22, 34);
-      graphic.lineStyle(1.8, accent, 0.92);
-      graphic.strokeEllipse(0, 0, 12, 24);
-      graphic.fillStyle(0xffffff, 0.9).fillCircle(0, 0, 4);
-      this.tweens.add({ targets: graphic, angle: 300, scale: 1.72 * scale, alpha: 0, duration: 620, ease: 'Cubic.easeOut', onComplete: () => graphic.destroy() });
+      spawnShockwave(accent, 12, 3.4, 720, 3.5);
+      spawnShockwave(0xf3e8ff, 8, 2.4, 560, 2.2);
+      emitBurst(12, 0xe9d5ff, 2.8, 48, 640);
+      graphic.lineStyle(6, accent, 0.36);
+      graphic.strokeEllipse(0, 0, 30, 44);
+      graphic.lineStyle(2.8, 0xf3e8ff, 0.98);
+      graphic.strokeEllipse(0, 0, 24, 38);
+      graphic.lineStyle(2, accent, 0.96);
+      graphic.strokeEllipse(0, 0, 14, 28);
+      graphic.fillStyle(0xffffff, 0.96).fillCircle(0, 0, 5);
+      this.tweens.add({
+        targets: graphic,
+        angle: 360,
+        scale: 1.92 * scale,
+        alpha: 0,
+        duration: 780,
+        ease: 'Cubic.easeOut',
+        onComplete: () => graphic.destroy(),
+      });
       return;
     }
 
     if (effect === 'KILL_TRAP') {
-      graphic.lineStyle(7, 0xf97316, 0.34);
-      graphic.lineBetween(-18, -14, 18, 14);
-      graphic.lineBetween(18, -14, -18, 14);
-      graphic.lineStyle(3.2, 0xfef08a, 0.96);
-      graphic.lineBetween(-16, -12, 16, 12);
-      graphic.lineBetween(16, -12, -16, 12);
-      const flash = this.add.circle(x, y, 9, accent, 0.56).setStrokeStyle(2, 0xfff7dc, 0.95);
+      this.cameras?.main?.shake?.(220, 0.0085);
+      spawnShockwave(0xff3158, 12, 3.8, 640, 4.5);
+      spawnShockwave(0xfef08a, 8, 2.7, 480, 2.8);
+      emitBurst(14, 0xf97316, 3.6, 56, 580);
+      graphic.lineStyle(8, 0xf97316, 0.42);
+      graphic.lineBetween(-22, -18, 22, 18);
+      graphic.lineBetween(22, -18, -22, 18);
+      graphic.lineStyle(3.8, 0xfef08a, 0.98);
+      graphic.lineBetween(-19, -15, 19, 15);
+      graphic.lineBetween(19, -15, -19, 15);
+      const flash = this.add.circle(x, y, 11, accent, 0.68).setStrokeStyle(2.5, 0xfff7dc, 0.98);
       this.effectsLayer.add(flash);
-      this.tweens.add({ targets: [graphic, flash], alpha: 0, scale: 1.72 * scale, duration: 460, ease: 'Cubic.easeOut', onComplete: () => { graphic.destroy(); flash.destroy(); } });
+      this.tweens.add({
+        targets: [graphic, flash],
+        alpha: 0,
+        scale: 1.96 * scale,
+        duration: 620,
+        ease: 'Cubic.easeOut',
+        onComplete: () => { graphic.destroy(); flash.destroy(); },
+      });
       return;
     }
 
-    graphic.lineStyle(7, 0xfb7185, 0.36);
-    graphic.lineBetween(-18, -18, 18, 18);
-    graphic.lineBetween(18, -18, -18, 18);
-    graphic.lineStyle(3.4, 0xff3158, 0.98);
-    graphic.lineBetween(-16, -16, 16, 16);
-    graphic.lineBetween(16, -16, -16, 16);
-    graphic.lineStyle(2, 0xfff7dc, 0.94);
-    graphic.strokeCircle(0, 0, 20);
-    this.tweens.add({ targets: graphic, angle: 36, scale: 2.0 * scale, alpha: 0, duration: 660, ease: 'Sine.easeOut', onComplete: () => graphic.destroy() });
+    // FATALITY rune
+    this.cameras?.main?.shake?.(260, 0.01);
+    spawnShockwave(0xff3158, 14, 4.2, 740, 5);
+    emitBurst(16, 0xfef08a, 3.4, 62, 660);
+    graphic.lineStyle(8, 0xfb7185, 0.44);
+    graphic.lineBetween(-22, -22, 22, 22);
+    graphic.lineBetween(22, -22, -22, 22);
+    graphic.lineStyle(4, 0xff3158, 0.98);
+    graphic.lineBetween(-19, -19, 19, 19);
+    graphic.lineBetween(19, -19, -19, 19);
+    graphic.lineStyle(2.4, 0xfff7dc, 0.96);
+    graphic.strokeCircle(0, 0, 24);
+    this.tweens.add({
+      targets: graphic,
+      angle: 48,
+      scale: 2.24 * scale,
+      alpha: 0,
+      duration: 780,
+      ease: 'Sine.easeOut',
+      onComplete: () => graphic.destroy(),
+    });
   }
 
-  private spawnPowerCallout(x: number, y: number, text: string, colorCss: string, holdMs: number = 980): void {
-    const clampedX = Math.max(72, Math.min(this.boardSize - 72, x));
-    const clampedY = Math.max(36, y - 24);
+  private spawnPowerCallout(x: number, y: number, text: string, colorCss: string, holdMs: number = 1120): void {
+    const clampedX = Math.max(76, Math.min(this.boardSize - 76, x));
+    const clampedY = Math.max(38, y - 26);
     const label = this.add
-      .text(clampedX, clampedY, text, {
+      .text(0, 0, text, {
         fontSize: `${Math.max(12, Math.min(15, this.cellSize * 0.54))}px`,
         fontFamily: 'Cinzel, Georgia, serif',
         fontStyle: 'bold',
@@ -3190,20 +3333,29 @@ export class BoardScene extends Phaser.Scene {
     const accent = Number.parseInt(colorCss.replace('#', ''), 16) || 0xfbbf24;
     const badge = this.add.graphics();
     badge.fillStyle(0x071326, 0.96);
-    badge.lineStyle(1.7, accent, 0.98);
-    badge.fillRoundedRect(-label.width / 2 - 5, -label.height / 2 - 3, label.width + 10, label.height + 6, 12);
-    badge.strokeRoundedRect(-label.width / 2 - 5, -label.height / 2 - 3, label.width + 10, label.height + 6, 12);
-    const callout = this.add.container(clampedX, clampedY, [badge, label]).setDepth(12000);
+    badge.lineStyle(1.9, accent, 0.98);
+    badge.fillRoundedRect(-label.width / 2 - 6, -label.height / 2 - 3, label.width + 12, label.height + 6, 12);
+    badge.strokeRoundedRect(-label.width / 2 - 6, -label.height / 2 - 3, label.width + 12, label.height + 6, 12);
+    const callout = this.add.container(clampedX, clampedY, [badge, label]).setDepth(12000).setScale(0.62);
     this.effectsLayer.add(callout);
 
     this.tweens.add({
       targets: callout,
-      y: clampedY - 30,
-      alpha: 0,
-      scale: 1.04,
-      duration: holdMs,
-      ease: 'Cubic.easeOut',
-      onComplete: () => callout.destroy(),
+      scale: 1.06,
+      duration: 180,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: callout,
+          y: clampedY - 34,
+          alpha: 0,
+          scale: 0.98,
+          delay: Math.round(holdMs * 0.34),
+          duration: Math.round(holdMs * 0.66),
+          ease: 'Cubic.easeIn',
+          onComplete: () => callout.destroy(),
+        });
+      },
     });
   }
 

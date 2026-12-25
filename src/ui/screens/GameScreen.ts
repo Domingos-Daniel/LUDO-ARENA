@@ -212,13 +212,16 @@ export function createGameScreen(
         ? `
       <section class="power-dock" id="power-dock" aria-label="${t('powerDockLabel')}">
         <div class="power-dock-top-row">
-          <span class="power-dock-hint" id="power-dock-hint">${t('powerHintReady')}</span>
-          <div class="power-surge" id="power-surge" title="${t('powerSurgeTitle')}">
-            <span class="power-surge-label">${t('powerSurgeLabel')}</span>
-            <span class="power-surge-track"><span class="power-surge-fill" id="power-surge-fill"></span></span>
-            <span class="power-surge-pct" id="power-surge-pct">0%</span>
+          <span class="power-dock-hint" id="power-dock-hint">${t('powerHintReadyShort')}</span>
+          <div class="power-dock-right">
+            <div class="power-surge" id="power-surge" title="${t('powerSurgeTitle')}">
+              <span class="power-surge-label">${t('powerSurgeShort')}</span>
+              <span class="power-surge-track"><span class="power-surge-fill" id="power-surge-fill"></span></span>
+              <span class="power-surge-pct" id="power-surge-pct">0%</span>
+            </div>
+            ${isPowerTerrainEnabled ? `<button type="button" class="btn-power-legend" id="btn-power-legend" aria-haspopup="dialog" aria-controls="power-legend-modal">${t('powerLegendBtn')}</button>` : ''}
+            <button type="button" class="btn-power-pass" id="btn-power-pass" hidden>${t('powerPassTurnBtn')}</button>
           </div>
-          <button type="button" class="btn-power-pass" id="btn-power-pass" hidden>${t('powerPassTurnBtn')}</button>
         </div>
         <div class="power-swap-strip" id="power-target-strip" hidden>
           <span class="power-swap-label" id="power-target-label">${t('powerSwapPickLabel')}</span>
@@ -280,7 +283,7 @@ export function createGameScreen(
     <section class="game-controls-panel" aria-label="${t('gameMatchControlsAria')}">
       <div class="controls-meta-block">
         <span class="controls-mode-title">Ludo · ${getLocalizedModeName(currentConfig.mode)}</span>
-        <span class="controls-mode-sub">${isPowerTerrainEnabled ? t('gamePowerTerrainHint') : t('gamePlayersPieces', {
+        <span class="controls-mode-sub">${t('gamePlayersPieces', {
           players: engine.getState().players.length,
           pieces: currentConfig.piecesPerPlayer,
         })}</span>
@@ -362,7 +365,9 @@ export function createGameScreen(
     </div>
 
     <div class="modal-backdrop" id="winner-modal">
+      <div class="winner-burst-layer" id="winner-burst-layer" aria-hidden="true"></div>
       <div class="modal-card winner-modal-card">
+        <div class="winner-sunburst" aria-hidden="true"></div>
         <div class="winner-crown-crest" aria-hidden="true">👑</div>
         <div class="winner-hero-wrap">
           <img id="winner-modal-hero" src="" alt="" />
@@ -376,6 +381,42 @@ export function createGameScreen(
         </div>
       </div>
     </div>
+
+    ${isPowerTerrainEnabled ? `
+    <div class="power-legend-backdrop" id="power-legend-modal" hidden>
+      <section class="power-legend-sheet" role="dialog" aria-modal="true" aria-labelledby="power-legend-title">
+        <div class="power-legend-head">
+          <div>
+            <h3 class="power-legend-title" id="power-legend-title">${t('powerLegendTitle')}</h3>
+            <p class="power-legend-sub">${t('powerLegendSub')}</p>
+          </div>
+          <button type="button" class="power-legend-close" id="btn-power-legend-close" aria-label="${t('close')}">×</button>
+        </div>
+        <div class="power-legend-grid">
+          ${([
+            { id: 'BOOST', color: '#facc15', svg: '<path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"/>' },
+            { id: 'SHIELD', color: '#38bdf8', svg: '<path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/>' },
+            { id: 'WALL', color: '#c4b5fd', svg: '<rect x="4" y="4" width="6" height="16" rx="1.5"/><rect x="14" y="4" width="6" height="16" rx="1.5"/>' },
+            { id: 'PORTAL', color: '#a855f7', svg: '<ellipse cx="12" cy="12" rx="6" ry="9"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>' },
+            { id: 'TRAP', color: '#fb923c', svg: '<path d="M3 18l4-10 4 10M13 18l4-10 4 10M2 18h20"/>' },
+            { id: 'POISON', color: '#4ade80', svg: '<circle cx="9" cy="13" r="3.5"/><circle cx="15.5" cy="10" r="2.5"/><circle cx="14" cy="17" r="2"/>' },
+            { id: 'KILL_TRAP', color: '#f97316', svg: '<path d="M5 5l14 14M19 5L5 19"/>' },
+            { id: 'FATALITY', color: '#fb7185', svg: '<path d="M12 2l2.6 6.8L22 9l-5.5 4.7L18.2 21 12 17.2 5.8 21l1.7-7.3L2 9l7.4-.2L12 2z"/>' },
+          ] as const).map((r) => `
+            <div class="power-legend-item" style="--rune-color: ${r.color};">
+              <span class="power-legend-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${r.svg}</svg>
+              </span>
+              <div class="power-legend-copy">
+                <strong>${t(`powerTerrainName${r.id}` as Parameters<typeof t>[0])}</strong>
+                <span>${t(`powerTerrainHelp${r.id}` as Parameters<typeof t>[0])}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    </div>
+    ` : ''}
 
     <div class="modal-backdrop" id="pause-modal">
       <div class="modal-card">
@@ -498,6 +539,14 @@ export function createGameScreen(
   rollBtnEl.addEventListener('click', handleRollAttempt);
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.code === 'Escape' && !e.repeat) {
+      const legendEl = container.querySelector('#power-legend-modal') as HTMLElement | null;
+      if (legendEl && !legendEl.hidden) {
+        e.preventDefault();
+        legendEl.hidden = true;
+        return;
+      }
+    }
     if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
       const winnerModalEl = container.querySelector('#winner-modal');
       if (matchFinished || winnerModalEl?.classList.contains('open')) return;
@@ -911,6 +960,24 @@ export function createGameScreen(
     if (powerCellHelp) powerCellHelp.hidden = true;
   };
   container.querySelector('#power-cell-help-close')?.addEventListener('click', closePowerCellHelp);
+
+  const powerLegendModal = container.querySelector('#power-legend-modal') as HTMLElement | null;
+  const closePowerLegend = () => {
+    if (powerLegendModal) powerLegendModal.hidden = true;
+  };
+  container.querySelector('#btn-power-legend')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    if (powerLegendModal) powerLegendModal.hidden = false;
+  });
+  container.querySelector('#btn-power-legend-close')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    closePowerLegend();
+  });
+  powerLegendModal?.addEventListener('click', (event) => {
+    if (event.target === powerLegendModal) closePowerLegend();
+  });
   events.on(GameEventType.POWER_TERRAIN_INSPECTED, (data: { guardian: string; effect: string }) => {
     if (!powerCellHelp || !powerCellHelpTitle || !powerCellHelpText) return;
     const effectName = t(`powerTerrainName${data.effect}` as Parameters<typeof t>[0]);
@@ -1247,11 +1314,11 @@ export function createGameScreen(
 
     if (powerDockHintEl) {
       if (!isHumanTurn) {
-        powerDockHintEl.textContent = t('powerHintWaitTurn');
+        powerDockHintEl.textContent = t('powerHintWaitShort');
       } else if (active.usedPowerThisTurn) {
-        powerDockHintEl.textContent = t('powerHintUsed');
+        powerDockHintEl.textContent = t('powerHintUsedShort');
       } else {
-        powerDockHintEl.textContent = t('powerHintReady');
+        powerDockHintEl.textContent = t('powerHintReadyShort');
       }
     }
 
@@ -1525,8 +1592,11 @@ export function createGameScreen(
   });
 
   events.on(GameEventType.POWER_SURGE, (data: { player?: Player; recharged?: number }) => {
-    audio.playSfx('boost');
-    haptic.success();
+    const isHuman = data?.player?.type === 'HUMAN';
+    if (isHuman) {
+      audio.playSfx('boost');
+      haptic.success();
+    }
     showTransientGameTip(t('powerSurgeToast', { name: data?.player?.name ?? '' }));
     updatePowerDockUI();
     updateGuardianDiceUI();
@@ -1762,6 +1832,29 @@ export function createGameScreen(
         if (btnWinnerResults) btnWinnerResults.style.display = '';
       }
 
+      const burstLayer = container.querySelector('#winner-burst-layer') as HTMLElement | null;
+      if (burstLayer) {
+        burstLayer.innerHTML = '';
+        const colors = ['#fde047', '#f59e0b', '#fef9c3', '#38bdf8', '#a855f7', '#fb7185'];
+        for (let i = 0; i < 20; i++) {
+          const sp = document.createElement('span');
+          sp.className = 'winner-sparkle';
+          const angle = Math.round((360 / 20) * i);
+          const dist = 128 + (i % 4) * 34;
+          const size = 6 + (i % 3) * 4;
+          sp.style.setProperty('--ws-angle', `${angle}deg`);
+          sp.style.setProperty('--ws-dist', `${dist}px`);
+          sp.style.setProperty('--ws-delay', `${(i % 5) * 45}ms`);
+          sp.style.setProperty('--ws-size', `${size}px`);
+          sp.style.setProperty('--ws-color', colors[i % colors.length]);
+          burstLayer.appendChild(sp);
+        }
+      }
+      const utilMenu = container.querySelector('.game-utility-menu') as HTMLDetailsElement | null;
+      if (utilMenu) utilMenu.open = false;
+      winnerModal?.classList.remove('open');
+      // Force reflow so keyframe celebration restarts cleanly on each podium finish
+      void winnerModal?.offsetWidth;
       winnerModal?.classList.add('open');
     }
   );

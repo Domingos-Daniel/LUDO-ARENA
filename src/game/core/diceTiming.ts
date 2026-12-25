@@ -52,35 +52,52 @@ export function getPieceSettleTweenMs(speedMultiplier: number = 1): number {
 }
 
 export function getPortalTweenHalfDurationMs(speedMultiplier: number = 1): number {
-  return Math.max(85, Math.round(150 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(120, Math.round(240 / clampDiceSpeed(speedMultiplier)));
 }
 
 export function getPoisonWobbleStepMs(speedMultiplier: number = 1): number {
-  return Math.max(45, Math.round(80 / clampDiceSpeed(speedMultiplier)));
+  return Math.max(58, Math.round(105 / clampDiceSpeed(speedMultiplier)));
+}
+
+/**
+ * Extra dramatic beat between chained terrain rune triggers so combos read clearly
+ * instead of blurring together in a single blink.
+ */
+export function getTerrainChainPauseMs(chainDepth: number, speedMultiplier: number = 1): number {
+  if (chainDepth <= 0) return 0;
+  const safe = clampDiceSpeed(speedMultiplier);
+  return Math.max(95, Math.round((150 + Math.min(2, chainDepth) * 55) / safe));
 }
 
 /**
  * Speed-synchronized wait duration after resolving a terrain rune so step-by-step
  * BOOST/TRAP walks, PORTAL warps, POISON wobbles, and shield/kill FX always finish
- * before chained terrain effects or turn handoff execute.
+ * with readable dramatic breathing room before chained terrain effects or turn handoff.
  */
 export function getTerrainEffectDelayMs(
   effect: string,
   stepDelta: number,
   speedMultiplier: number = 1,
   movedByTerrain: boolean = false,
-  blockedByShield: boolean = false
+  blockedByShield: boolean = false,
+  chainDepth: number = 0
 ): number {
   const safe = clampDiceSpeed(speedMultiplier);
+  const chainBeat = getTerrainChainPauseMs(chainDepth, safe);
   if (!blockedByShield && effect === 'PORTAL' && movedByTerrain) {
-    return 2 * getPortalTweenHalfDurationMs(safe) + Math.max(40, Math.round(100 / safe));
+    return 2 * getPortalTweenHalfDurationMs(safe) + Math.max(110, Math.round(240 / safe)) + chainBeat;
   }
   const absSteps = Math.abs(Math.round(stepDelta));
   if (absSteps > 0) {
-    return absSteps * getStepHopDurationMs(false, safe) + getPostMoveSettleMs(safe);
+    return (
+      Math.max(140, Math.round(260 / safe)) +
+      absSteps * getStepHopDurationMs(false, safe) +
+      getPostMoveSettleMs(safe) +
+      chainBeat
+    );
   }
   if (!blockedByShield && effect === 'POISON') {
-    return 4 * getPoisonWobbleStepMs(safe) + Math.max(40, Math.round(60 / safe));
+    return 4 * getPoisonWobbleStepMs(safe) + Math.max(110, Math.round(220 / safe)) + chainBeat;
   }
   if (
     blockedByShield ||
@@ -89,9 +106,9 @@ export function getTerrainEffectDelayMs(
     effect === 'KILL_TRAP' ||
     effect === 'FATALITY'
   ) {
-    return Math.max(95, Math.round(180 / safe));
+    return Math.max(180, Math.round(360 / safe)) + chainBeat;
   }
-  return Math.max(60, Math.round(110 / safe));
+  return Math.max(120, Math.round(240 / safe)) + chainBeat;
 }
 
 /**

@@ -123,6 +123,18 @@ export function createMainMenu(): HTMLElement {
 
       <div class="guardian-pedestal-stage" style="--guardian-accent: ${guardian.corPrimaria};">
         <div class="guardian-aura" aria-hidden="true"></div>
+        <div class="menu-embers" aria-hidden="true">
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+          <span class="menu-ember"></span>
+        </div>
         <div class="guardian-canvas-slot" id="guardian-showcase-slot" title="${t('menuTapToAnimate')}"></div>
         <div class="guardian-rune-ring" aria-hidden="true"></div>
       </div>

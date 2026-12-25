@@ -58,7 +58,11 @@ export type SoundEffect =
   | 'victory'
   | 'powerUse'
   | 'powerShieldBlock'
-  | 'powerSwap';
+  | 'powerSwap'
+  | 'powerChain'
+  | 'levelUp'
+  | 'bracketAdvance'
+  | 'tourneyEliminated';
 
 export type MusicTheme = 'MENU' | 'ARENA';
 
@@ -180,8 +184,14 @@ export const MAX_ACTIVE_SFX_VOICES = 10;
 
 export function getSfxChannel(effect: SoundEffect): SfxChannel {
   if (effect === 'diceRoll' || effect === 'diceResult') return 'dice';
-  if (effect === 'boost') return 'bonus';
-  if (VICTORY_FANFARE_EFFECTS.has(effect) || effect === 'confettiPop') return 'fanfare';
+  if (effect === 'boost' || effect === 'powerChain') return 'bonus';
+  if (
+    VICTORY_FANFARE_EFFECTS.has(effect) ||
+    effect === 'confettiPop' ||
+    effect === 'levelUp' ||
+    effect === 'bracketAdvance' ||
+    effect === 'tourneyEliminated'
+  ) return 'fanfare';
   if (FATALITY_EFFECTS.has(effect) || effect === 'capture' || JUBILEE_EFFECTS.has(effect)) {
     return 'fatality';
   }
@@ -238,7 +248,12 @@ export function getDefaultSfxCooldownMs(effect: SoundEffect): number {
     case 'powerUse':
     case 'powerShieldBlock':
     case 'powerSwap':
+    case 'powerChain':
       return 140;
+    case 'levelUp':
+    case 'bracketAdvance':
+    case 'tourneyEliminated':
+      return 450;
     default:
       return 50;
   }
@@ -1439,6 +1454,48 @@ export class AudioService {
           this.scheduleTone(now, 0.16, 440, 880, 0.18 * v, 'sine');
           this.scheduleTone(now + 0.1, 0.2, 987.77, 523.25, 0.18 * v, 'triangle', 2600);
           this.scheduleNoiseSweep(now + 0.02, 0.25, 800, 3200, 0.12 * v, 'bandpass', 1.5);
+          break;
+        }
+        case 'powerChain': {
+          // Exciting ascending combo chime for chained rune triggers
+          [587.33, 739.99, 880, 1174.66].forEach((f, idx) => {
+            this.scheduleTone(now + idx * 0.055, 0.2, f, f * 1.04, 0.16 * v, 'triangle', 3200);
+            this.scheduleTone(now + idx * 0.055 + 0.015, 0.16, f * 1.5, f * 1.5, 0.07 * v, 'sine');
+          });
+          this.scheduleNoiseSweep(now, 0.26, 2200, 5600, 0.09 * v, 'bandpass', 2.0);
+          break;
+        }
+        case 'levelUp': {
+          // Celebratory orchestral-feeling Level-Up fanfare with sparkling crystalline arpeggio
+          this.duckMusicTemporarily(2.3, 0.22);
+          const arp = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98];
+          arp.forEach((f, idx) => {
+            const t = now + idx * 0.075;
+            this.scheduleTone(t, 0.42, f, f, 0.17 * v, 'triangle', 3400);
+            this.scheduleTone(t, 0.36, f * 2, f * 2, 0.06 * v, 'sine');
+          });
+          // Warm triumphant foundation chord under peak note
+          const peakT = now + 0.46;
+          [261.63, 392.0, 523.25, 659.25, 1046.5].forEach((f) => {
+            this.scheduleTone(peakT, 1.45, f, f, 0.11 * v, 'sawtooth', 1800, 'lowpass', 1.4);
+          });
+          this.triggerBoomNoise(peakT, v * 0.65, 1600, 0.32);
+          this.scheduleNoiseSweep(peakT, 1.1, 4800, 8800, 0.08 * v, 'highpass', 1.5);
+          break;
+        }
+        case 'bracketAdvance': {
+          this.duckMusicTemporarily(1.2, 0.35);
+          this.triggerBoomNoise(now, v * 0.6, 980, 0.24);
+          this.scheduleTone(now, 0.2, 392.0, 392.0, 0.2 * v, 'triangle', 1900);
+          this.scheduleTone(now + 0.14, 0.48, 587.33, 587.33, 0.22 * v, 'sawtooth', 2400, 'lowpass', 1.5);
+          this.scheduleTone(now + 0.18, 0.56, 880.0, 880.0, 0.14 * v, 'sine');
+          break;
+        }
+        case 'tourneyEliminated': {
+          this.duckMusicTemporarily(1.4, 0.35);
+          [329.63, 293.66, 261.63, 196.0].forEach((f, idx) => {
+            this.scheduleTone(now + idx * 0.16, 0.38, f, f * 0.96, 0.16 * v, 'triangle', 1100);
+          });
           break;
         }
         default: {

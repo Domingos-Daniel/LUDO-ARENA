@@ -48,6 +48,8 @@ export class CaptureManager {
         opPiece.progress = 0;
         opPiece.shielded = false;
         opPiece.isWall = false;
+        opPiece.frozen = false;
+        opPiece.frozenUntilTurn = undefined;
 
         actingPlayer.stats.piecesCaptured++;
         opponent.stats.piecesLost++;

@@ -5,6 +5,7 @@ import {
   getPoisonWobbleStepMs,
   getPortalTweenHalfDurationMs,
   getPostMoveSettleMs,
+  getTerrainChainPauseMs,
   getTerrainEffectDelayMs,
 } from '../src/game/core/diceTiming';
 import { getStepHopDurationMs, sampleOniWalkStep } from '../src/game/board/guardians.config';
@@ -86,4 +87,16 @@ test('GameEngine.hasPendingMovementTerrainAt identifies chained movement/fatalit
 
   powerEngine.destroy();
   classicEngine.destroy();
+});
+
+test('chained terrain runes add extra pause beat for readable combo presentation', () => {
+  assert.equal(getTerrainChainPauseMs(0, 1), 0);
+  assert.ok(getTerrainChainPauseMs(1, 1) >= 200);
+  assert.ok(getTerrainChainPauseMs(2, 1) > getTerrainChainPauseMs(1, 1));
+  const baseBoost = getTerrainEffectDelayMs('BOOST', 2, 1, true, false, 0);
+  const chainedBoost = getTerrainEffectDelayMs('BOOST', 2, 1, true, false, 1);
+  assert.ok(
+    chainedBoost > baseBoost,
+    `Expected chained BOOST delay (${chainedBoost}) to exceed base (${baseBoost})`
+  );
 });

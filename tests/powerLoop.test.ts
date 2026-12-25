@@ -54,6 +54,49 @@ test('Power mode: a full Overdrive meter triggers SOBRECARGA and recharges power
   engine.destroy();
 });
 
+test('Power mode: full Overdrive does NOT spam POWER_SURGE when all powers and dice are already full', () => {
+  const config = getDefaultGameConfig('Power', 2);
+  const p1 = createPlayer('p1', 'Você', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const p2 = createPlayer('p2', 'Bot', PlayerColor.GREEN, 'BOT_NORMAL', 4, 'ONI');
+  const engine = new GameEngine(config, [p1, p2]);
+
+  p1.powers.forEach((slot) => (slot.charges = slot.maxCharges));
+  p1.guardianDiceCharges = 3;
+  p1.overdrive = 95;
+
+  let surgeCount = 0;
+  engine.getEvents().on(GameEventType.POWER_SURGE, () => {
+    surgeCount += 1;
+  });
+
+  (engine as any).updatePlayerOverdrive(p1, 'ROLL');
+  assert.equal(surgeCount, 0, 'should not emit POWER_SURGE when nothing is spent');
+  assert.equal(p1.overdrive, 100, 'meter stays primed at 100% until spent');
+
+  // Calling again while still full should also not spam
+  (engine as any).updatePlayerOverdrive(p1, 'ROLL');
+  assert.equal(surgeCount, 0, 'still no spam on subsequent rolls');
+  engine.destroy();
+});
+
+test('Frozen piece unfreezes even if currentTurn advances past frozenUntilTurn (no permanent freeze)', () => {
+  const config = getDefaultGameConfig('Power', 2);
+  const p1 = createPlayer('p1', 'Você', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');
+  const p2 = createPlayer('p2', 'Bot', PlayerColor.GREEN, 'BOT_NORMAL', 4, 'ONI');
+  const engine = new GameEngine(config, [p1, p2]);
+
+  const piece = p1.pieces[0];
+  piece.frozen = true;
+  piece.frozenUntilTurn = 3;
+  (engine as any).state.activePlayerIndex = 0;
+  (engine as any).state.currentTurn = 10; // Skipped past frozenUntilTurn
+
+  (engine as any).endTurn(false);
+  assert.equal(piece.frozen, false, 'piece must unfreeze when currentTurn >= frozenUntilTurn');
+  assert.equal(piece.frozenUntilTurn, undefined, 'frozenUntilTurn must be cleared');
+  engine.destroy();
+});
+
 test('Classic mode keeps the plain Overdrive meter (no Power Surge)', () => {
   const config = getDefaultGameConfig('Classic', 2);
   const p1 = createPlayer('p1', 'Você', PlayerColor.RED, 'HUMAN', 4, 'PHOENIX');

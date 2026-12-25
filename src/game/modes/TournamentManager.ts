@@ -433,3 +433,73 @@ export function isValidTournamentState(raw: unknown): raw is TournamentState {
     (obj.playerCount === 2 || obj.playerCount === 3 || obj.playerCount === 4)
   );
 }
+
+/**
+ * Returns the next scheduled rival entrant in an 8-entrant BOTS bracket, if decided.
+ */
+export function getTournamentNextOpponent(state: TournamentState): TournamentSeatTemplate | null {
+  if (!state.bracket) return null;
+  const humanIdx = state.bracket.humanIndex;
+  const targetStage =
+    state.status === 'ADVANCE_READY' ? getNextTournamentStage(state.stage) : state.stage;
+  if (!targetStage) return null;
+  const match = state.bracket.matches.find(
+    (m) => m.round === targetStage && (m.a === humanIdx || m.b === humanIdx)
+  );
+  if (!match) return null;
+  const oppIdx = match.a === humanIdx ? match.b : match.a;
+  if (oppIdx == null) return null;
+  return state.bracket.entrants[oppIdx] ?? null;
+}
+
+export interface TournamentBracketSummary {
+  stageOrderIndex: number;
+  matchesWonByHuman: number;
+  totalMatchesToCrown: number;
+  eliminatedEntrantIndices: number[];
+  nextOpponent: TournamentSeatTemplate | null;
+}
+
+export function getTournamentBracketSummary(state: TournamentState): TournamentBracketSummary | null {
+  if (!state.bracket) return null;
+  const humanIdx = state.bracket.humanIndex;
+  const eliminated = new Set<number>();
+  let matchesWonByHuman = 0;
+
+  for (const m of state.bracket.matches) {
+    if (m.winner == null) continue;
+    if (m.winner === humanIdx) matchesWonByHuman += 1;
+    if (m.a != null && m.a !== m.winner) eliminated.add(m.a);
+    if (m.b != null && m.b !== m.winner) eliminated.add(m.b);
+  }
+
+  return {
+    stageOrderIndex: getTournamentStageIndex(state.stage),
+    matchesWonByHuman,
+    totalMatchesToCrown: 3,
+    eliminatedEntrantIndices: Array.from(eliminated),
+    nextOpponent: getTournamentNextOpponent(state),
+  };
+}
+
+/**
+ * Builds a fresh Cup rematch preserving format (BOTS 8-entrant bracket vs FRIENDS pass-and-play),
+ * player count, powers toggle, and the human player's Guardian.
+ */
+export function createTournamentRematchState(previous: TournamentState): TournamentState {
+  const format: TournamentFormat | undefined = previous.bracket
+    ? 'BOTS'
+    : previous.format;
+  const humanSeat =
+    previous.bracket?.entrants[previous.bracket.humanIndex] ??
+    previous.seats.find((s) => s.type === 'HUMAN') ??
+    previous.seats[0];
+  const seats = format === 'BOTS' && humanSeat ? [humanSeat] : previous.seats;
+  return createTournamentState({
+    playerCount: previous.playerCount,
+    seats,
+    powersEnabled: previous.powersEnabled,
+    format,
+  });
+}
+

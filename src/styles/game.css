@@ -1566,10 +1566,40 @@
   min-width: 0;
 }
 
+.power-dock-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.btn-power-legend {
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(253, 224, 71, 0.52);
+  background: rgba(15, 29, 54, 0.92);
+  color: #fde68a;
+  font-family: var(--font-body);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 120ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.btn-power-legend:active {
+  transform: scale(0.94);
+}
+
 .power-dock-hint {
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #cbd5e1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2196,9 +2226,10 @@
   .guardian-dice-help-btn::after { content: ''; position: absolute; inset: -12px; }
   .btn-dice-tweak { min-height: 44px; height: auto; font-size: 0.82rem; }
   .dice-tray-action-btn { min-height: 44px; }
-  .hud-stat-chip { font-size: 0.72rem; }
-  .hud-player-name { font-size: 0.82rem; }
-  .hud-turn-badge { font-size: 0.62rem; padding: 2px 5px; }
+  .hud-stats-inline { gap: 4px; flex-wrap: nowrap; min-width: 0; }
+  .hud-stat-chip { font-size: 0.66rem; }
+  .hud-player-name { font-size: 0.8rem; }
+  .hud-turn-badge { font-size: 0.55rem; padding: 1px 4px; letter-spacing: 0; flex-shrink: 0; }
   .controls-mode-title { font-size: 0.78rem; }
   .controls-mode-sub { font-size: 0.68rem; }
   .dice-tray-status { font-size: 0.78rem; }
@@ -2281,16 +2312,28 @@
 }
 
 /* Collection legibility: opaque cards over the illustrated app background */
-.collection-screen { background: linear-gradient(180deg, #060d1a 0%, #081224 100%); }
-.collection-content { background: rgba(4, 10, 20, 0.55); }
+.collection-screen {
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(168, 85, 247, 0.22) 0%, transparent 48%),
+    radial-gradient(ellipse at 85% 95%, rgba(234, 179, 8, 0.14) 0%, transparent 44%),
+    linear-gradient(180deg, #070f21 0%, #09152b 58%, #050b17 100%);
+}
+.collection-content { background: rgba(4, 10, 20, 0.42); }
 .collection-tabs { flex-wrap: wrap; }
 .collection-item {
-  background: linear-gradient(160deg, rgba(24, 42, 72, 0.98), rgba(9, 18, 34, 0.99));
+  background: linear-gradient(160deg, rgba(24, 42, 72, 0.96), rgba(9, 18, 34, 0.98));
   padding: 10px 6px 8px;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, box-shadow 150ms ease;
 }
-.collection-item.unlocked { background: linear-gradient(160deg, rgba(44, 68, 112, 0.98), rgba(14, 28, 52, 0.98)); }
-.collection-item.locked { opacity: 0.78; }
+.collection-item:active { transform: scale(0.96); }
+.collection-item.unlocked {
+  background: linear-gradient(160deg, rgba(44, 68, 112, 0.98), rgba(14, 28, 52, 0.98));
+  border-color: rgba(250, 204, 21, 0.45);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 244, 196, 0.14);
+}
+.collection-item.locked { opacity: 0.82; }
 .collection-item-name { color: #e6eefc; font-size: 0.72rem; }
+.collection-item-sub { color: rgba(214, 226, 244, 0.8); }
 
 .collection-item { aspect-ratio: auto; min-height: 140px; }
 
@@ -2335,3 +2378,115 @@
 }
 .power-surge.is-full .power-surge-fill { box-shadow: 0 0 10px #fbbf24; }
 .power-surge.is-full .power-surge-label { color: #fbbf24; }
+
+/* Rune Legend Bottom Sheet */
+.power-legend-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal) + 10);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(3, 8, 18, 0.78);
+  padding: 12px 12px calc(var(--safe-bottom) + 12px);
+  animation: legendFadeIn 180ms ease;
+}
+.power-legend-backdrop[hidden] { display: none !important; }
+.power-legend-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 78vh;
+  overflow-y: auto;
+  border-radius: 20px;
+  padding: 16px 14px 18px;
+  background: linear-gradient(168deg, #13223d 0%, #091224 100%);
+  border: 1.5px solid rgba(253, 224, 71, 0.48);
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.65);
+  animation: legendSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.power-legend-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.power-legend-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: #fef08a;
+}
+.power-legend-sub {
+  margin: 2px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+.power-legend-close {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.8);
+  color: var(--ivory);
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.power-legend-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
+}
+@media (min-width: 520px) {
+  .power-legend-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.power-legend-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(15, 27, 48, 0.86);
+  border: 1px solid color-mix(in srgb, var(--rune-color, #fde047) 40%, rgba(255, 255, 255, 0.1));
+}
+.power-legend-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rune-color, #fde047);
+  background: color-mix(in srgb, var(--rune-color, #fde047) 16%, rgba(8, 16, 32, 0.9));
+  border: 1px solid color-mix(in srgb, var(--rune-color, #fde047) 52%, transparent);
+}
+.power-legend-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.power-legend-copy strong {
+  font-size: 0.8rem;
+  color: #f8fafc;
+}
+.power-legend-copy span {
+  font-size: 0.7rem;
+  color: #cbd5e1;
+  line-height: 1.28;
+}
+@keyframes legendFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes legendSlideUp {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .power-legend-backdrop,
+  .power-legend-sheet { animation: none; }
+}

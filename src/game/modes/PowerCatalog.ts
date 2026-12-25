@@ -156,10 +156,10 @@ export function createInitialPowerSlots(hand?: PowerId[] | null): PowerSlot[] {
 
 export function createBotPowerHand(seedIndex: number): PowerId[] {
   const presets: PowerId[][] = [
-    ['IMPULSE', 'MIST_SHIELD', 'YARD_MAGNET'],
-    ['WALL', 'SWAP', 'IMPULSE'],
-    ['MIST_SHIELD', 'SWAP', 'GUARDIAN_FURY'],
-    ['IMPULSE', 'WALL', 'YARD_MAGNET'],
+    ['IMPULSE', 'MIST_SHIELD', 'SWAP'],
+    ['WALL', 'MIST_SHIELD', 'SWAP'],
+    ['GUARDIAN_FURY', 'MIST_SHIELD', 'SWAP'],
+    ['YARD_MAGNET', 'MIST_SHIELD', 'SWAP'],
   ];
   return presets[Math.abs(seedIndex) % presets.length];
 }

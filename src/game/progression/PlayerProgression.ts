@@ -24,7 +24,7 @@ export function createDefaultProgression(): PlayerProgression {
     level: 1,
     totalXp: 0,
     xpThisLevel: 0,
-    milestones: new Set([5, 10, 15, 20, 25, 30, 35]),
+    milestones: new Set([3, 5, 8, 10, 15, 18, 20, 25, 30, 35]),
   };
 }
 
@@ -41,7 +41,7 @@ export function normalizeProgression(raw: unknown): PlayerProgression {
     level,
     totalXp,
     xpThisLevel,
-    milestones: new Set([5, 10, 15, 20, 25, 30, 35]),
+    milestones: new Set([3, 5, 8, 10, 15, 18, 20, 25, 30, 35]),
   };
 }
 
@@ -98,3 +98,32 @@ export function getXpProgress(progression: PlayerProgression): {
     percent: Math.min(100, Math.round((progression.xpThisLevel / required) * 100)),
   };
 }
+
+export interface CosmeticMilestone {
+  level: number;
+  name: string;
+  nameEn: string;
+  glyph: string;
+}
+
+export const COSMETIC_MILESTONES: CosmeticMilestone[] = [
+  { level: 3, name: 'Faísca Inicial', nameEn: 'First Spark', glyph: '✧' },
+  { level: 5, name: 'Aura de Bronze', nameEn: 'Bronze Aura', glyph: '✦' },
+  { level: 8, name: 'Runa do Vento', nameEn: 'Wind Rune', glyph: '◈' },
+  { level: 10, name: 'Selo de Prata', nameEn: 'Silver Seal', glyph: '❖' },
+  { level: 15, name: 'Coroa de Ouro', nameEn: 'Golden Crown', glyph: '♛' },
+  { level: 18, name: 'Brasão Solar', nameEn: 'Solar Crest', glyph: '✺' },
+  { level: 20, name: 'Manto Estelar', nameEn: 'Starlight Mantle', glyph: '✵' },
+  { level: 25, name: 'Chama Astral', nameEn: 'Astral Flame', glyph: '✹' },
+  { level: 30, name: 'Relíquia do Trono', nameEn: 'Throne Relic', glyph: '❂' },
+  { level: 35, name: 'Lenda dos Reinos', nameEn: 'Legend of the Realms', glyph: '★' },
+];
+
+export function getMilestoneForLevel(level: number): CosmeticMilestone | null {
+  return COSMETIC_MILESTONES.find((m) => m.level === level) ?? null;
+}
+
+export function getNextMilestoneAfterLevel(level: number): CosmeticMilestone | null {
+  return COSMETIC_MILESTONES.find((m) => m.level > level) ?? null;
+}
+

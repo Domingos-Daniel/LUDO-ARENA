@@ -1092,7 +1092,8 @@ export class GameEngine {
         piece.state,
         positionBeforeTerrain,
         true,
-        terrainMeta
+        terrainMeta,
+        chainDepth
       );
       if (terrainFatality) {
         bonusTurn = true;
@@ -1126,7 +1127,8 @@ export class GameEngine {
         terrainMeta.stepDelta ?? 0,
         this.getEffectiveSpeedMultiplier(),
         movedByTerrain,
-        Boolean(terrainMeta.blockedByShield)
+        Boolean(terrainMeta.blockedByShield),
+        chainDepth
       );
       this.botTimeout = this.scheduleGameTimeout(() => resolveTerrainChain(chainDepth + 1), nextDelay);
     };
@@ -1238,7 +1240,8 @@ export class GameEngine {
     targetState: PieceState,
     targetPosition: number,
     allowFatality: boolean,
-    outMeta?: { effect?: GuardianTerrainEffect; stepDelta?: number; blockedByShield?: boolean }
+    outMeta?: { effect?: GuardianTerrainEffect; stepDelta?: number; blockedByShield?: boolean },
+    chainDepth = 0
   ): { piece: PieceModel; player: Player; victimProgress: number; isLeader: boolean; impactCoord: BoardPixelCoord } | null {
     if (!this.isGuardianTerrainEnabled() || targetState !== PieceState.BOARD || targetPosition < 0) return null;
     const marker = this.activeTerrainMarkers.find((candidate) => candidate.cellIndex === targetPosition);
@@ -1529,6 +1532,7 @@ export class GameEngine {
       blockedByShield,
       shieldBlockedPieceId: shieldBlockedPiece?.id ?? null,
       shieldBlockedPiece,
+      chainDepth,
     });
     return fatalityTarget;
   }
@@ -1830,7 +1834,10 @@ export class GameEngine {
 
     const endingPlayer = this.getActivePlayer();
     endingPlayer.pieces.forEach((piece) => {
-      if (piece.frozen && piece.frozenUntilTurn === this.state.currentTurn) {
+      if (
+        piece.frozen &&
+        (piece.frozenUntilTurn === undefined || this.state.currentTurn >= piece.frozenUntilTurn)
+      ) {
         piece.frozen = false;
         piece.frozenUntilTurn = undefined;
       }
@@ -2340,18 +2347,20 @@ export class GameEngine {
   }
 
   private updatePlayerOverdrive(player: Player, action: OverdriveAction, amount: number = 1): void {
-    const before = player.overdrive;
     player.overdrive = applyOverdriveGain(player.overdrive, action, amount);
     this.events.emit(GameEventType.OVERDRIVE_UPDATED, {
       player,
       overdrive: player.overdrive,
       action,
     });
+    const hasSpentCharge =
+      (player.powers || []).some((slot) => slot.charges < slot.maxCharges) ||
+      player.guardianDiceCharges < 3;
     if (
       this.config.mode === 'Power' &&
       action !== 'FATALITY_UNLEASHED' &&
-      before < 100 &&
-      player.overdrive >= 100
+      player.overdrive >= 100 &&
+      hasSpentCharge
     ) {
       this.triggerPowerSurge(player);
     }
@@ -2373,6 +2382,7 @@ export class GameEngine {
       player.guardianDiceCharges = 3;
       recharged += 1;
     }
+    if (recharged === 0) return;
     player.overdrive = 0;
     this.events.emit(GameEventType.POWER_SURGE, { player, recharged });
     this.events.emit(GameEventType.OVERDRIVE_UPDATED, { player, overdrive: 0, action: 'POWER_SURGE' });

@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  COSMETIC_MILESTONES,
   awardXp,
   createDefaultProgression,
+  getMilestoneForLevel,
+  getNextMilestoneAfterLevel,
   getXpProgress,
   normalizeProgression,
 } from '../src/game/progression/PlayerProgression';
@@ -85,4 +88,18 @@ test('every audio manifest entry resolves to a real OGG/MP3 under public/assets/
       assert.ok(fs.statSync(file).size > 500, `audio ${rel} is still a stub`);
     }
   }
+});
+
+test('cosmetic milestone lookup exposes bilingual names and next target progression', () => {
+  assert.equal(COSMETIC_MILESTONES.length, 10);
+  assert.equal(getMilestoneForLevel(3)?.name, 'Faísca Inicial');
+  assert.equal(getMilestoneForLevel(3)?.nameEn, 'First Spark');
+  assert.equal(getMilestoneForLevel(5)?.name, 'Aura de Bronze');
+  assert.equal(getMilestoneForLevel(5)?.nameEn, 'Bronze Aura');
+  assert.equal(getMilestoneForLevel(6), null);
+  assert.equal(getNextMilestoneAfterLevel(1)?.level, 3);
+  assert.equal(getNextMilestoneAfterLevel(3)?.level, 5);
+  assert.equal(getNextMilestoneAfterLevel(5)?.level, 8);
+  assert.equal(getNextMilestoneAfterLevel(15)?.level, 18);
+  assert.equal(getNextMilestoneAfterLevel(35), null);
 });

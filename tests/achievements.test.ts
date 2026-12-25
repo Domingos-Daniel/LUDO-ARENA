@@ -2,29 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ACHIEVEMENTS_CATALOG,
+  GENERAL_ACHIEVEMENTS,
+  GUARDIAN_ACHIEVEMENTS,
   applyModeWinCounter,
   createDefaultAchievementsState,
   equipAchievementBadge,
   evaluateAchievements,
   getAchievementDefinition,
+  getGuardianAchievements,
   normalizeAchievementsState,
 } from '../src/game/progression/Achievements';
 
-test('Achievements catalog has unique IDs, valid SVG icons, Guardian portraits, and positive targets', () => {
+test('Achievements catalog has 14 general + 18 Guardian emblems with unique IDs and valid SVG icons', () => {
   const seen = new Set<string>();
-  const validGuardians = new Set(['SCARAB', 'LEVIATHAN', 'PHOENIX', 'ONI', 'GOLEM', 'WYRM']);
-  const usedGuardians = new Set<string>();
-  assert.equal(ACHIEVEMENTS_CATALOG.length, 12);
+  const validGuardians = ['SCARAB', 'LEVIATHAN', 'PHOENIX', 'ONI', 'GOLEM', 'WYRM'] as const;
+  assert.equal(GENERAL_ACHIEVEMENTS.length, 14);
+  assert.equal(GUARDIAN_ACHIEVEMENTS.length, 18);
+  assert.equal(ACHIEVEMENTS_CATALOG.length, 32);
+
   for (const def of ACHIEVEMENTS_CATALOG) {
     assert.equal(seen.has(def.id), false, `Duplicate achievement id ${def.id}`);
     seen.add(def.id);
     assert.ok(def.target >= 1);
     assert.ok(def.iconSvg.includes('<svg'));
     assert.ok(def.accentColor.startsWith('#'));
-    assert.ok(validGuardians.has(def.guardianStyle), `Invalid guardianStyle ${def.guardianStyle} on ${def.id}`);
-    usedGuardians.add(def.guardianStyle);
+    assert.ok(validGuardians.includes(def.guardianStyle as any));
   }
-  assert.equal(usedGuardians.size, 6, 'All 6 Guardians should be represented across achievement badges');
+
+  for (const g of validGuardians) {
+    assert.equal(getGuardianAchievements(g).length, 3, `${g} must have exactly 3 exclusive emblems`);
+  }
 });
 
 test('evaluateAchievements unlocks milestones progressively and preserves idempotency', () => {
@@ -44,10 +51,11 @@ test('evaluateAchievements unlocks milestones progressively and preserves idempo
 
   assert.deepEqual(
     res1.newlyUnlocked.map((a) => a.id),
-    ['FIRST_MATCH', 'FIRST_VICTORY']
+    ['FIRST_MATCH', 'FIRST_VICTORY', 'PHOENIX_ADEPT']
   );
   assert.equal(res1.nextState.unlocked.FIRST_MATCH, 1000);
   assert.equal(res1.nextState.unlocked.FIRST_VICTORY, 1000);
+  assert.equal(res1.nextState.unlocked.PHOENIX_ADEPT, 1000);
   assert.equal(res1.nextState.unlocked.TEN_WINS, undefined);
 
   // Re-evaluating with same stats must not re-unlock or overwrite unlock timestamps
@@ -67,26 +75,30 @@ test('evaluateAchievements unlocks milestones progressively and preserves idempo
   assert.equal(res2.nextState.unlocked.FIRST_MATCH, 1000);
 });
 
-test('evaluateAchievements unlocks mode wins, revenge, and multi-guardian mastery', () => {
+test('evaluateAchievements unlocks mode wins, revenge, quick win, and all 6 Guardian trios', () => {
   const base = createDefaultAchievementsState();
   base.counters = applyModeWinCounter(base.counters, 'Power', true);
   base.counters = applyModeWinCounter(base.counters, 'Blitz', true);
+  base.counters = applyModeWinCounter(base.counters, 'Quick', true);
   base.counters.revengeKills = 1;
   base.counters.tournamentChampionships = 1;
 
   const { newlyUnlocked, evaluated } = evaluateAchievements(
     base,
     {
-      gamesPlayed: 12,
-      gamesWon: 10,
-      captures: 52,
-      piecesFinished: 24,
-      sixesRolled: 30,
+      gamesPlayed: 24,
+      gamesWon: 18,
+      captures: 90,
+      piecesFinished: 36,
+      sixesRolled: 40,
     },
     {
-      PHOENIX: { gamesPlayed: 4, wins: 3, captures: 18 },
-      SCARAB: { gamesPlayed: 5, wins: 4, captures: 20 },
-      ONI: { gamesPlayed: 3, wins: 3, captures: 14 },
+      SCARAB: { gamesPlayed: 4, wins: 3, captures: 15 },
+      LEVIATHAN: { gamesPlayed: 4, wins: 3, captures: 15 },
+      PHOENIX: { gamesPlayed: 4, wins: 3, captures: 15 },
+      ONI: { gamesPlayed: 4, wins: 3, captures: 15 },
+      GOLEM: { gamesPlayed: 4, wins: 3, captures: 15 },
+      WYRM: { gamesPlayed: 4, wins: 3, captures: 15 },
     },
     5000
   );
@@ -130,4 +142,6 @@ test('normalizeAchievementsState strips invalid or locked equippedBadgeId safely
   assert.equal(normalized.counters.revengeKills, 0);
   assert.equal(normalized.counters.powerWins, 2);
   assert.ok(getAchievementDefinition('REVENGE_PAYBACK'));
+  assert.ok(getAchievementDefinition('QUICK_SPRINTER'));
+  assert.ok(getAchievementDefinition('PHOENIX_LEGEND'));
 });

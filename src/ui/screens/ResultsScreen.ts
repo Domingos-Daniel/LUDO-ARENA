@@ -6,11 +6,13 @@ import {
   TournamentState,
   advanceTournamentStage,
   buildTournamentMatchConfig,
-  createTournamentState,
+  createTournamentRematchState,
   getNextTournamentStage,
   resolveSecondChanceDuel,
   resolveTournamentMatchResult,
 } from '../../game/modes/TournamentManager';
+import { showLevelUpModal } from '../components/LevelUpModal';
+import { renderTournamentBracketHtml } from '../components/TournamentBracketView';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
@@ -18,6 +20,7 @@ import { StorageService } from '../../services/StorageService';
 import { RandomService } from '../../services/RandomService';
 import {
   formatOrdinalRank,
+  getLanguage,
   getLocalizedAchievement,
   getLocalizedAchievementTier,
   getLocalizedGuardian,
@@ -30,7 +33,11 @@ import {
   AchievementId,
   getAchievementDefinition,
 } from '../../game/progression/Achievements';
-import { awardXp, getXpProgress } from '../../game/progression/PlayerProgression';
+import {
+  awardXp,
+  getNextMilestoneAfterLevel,
+  getXpProgress,
+} from '../../game/progression/PlayerProgression';
 import { incrementMissionProgress } from '../../game/progression/DailyMissions';
 import { recordExperimentEvent } from '../../game/analytics/ABTesting';
 
@@ -127,6 +134,8 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   // Award XP based on match result
   const progression = storage.getProgression();
+  const oldLevel = progression.level;
+  const oldXpInfo = getXpProgress(progression);
   let xpAwarded = 0;
   if (isHumanWinner) {
     xpAwarded = 150; // Win bonus
@@ -141,7 +150,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
   const captures = humanStats?.piecesCaptured || 0;
   xpAwarded += captures * 10;
 
-  const { nextProgression, levelsGained } = awardXp(progression, xpAwarded);
+  const { nextProgression, levelsGained, milestoneUnlocked } = awardXp(progression, xpAwarded);
   storage.saveProgression(nextProgression);
   const xpInfo = getXpProgress(nextProgression);
 
@@ -195,6 +204,12 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       ? t('resultsWinnerSub', { name: winner.name })
       : t('resultsFallbackSub');
 
+  const trophiesCount = storage.getAchievementsState().counters.tournamentChampionships || 0;
+  const tourneyBracketHtml =
+    isTournament && tourneyState
+      ? renderTournamentBracketHtml(tourneyState, { trophiesCount })
+      : '';
+
   const tourneyHeaderHtml = isTournament
     ? `
       <div class="tourney-results-stepper">
@@ -230,6 +245,36 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       </div>
     `
       : '';
+
+  const lang = getLanguage();
+  const nextMilestone = getNextMilestoneAfterLevel(nextProgression.level);
+  const xpRemaining = xpInfo.xpRequired > 0 ? Math.max(0, xpInfo.xpRequired - xpInfo.xp) : 0;
+  const motivationHeadline = isHumanWinner
+    ? humanCaptures >= 3
+      ? t('resultsMotivationWinDominant', { count: humanCaptures })
+      : t('resultsMotivationWin')
+    : t('resultsMotivationClose');
+  const motivationGoal =
+    xpInfo.xpRequired > 0
+      ? t('resultsMotivationNextLevel', { xp: xpRemaining, level: nextProgression.level + 1 })
+      : t('resultsMotivationMax');
+  const motivationMilestone = nextMilestone
+    ? t('resultsMotivationMilestone', {
+        glyph: nextMilestone.glyph,
+        name: lang === 'en-US' ? nextMilestone.nameEn : nextMilestone.name,
+        level: nextMilestone.level,
+      })
+    : '';
+  const motivationCardHtml = `
+    <div class="results-motivation-card ${isHumanWinner ? 'is-victory' : 'is-comeback'}" id="results-motivation-card">
+      <div class="results-motivation-icon" aria-hidden="true">${isHumanWinner ? '✦' : '↻'}</div>
+      <div class="results-motivation-copy">
+        <strong class="results-motivation-title">${motivationHeadline}</strong>
+        <span class="results-motivation-sub tabular-nums">${motivationGoal}</span>
+        ${motivationMilestone ? `<span class="results-motivation-milestone">${motivationMilestone}</span>` : ''}
+      </div>
+    </div>
+  `;
 
   const unlockedBadgesHtml =
     newlyUnlockedDefs.length > 0
@@ -278,6 +323,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       </header>
 
       <main class="results-body">
+        ${tourneyBracketHtml}
         ${secondChanceHtml}
         ${unlockedBadgesHtml}
 
@@ -317,21 +363,23 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
         <section class="results-xp-card" aria-label="${t('resultsXpTitle')}">
           <div class="results-xp-head">
             <h3 class="ranking-title">${t('resultsXpTitle')}</h3>
-            <span class="results-xp-gain tabular-nums">${t('resultsXpGain', { xp: xpAwarded })}</span>
+            <span class="results-xp-gain tabular-nums" id="results-xp-gain" data-target="${xpAwarded}">${t('resultsXpGain', { xp: 0 })}</span>
           </div>
           <div class="results-xp-level-row">
             <span class="results-xp-level">${t('resultsLevelShort', { level: nextProgression.level })}</span>
             ${levelsGained > 0 ? `<span class="results-xp-levelup">${t('resultsLevelUp')}</span>` : ''}
           </div>
           <div class="results-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpInfo.percent}">
-            <div class="results-xp-fill" style="width: ${xpInfo.percent}%;"></div>
+            <div class="results-xp-fill" id="results-xp-fill" style="width: ${oldXpInfo.percent}%;"></div>
           </div>
-          <span class="results-xp-progress tabular-nums">${
+          <span class="results-xp-progress tabular-nums" id="results-xp-progress">${
             xpInfo.xpRequired > 0
               ? t('resultsXpProgress', { xp: xpInfo.xp, next: xpInfo.xpRequired })
               : t('resultsXpMax')
           }</span>
         </section>
+
+        ${motivationCardHtml}
 
         <div class="match-stats-grid">
           <div class="stat-metric-card">
@@ -339,15 +387,15 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
             <span class="stat-lbl">${t('resultsTime')}</span>
           </div>
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums">${totalTurns}</span>
+            <span class="stat-num tabular-nums" id="results-stat-turns" data-target="${totalTurns}">${totalTurns}</span>
             <span class="stat-lbl">${totalTurns === 1 ? t('resultsTurnSingular') : t('resultsTurns')}</span>
           </div>
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums stat-num-kills">${humanCaptures}</span>
+            <span class="stat-num tabular-nums stat-num-kills" id="results-stat-captures" data-target="${humanCaptures}">${humanCaptures}</span>
             <span class="stat-lbl">${t('resultsCaptures')}</span>
           </div>
           <div class="stat-metric-card">
-            <span class="stat-num tabular-nums stat-num-deaths">${humanDeaths}</span>
+            <span class="stat-num tabular-nums stat-num-deaths" id="results-stat-deaths" data-target="${humanDeaths}">${humanDeaths}</span>
             <span class="stat-lbl">${t('resultsDeaths')}</span>
           </div>
         </div>
@@ -513,10 +561,110 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     confettiRaf = requestAnimationFrame(loop);
   }
 
+  let closeLevelUpModal: (() => void) | null = null;
+  const xpFillEl = container.querySelector('#results-xp-fill') as HTMLElement | null;
+  const animateXpBar = () => {
+    if (!xpFillEl) return;
+    if (levelsGained > 0) {
+      xpFillEl.style.transition = 'width 460ms cubic-bezier(0.22, 1, 0.36, 1)';
+      xpFillEl.style.width = '100%';
+      setTimeout(() => {
+        if (!document.body.contains(container)) return;
+        xpFillEl.style.transition = 'none';
+        xpFillEl.style.width = '0%';
+        requestAnimationFrame(() => {
+          xpFillEl.style.transition = 'width 620ms cubic-bezier(0.22, 1, 0.36, 1)';
+          xpFillEl.style.width = `${xpInfo.percent}%`;
+        });
+      }, 480);
+    } else {
+      xpFillEl.style.transition = 'width 760ms cubic-bezier(0.22, 1, 0.36, 1)';
+      xpFillEl.style.width = `${xpInfo.percent}%`;
+    }
+  };
+
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const animateCountUp = (el: HTMLElement | null, target: number, format: (v: number) => string, duration = 680) => {
+    if (!el) return;
+    if (prefersReducedMotion || target <= 0) {
+      el.textContent = format(target);
+      return;
+    }
+    const start = performance.now();
+    const tick = (now: number) => {
+      if (!document.body.contains(container)) return;
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      el.textContent = format(Math.round(target * eased));
+      if (progress < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        el.textContent = format(target);
+      }
+    };
+    requestAnimationFrame(tick);
+  };
+
   setTimeout(() => {
-    audio.playSfx('confettiPop');
-    haptic.success();
-  }, 150);
+    if (!document.body.contains(container)) return;
+    animateXpBar();
+    animateCountUp(
+      container.querySelector('#results-xp-gain') as HTMLElement | null,
+      xpAwarded,
+      (v) => t('resultsXpGain', { xp: v }),
+      760
+    );
+    animateCountUp(
+      container.querySelector('#results-stat-turns') as HTMLElement | null,
+      totalTurns,
+      (v) => String(v),
+      640
+    );
+    animateCountUp(
+      container.querySelector('#results-stat-captures') as HTMLElement | null,
+      humanCaptures,
+      (v) => String(v),
+      620
+    );
+    animateCountUp(
+      container.querySelector('#results-stat-deaths') as HTMLElement | null,
+      humanDeaths,
+      (v) => String(v),
+      620
+    );
+    if (isTournament) {
+      if (isChampion) {
+        audio.playSfx('confettiPop');
+        haptic.success();
+      } else if (canAdvance) {
+        audio.playSfx('bracketAdvance');
+        haptic.success();
+      } else if (!canSecondChance) {
+        audio.playSfx('tourneyEliminated');
+      } else {
+        audio.playSfx('confettiPop');
+      }
+    } else {
+      audio.playSfx('confettiPop');
+      if (isHumanWinner) haptic.success();
+    }
+  }, 160);
+
+  if (levelsGained > 0) {
+    setTimeout(() => {
+      if (!document.body.contains(container)) return;
+      closeLevelUpModal = showLevelUpModal({
+        oldLevel,
+        newLevel: nextProgression.level,
+        milestoneUnlocked,
+        xpGained: xpAwarded,
+      });
+    }, 640);
+  }
 
   const launchTournamentStageMatch = (stateToRun: TournamentState) => {
     const config = buildTournamentMatchConfig(stateToRun);
@@ -595,14 +743,11 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   rematchBtn?.addEventListener('click', () => {
     stopConfetti();
+    closeLevelUpModal?.();
     audio.playSfx('button');
     haptic.medium();
     if (isTournament && tourneyState) {
-      const freshCup = createTournamentState({
-        playerCount: tourneyState.playerCount,
-        seats: tourneyState.seats,
-        powersEnabled: tourneyState.powersEnabled,
-      });
+      const freshCup = createTournamentRematchState(tourneyState);
       storage.saveTournamentState(freshCup);
       launchTournamentStageMatch(freshCup);
       return;
@@ -632,6 +777,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   container.querySelector('#btn-results-profile')?.addEventListener('click', () => {
     stopConfetti();
+    closeLevelUpModal?.();
     audio.playSfx('button');
     haptic.light();
     if (tourneyState && (tourneyState.status === 'CHAMPION' || tourneyState.status === 'ELIMINATED')) {
@@ -642,6 +788,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   container.querySelector('#btn-results-menu')?.addEventListener('click', () => {
     stopConfetti();
+    closeLevelUpModal?.();
     audio.playSfx('button');
     haptic.light();
     if (tourneyState && (tourneyState.status === 'CHAMPION' || tourneyState.status === 'ELIMINATED')) {
