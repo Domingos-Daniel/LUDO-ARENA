@@ -279,6 +279,21 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
   let enterTime = lastTime;
   const particles: Particle[] = [];
 
+  // Pause RAF when page hidden to save battery
+  const handleVisibilityChange = () => {
+    if (document.hidden) {
+      paused = true;
+      if (rafId) cancelAnimationFrame(rafId);
+    } else {
+      paused = false;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(tick);
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+
   // Reusable offscreen buffer for crisp masked specular gleam sweep
   const gleamCanvas = document.createElement('canvas');
   gleamCanvas.width = 512;
@@ -725,6 +740,7 @@ export function createGuardianShowcaseCanvas(initialIdOrStyle: string): Guardian
     destroy: () => {
       destroyed = true;
       cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     },
   };
 }

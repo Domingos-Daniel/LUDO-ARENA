@@ -22,6 +22,7 @@ export interface UserStats {
   piecesFinished: number;
   sixesRolled: number;
   favoriteMode: string;
+  lastPlayedMode?: string;
   totalPlayTime: number;
 }
 
@@ -73,6 +74,22 @@ import {
   evaluateAchievements,
   normalizeAchievementsState,
 } from '../game/progression/Achievements';
+import {
+  DailyMissionsState,
+  DAILY_MISSIONS_SCHEMA_VERSION,
+  createDefaultDailyMissionsState,
+  normalizeDailyMissionsState,
+} from '../game/progression/DailyMissions';
+import {
+  PlayerProgression,
+  createDefaultProgression,
+  normalizeProgression,
+} from '../game/progression/PlayerProgression';
+import { PlayerCollection, createDefaultCollection } from '../game/progression/Collection';
+import {
+  ExperimentSession,
+  createExperimentSession,
+} from '../game/analytics/ABTesting';
 
 const STORAGE_KEYS = {
   SETTINGS: 'ludo_arena_settings',
@@ -85,6 +102,10 @@ const STORAGE_KEYS = {
   POWER_HAND: 'ludo_arena_power_hand_v1',
   SAVED_MATCH: 'ludo_arena_saved_match_v1',
   ACHIEVEMENTS: 'ludo_arena_achievements_v1',
+  DAILY_MISSIONS: 'ludo_arena_daily_missions_v1',
+  PROGRESSION: 'ludo_arena_progression_v1',
+  COLLECTION: 'ludo_arena_collection_v1',
+  EXPERIMENT: 'ludo_arena_experiment_v1',
 };
 
 export class StorageService {
@@ -145,6 +166,16 @@ export class StorageService {
       return data ? { ...DEFAULT_STATS, ...JSON.parse(data) } : DEFAULT_STATS;
     } catch {
       return DEFAULT_STATS;
+    }
+  }
+
+  public updateStats(partial: Partial<UserStats>): void {
+    try {
+      const current = this.getStats();
+      const updated = { ...current, ...partial };
+      this.setItem(STORAGE_KEYS.STATS, JSON.stringify(updated));
+    } catch (err) {
+      console.warn('StorageService: failed to update stats', err);
     }
   }
 
@@ -390,5 +421,77 @@ export class StorageService {
       this.saveAchievementsState(nextState);
     }
     return equipped;
+  }
+
+  public getDailyMissions(): DailyMissionsState {
+    try {
+      const data = this.getItem(STORAGE_KEYS.DAILY_MISSIONS);
+      return data ? normalizeDailyMissionsState(JSON.parse(data)) : createDefaultDailyMissionsState();
+    } catch {
+      return createDefaultDailyMissionsState();
+    }
+  }
+
+  public saveDailyMissions(state: DailyMissionsState): void {
+    try {
+      const payload: DailyMissionsState = {
+        ...state,
+        version: DAILY_MISSIONS_SCHEMA_VERSION,
+      };
+      this.setItem(STORAGE_KEYS.DAILY_MISSIONS, JSON.stringify(payload));
+    } catch (err) {
+      console.warn('StorageService: failed to save daily missions', err);
+    }
+  }
+
+  public getProgression(): PlayerProgression {
+    try {
+      const data = this.getItem(STORAGE_KEYS.PROGRESSION);
+      return data ? normalizeProgression(JSON.parse(data)) : createDefaultProgression();
+    } catch {
+      return createDefaultProgression();
+    }
+  }
+
+  public saveProgression(progression: PlayerProgression): void {
+    try {
+      this.setItem(STORAGE_KEYS.PROGRESSION, JSON.stringify(progression));
+    } catch (err) {
+      console.warn('StorageService: failed to save progression', err);
+    }
+  }
+
+  public getCollection(): PlayerCollection {
+    try {
+      const data = this.getItem(STORAGE_KEYS.COLLECTION);
+      return data ? (JSON.parse(data) as PlayerCollection) : createDefaultCollection();
+    } catch {
+      return createDefaultCollection();
+    }
+  }
+
+  public saveCollection(collection: PlayerCollection): void {
+    try {
+      this.setItem(STORAGE_KEYS.COLLECTION, JSON.stringify(collection));
+    } catch (err) {
+      console.warn('StorageService: failed to save collection', err);
+    }
+  }
+
+  public getExperiment(): ExperimentSession {
+    try {
+      const data = this.getItem(STORAGE_KEYS.EXPERIMENT);
+      return data ? (JSON.parse(data) as ExperimentSession) : createExperimentSession();
+    } catch {
+      return createExperimentSession();
+    }
+  }
+
+  public saveExperiment(session: ExperimentSession): void {
+    try {
+      this.setItem(STORAGE_KEYS.EXPERIMENT, JSON.stringify(session));
+    } catch (err) {
+      console.warn('StorageService: failed to save experiment session', err);
+    }
   }
 }

@@ -15,6 +15,11 @@ import {
   evaluateAchievements,
   getAchievementDefinition,
 } from '../../game/progression/Achievements';
+import { awardXp, getXpProgress } from '../../game/progression/PlayerProgression';
+import {
+  DailyMissionId,
+  claimMissionReward,
+} from '../../game/progression/DailyMissions';
 
 type AchievementFilter = 'ALL' | 'UNLOCKED' | 'LOCKED';
 
@@ -65,6 +70,84 @@ export function createProfileScreen(): HTMLElement {
   const winRate = stats.gamesPlayed > 0 ? Math.round((stats.gamesWon / stats.gamesPlayed) * 100) : 0;
 
   let activeFilter: AchievementFilter = 'ALL';
+
+  const renderXpSection = () => {
+    const section = container.querySelector('#profile-xp-section') as HTMLElement | null;
+    if (!section) return;
+    const prog = storage.getProgression();
+    const info = getXpProgress(prog);
+    section.innerHTML = `
+      <label class="setup-section-title">${t('resultsXpTitle')}</label>
+      <div class="results-xp-card">
+        <div class="results-xp-head">
+          <span class="results-xp-level">${t('resultsLevelShort', { level: prog.level })}</span>
+          <span class="results-xp-gain tabular-nums">${prog.totalXp} XP</span>
+        </div>
+        <div class="results-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${info.percent}">
+          <div class="results-xp-fill" style="width: ${info.percent}%;"></div>
+        </div>
+        <span class="results-xp-progress tabular-nums">${
+          info.xpRequired > 0
+            ? t('resultsXpProgress', { xp: info.xp, next: info.xpRequired })
+            : t('resultsXpMax')
+        }</span>
+      </div>
+    `;
+  };
+
+  const renderDailyMissions = () => {
+    const section = container.querySelector('#profile-daily-missions') as HTMLElement | null;
+    if (!section) return;
+    const state = storage.getDailyMissions();
+    const labels: Record<string, string> = {
+      CAPTURE_2: t('dailyMissionCapture2'),
+      WIN_1: t('dailyMissionWin1'),
+      FATALITY_1: t('dailyMissionFatality1'),
+    };
+    section.innerHTML = `
+      <div class="achievements-section-header">
+        <label class="setup-section-title">${t('dailyMissionsTitle')}</label>
+        <span class="achievements-counter-pill">${t('dailyMissionsSubtitle')}</span>
+      </div>
+      <div class="daily-missions-list">
+        ${state.missions
+          .map((m) => {
+            const pct = Math.min(100, Math.round((m.current / Math.max(1, m.target)) * 100));
+            const canClaim = m.current >= m.target && !m.claimed;
+            return `
+              <div class="daily-mission-row ${m.current >= m.target ? 'is-done' : ''}">
+                <div class="daily-mission-meta">
+                  <span class="daily-mission-name">${labels[m.id] || m.id}</span>
+                  <span class="daily-mission-progress tabular-nums">${t('dailyMissionProgress', { current: m.current, target: m.target })}</span>
+                </div>
+                <div class="daily-mission-bar"><div style="width:${pct}%"></div></div>
+                <div class="daily-mission-reward-row">
+                  <span class="daily-mission-reward">${t('dailyMissionReward', { xp: m.rewardAmount })}</span>
+                  <button type="button" class="daily-mission-claim" data-mission-id="${m.id}" ${canClaim ? '' : 'disabled'}>
+                    ${m.claimed ? t('dailyMissionClaimed') : t('dailyMissionClaim')}
+                  </button>
+                </div>
+              </div>`;
+          })
+          .join('')}
+      </div>
+    `;
+    section.querySelectorAll<HTMLButtonElement>('.daily-mission-claim').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.missionId as DailyMissionId;
+        const res = claimMissionReward(storage.getDailyMissions(), id);
+        if (!res.reward) return;
+        const { nextProgression } = awardXp(storage.getProgression(), res.reward.amount);
+        storage.saveProgression(nextProgression);
+        storage.saveDailyMissions(res.nextState);
+        audio.playSfx('button');
+        haptic.light();
+        showToast(t('dailyMissionToast', { xp: res.reward.amount }));
+        renderDailyMissions();
+        renderXpSection();
+      });
+    });
+  };
 
   const renderHeroEquipped = () => {
     const heroAvatarWrap = container.querySelector('#profile-avatar-wrap') as HTMLElement | null;
@@ -309,12 +392,26 @@ export function createProfileScreen(): HTMLElement {
         </div>
       </section>
 
+      <section class="setup-section" id="profile-xp-section"></section>
+
+      <section class="setup-section" id="profile-daily-missions"></section>
+
+      <button type="button" class="btn-secondary profile-collection-btn" id="btn-profile-collection">${t('collectionTitle')}</button>
+
       <section class="setup-section profile-achievements-section" id="profile-achievements-section"></section>
     </main>
   `;
 
   renderHeroEquipped();
+  renderDailyMissions();
+  renderXpSection();
   renderAchievementsSection();
+
+  container.querySelector('#btn-profile-collection')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    nav.navigate('COLLECTION');
+  });
 
   container.querySelector('#btn-profile-back')?.addEventListener('click', () => {
     audio.playSfx('button');

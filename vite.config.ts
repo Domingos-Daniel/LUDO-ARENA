@@ -29,6 +29,10 @@ export default defineConfig(() => {
       },
     },
     build: {
+      // Use terser + esnext so the production minify pass does not depend on
+      // esbuild's temp-binary cleanup (which can be denied by Windows AV).
+      target: 'esnext',
+      minify: 'terser',
       rollupOptions: {
         output: {
           manualChunks(id) {

@@ -24,6 +24,7 @@ KEEP_PATTERNS = [
     r"^assets/sprites/showcase/[^/]+\.webp$",
     r"^assets/sprites/fatalities/portraits/[^/]+-face\.png$",
     r"^assets/sprites/fatalities/nobase/phoenix-nobase-strip\.png$",
+    r"^assets/audio/.+\.(ogg|mp3)$",
 ]
 COMPILED = [re.compile(p) for p in KEEP_PATTERNS]
 

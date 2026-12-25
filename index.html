@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <title>Ludo Exotic Realms</title>
     <meta
@@ -62,6 +62,28 @@
           object-position: center 45%;
         }
       }
+      #rotate-device-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(circle at 50% 40%, #112244 0%, #070e1c 75%, #040812 100%);
+        color: #f8f2e2;
+        text-align: center;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      #rotate-device-overlay .rotate-card { display: grid; gap: 8px; max-width: 420px; }
+      #rotate-device-overlay .rotate-icon { font-size: 44px; line-height: 1; animation: rotate-hint 1.8s ease-in-out infinite; }
+      #rotate-device-overlay strong { font-size: 1.25rem; letter-spacing: 0.01em; }
+      #rotate-device-overlay span { font-size: 0.9rem; color: #cbd5e1; }
+      #rotate-device-overlay .rotate-en { opacity: 0.75; font-size: 0.8rem; }
+      @keyframes rotate-hint { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(90deg); } }
+      @media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+        #rotate-device-overlay { display: flex; }
+      }
     </style>
     <link
       rel="preload"
@@ -82,6 +104,14 @@
       />
     </div>
     <div id="app"></div>
+    <div id="rotate-device-overlay" role="alertdialog" aria-label="Rode o telemóvel para retrato">
+      <div class="rotate-card">
+        <span class="rotate-icon" aria-hidden="true">⟳</span>
+        <strong>Rode o telemóvel</strong>
+        <span>Ludo Arena joga-se em retrato.</span>
+        <span class="rotate-en">Rotate your device to portrait.</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -129,7 +129,9 @@ class App {
         const { createPlayerSetup } = await import('./ui/screens/PlayerSetup');
         if (token !== this.renderToken) return;
         const mode = (params?.mode as GameModeType) || 'Classic';
-        nextElement = createPlayerSetup(mode);
+        nextElement = createPlayerSetup(mode, {
+          tournamentFormat: params?.tournamentFormat as 'FRIENDS' | 'BOTS' | undefined,
+        });
         // Warm Phaser and the arena screen while the player configures seats.
         const warmArena = () => {
           if (token === this.renderToken) void import('./ui/screens/GameScreen').catch(() => undefined);
@@ -170,6 +172,12 @@ class App {
         const { createProfileScreen } = await import('./ui/screens/ProfileScreen');
         if (token !== this.renderToken) return;
         nextElement = createProfileScreen();
+        break;
+      }
+      case 'COLLECTION': {
+        const { createCollectionScreen } = await import('./ui/screens/CollectionScreen');
+        if (token !== this.renderToken) return;
+        nextElement = createCollectionScreen();
         break;
       }
       default: {

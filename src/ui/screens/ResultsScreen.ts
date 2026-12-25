@@ -30,6 +30,9 @@ import {
   AchievementId,
   getAchievementDefinition,
 } from '../../game/progression/Achievements';
+import { awardXp, getXpProgress } from '../../game/progression/PlayerProgression';
+import { incrementMissionProgress } from '../../game/progression/DailyMissions';
+import { recordExperimentEvent } from '../../game/analytics/ABTesting';
 
 export interface ResultsScreenData {
   winner: Player;
@@ -121,6 +124,46 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
   const humanRank =
     tourneyState?.lastHumanRank ??
     Math.max(1, sortedPlayers.findIndex((p) => p.id === primaryHuman?.id) + 1);
+
+  // Award XP based on match result
+  const progression = storage.getProgression();
+  let xpAwarded = 0;
+  if (isHumanWinner) {
+    xpAwarded = 150; // Win bonus
+  } else if (humanRank <= 2) {
+    xpAwarded = 75; // Top 2 bonus
+  } else {
+    xpAwarded = 30; // Participation
+  }
+
+  // Add bonus for captures
+  const humanStats = sortedPlayers.find((p) => p.id === primaryHuman?.id)?.stats;
+  const captures = humanStats?.piecesCaptured || 0;
+  xpAwarded += captures * 10;
+
+  const { nextProgression, levelsGained } = awardXp(progression, xpAwarded);
+  storage.saveProgression(nextProgression);
+  const xpInfo = getXpProgress(nextProgression);
+
+  // Update daily missions
+  let dailyMissions = storage.getDailyMissions();
+  if (isHumanWinner) {
+    dailyMissions = incrementMissionProgress(dailyMissions, 'WIN_1', 1);
+  }
+  if (captures > 0) {
+    dailyMissions = incrementMissionProgress(dailyMissions, 'CAPTURE_2', Math.min(captures, 2));
+  }
+  storage.saveDailyMissions(dailyMissions);
+
+  // Record A/B test event
+  const experiment = storage.getExperiment();
+  const updatedExperiment = recordExperimentEvent(experiment, {
+    type: 'level_up',
+    value: xpAwarded,
+    metadata: { isWin: isHumanWinner, captures, levelsGained },
+  });
+  storage.saveExperiment(updatedExperiment);
+
   const stepsMissing = tourneyState?.lastStepsMissingToThrone ?? 0;
   const isChampion = tourneyState?.status === 'CHAMPION';
   const canAdvance = tourneyState?.status === 'ADVANCE_READY';
@@ -271,6 +314,25 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
           </div>
         </div>
 
+        <section class="results-xp-card" aria-label="${t('resultsXpTitle')}">
+          <div class="results-xp-head">
+            <h3 class="ranking-title">${t('resultsXpTitle')}</h3>
+            <span class="results-xp-gain tabular-nums">${t('resultsXpGain', { xp: xpAwarded })}</span>
+          </div>
+          <div class="results-xp-level-row">
+            <span class="results-xp-level">${t('resultsLevelShort', { level: nextProgression.level })}</span>
+            ${levelsGained > 0 ? `<span class="results-xp-levelup">${t('resultsLevelUp')}</span>` : ''}
+          </div>
+          <div class="results-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpInfo.percent}">
+            <div class="results-xp-fill" style="width: ${xpInfo.percent}%;"></div>
+          </div>
+          <span class="results-xp-progress tabular-nums">${
+            xpInfo.xpRequired > 0
+              ? t('resultsXpProgress', { xp: xpInfo.xp, next: xpInfo.xpRequired })
+              : t('resultsXpMax')
+          }</span>
+        </section>
+
         <div class="match-stats-grid">
           <div class="stat-metric-card">
             <span class="stat-num tabular-nums">${formatMatchDuration(elapsedMs)}</span>
@@ -278,7 +340,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
           </div>
           <div class="stat-metric-card">
             <span class="stat-num tabular-nums">${totalTurns}</span>
-            <span class="stat-lbl">${t('resultsTurns')}</span>
+            <span class="stat-lbl">${totalTurns === 1 ? t('resultsTurnSingular') : t('resultsTurns')}</span>
           </div>
           <div class="stat-metric-card">
             <span class="stat-num tabular-nums stat-num-kills">${humanCaptures}</span>

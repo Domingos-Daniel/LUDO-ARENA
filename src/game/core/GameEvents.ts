@@ -27,6 +27,7 @@ export enum GameEventType {
   SHIELD_CONSUMED = 'SHIELD_CONSUMED',
   TIMER_TICK = 'TIMER_TICK',
   TIMER_EXPIRED = 'TIMER_EXPIRED',
+  POWER_SURGE = 'POWER_SURGE',
 }
 
 export class GameEventBus {

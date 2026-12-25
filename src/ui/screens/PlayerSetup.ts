@@ -11,6 +11,7 @@ import { PlayerType, Player, createPlayer } from '../../game/players/Player';
 import {
   containsBotWord,
   pickRandomBotNames,
+  pickRandomHumanName,
   resolveSeatNames,
   stripBotWord,
 } from '../../game/players/playerNames';
@@ -18,6 +19,7 @@ import { GameModeType, getDefaultGameConfig } from '../../game/core/GameConfig';
 import {
   buildTournamentMatchConfig,
   createTournamentState,
+  TournamentFormat,
 } from '../../game/modes/TournamentManager';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
@@ -33,7 +35,10 @@ interface PlayerSlotConfig {
   customName?: boolean;
 }
 
-export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
+export function createPlayerSetup(
+  mode: GameModeType = 'Classic',
+  options: { tournamentFormat?: TournamentFormat } = {}
+): HTMLElement {
   const container = document.createElement('div');
   container.className = 'screen-view player-setup-screen active';
   container.id = 'screen-player-setup';
@@ -108,7 +113,23 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
   };
 
   const isTournamentMode = mode === 'Tournament';
+  const tournamentFormat: TournamentFormat =
+    isTournamentMode && options.tournamentFormat === 'FRIENDS' ? 'FRIENDS' : 'BOTS';
   const showFatalityDetails = mode !== 'Power' && mode !== 'Tournament';
+
+  // Friends cup = local pass-and-play: every seat is a HUMAN with a human name.
+  if (isTournamentMode && tournamentFormat === 'FRIENDS') {
+    const friendNames = new Set<string>([primaryHumanName]);
+    for (const color of [PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW]) {
+      const slot = slotConfigs[color];
+      if (slot.type === 'HUMAN') continue;
+      const friendName = pickRandomHumanName([...friendNames]);
+      friendNames.add(friendName);
+      slot.type = 'HUMAN';
+      slot.name = friendName;
+      slot.customName = false;
+    }
+  }
 
   const HUMAN_ICON_SVG = `
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -143,7 +164,13 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     </header>
 
     <main class="setup-scroll-container">
-      <section class="setup-section">
+      ${
+        isTournamentMode && tournamentFormat === 'BOTS'
+          ? `<section class="setup-section">
+        <label class="setup-section-title">${t('setupParticipants')}</label>
+        <p class="setup-tourney-bracket-note">${t('tourneyBracketInfo')}</p>
+      </section>`
+          : `<section class="setup-section">
         <label class="setup-section-title">${t('setupParticipants')}</label>
         <div class="player-count-tabs" id="player-count-tabs" role="group" aria-label="${t('setupParticipants')}">
           ${([2, 3, 4] as const).map((cnt) => `
@@ -153,7 +180,8 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
             </button>
           `).join('')}
         </div>
-      </section>
+      </section>`
+      }
 
       ${mode === 'Power' ? `<p class="setup-power-terrain-note">${t('setupPowerTerrainHint')}</p>` : ''}
 
@@ -235,10 +263,11 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     const activeColors = getActiveColorsForCount(playerCount);
 
     activeColors.forEach((color, idx) => {
+      if (isTournamentMode && tournamentFormat === 'BOTS' && idx > 0) return;
       const slot = slotConfigs[color];
       const guardianLoc = getLocalizedGuardian(slot.pieceStyle);
       const isHuman = slot.type === 'HUMAN';
-      const botLockedHuman = isTournamentMode && idx === 0;
+      const botLockedHuman = isTournamentMode && (idx === 0 || tournamentFormat === 'FRIENDS');
       const seatCard = document.createElement('div');
       seatCard.className = `slot-card slot-card-expanded ${isHuman ? 'is-human-seat' : 'is-bot-seat'}`;
 
@@ -410,6 +439,13 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
 
       slotsList.appendChild(seatCard);
     });
+
+    if (isTournamentMode && tournamentFormat === 'BOTS') {
+      const note = document.createElement('p');
+      note.className = 'setup-tourney-random-note';
+      note.textContent = t('tourneyRandomOpponentsNote');
+      slotsList.appendChild(note);
+    }
   };
 
   renderSlots();
@@ -457,7 +493,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         return {
           color: slot.color,
           name: slot.name,
-          type: idx === 0 ? ('HUMAN' as PlayerType) : slot.type === 'HUMAN' ? ('BOT_NORMAL' as PlayerType) : slot.type,
+          type: tournamentFormat === 'FRIENDS' ? ('HUMAN' as PlayerType) : idx === 0 ? ('HUMAN' as PlayerType) : ('BOT_NORMAL' as PlayerType),
           pieceStyle: slot.pieceStyle,
         };
       });
@@ -465,6 +501,7 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
         playerCount,
         seats,
         powersEnabled: false,
+        format: tournamentFormat,
       });
       storage.saveTournamentState(tourney);
       const config = buildTournamentMatchConfig(tourney);
@@ -484,7 +521,6 @@ export function createPlayerSetup(mode: GameModeType = 'Classic'): HTMLElement {
     }
 
     const config = getDefaultGameConfig(mode, playerCount);
-    if (mode === 'Power') config.powersEnabled = false;
     const players: Player[] = activeColors.map((color) => {
       const slot = slotConfigs[color];
       return createPlayer(

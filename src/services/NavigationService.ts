@@ -5,7 +5,8 @@ export type ScreenName =
   | 'GAME'
   | 'RESULTS'
   | 'SETTINGS'
-  | 'PROFILE';
+  | 'PROFILE'
+  | 'COLLECTION';
 
 export type NavigationListener = (screen: ScreenName, params?: Record<string, unknown>) => void;
 

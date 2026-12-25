@@ -33,6 +33,7 @@ import { preloadFatalityAssets } from '../components/FatalityPreviewCanvas';
 import { measureFramesOverWindow } from '../../game/core/FramePerformanceMonitor';
 import { getRuntimeArenaPerformanceProfile } from '../../game/core/ArenaPerformanceProfile';
 import type { SavedMatchSnapshot } from '../../game/core/SavedMatch';
+import { incrementMissionProgress } from '../../game/progression/DailyMissions';
 
 const SWORD_ICON_SVG = `
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -212,6 +213,11 @@ export function createGameScreen(
       <section class="power-dock" id="power-dock" aria-label="${t('powerDockLabel')}">
         <div class="power-dock-top-row">
           <span class="power-dock-hint" id="power-dock-hint">${t('powerHintReady')}</span>
+          <div class="power-surge" id="power-surge" title="${t('powerSurgeTitle')}">
+            <span class="power-surge-label">${t('powerSurgeLabel')}</span>
+            <span class="power-surge-track"><span class="power-surge-fill" id="power-surge-fill"></span></span>
+            <span class="power-surge-pct" id="power-surge-pct">0%</span>
+          </div>
           <button type="button" class="btn-power-pass" id="btn-power-pass" hidden>${t('powerPassTurnBtn')}</button>
         </div>
         <div class="power-swap-strip" id="power-target-strip" hidden>
@@ -797,6 +803,12 @@ export function createGameScreen(
 
       phaserGame.scene.start('BoardScene', { engine, onAmbiguousPieceTap: openPiecePicker });
       boardSceneRef = (phaserGame.scene.getScene('BoardScene') as BoardScene) ?? null;
+      if (import.meta.env.DEV) {
+        (window as unknown as Record<string, unknown>).__LUDO_DEBUG__ = {
+          engine,
+          getScene: () => resolveBoardScene(),
+        };
+      }
       if (resumeSnapshot) {
         engine.startResumed();
       } else {
@@ -872,6 +884,10 @@ export function createGameScreen(
       phaserGame = null;
     }
     audio.setArenaTempoScale(1);
+    document.querySelectorAll('.quick-toast.achievement-toast').forEach((toast) => toast.remove());
+    if (import.meta.env.DEV) {
+      delete (window as unknown as Record<string, unknown>).__LUDO_DEBUG__;
+    }
     engine.destroy();
   };
 
@@ -1103,6 +1119,9 @@ export function createGameScreen(
   };
 
   const powerDockHintEl = container.querySelector('#power-dock-hint') as HTMLElement | null;
+  const powerSurgeEl = container.querySelector('#power-surge') as HTMLElement | null;
+  const powerSurgeFillEl = container.querySelector('#power-surge-fill') as HTMLElement | null;
+  const powerSurgePctEl = container.querySelector('#power-surge-pct') as HTMLElement | null;
   const powerDockCardsEl = container.querySelector('#power-dock-cards') as HTMLElement | null;
   const powerTargetStripEl = container.querySelector('#power-target-strip') as HTMLElement | null;
   const powerTargetLabelEl = container.querySelector('#power-target-label') as HTMLElement | null;
@@ -1211,6 +1230,11 @@ export function createGameScreen(
     if (!isHumanTurn && pendingPowerTargetMode) {
       closePowerTargetStrip();
     }
+
+    const surgePct = Math.round(Math.max(0, Math.min(100, displayOwner.overdrive || 0)));
+    if (powerSurgeFillEl) powerSurgeFillEl.style.width = `${surgePct}%`;
+    if (powerSurgePctEl) powerSurgePctEl.textContent = `${surgePct}%`;
+    powerSurgeEl?.classList.toggle('is-full', surgePct >= 100);
 
     const showPass =
       active.type === 'HUMAN' &&
@@ -1497,6 +1521,15 @@ export function createGameScreen(
 
   events.on(GameEventType.OVERDRIVE_UPDATED, () => {
     updateStatsHud();
+    updatePowerDockUI();
+  });
+
+  events.on(GameEventType.POWER_SURGE, (data: { player?: Player; recharged?: number }) => {
+    audio.playSfx('boost');
+    haptic.success();
+    showTransientGameTip(t('powerSurgeToast', { name: data?.player?.name ?? '' }));
+    updatePowerDockUI();
+    updateGuardianDiceUI();
   });
 
   events.on(
@@ -1547,6 +1580,9 @@ export function createGameScreen(
       dice3D.setCanRoll(false);
       rollBtnEl.disabled = true;
       trayCardEl.classList.remove('can-roll');
+      if (data.actingPlayer?.type === 'HUMAN') {
+        storage.saveDailyMissions(incrementMissionProgress(storage.getDailyMissions(), 'FATALITY_1', 1));
+      }
       const loc = getLocalizedGuardian(data.guardian.id);
       const isRevenge = Boolean(data.isRevenge);
       const boardSize = Math.max(1, engine.getBoardModel().size || 720);

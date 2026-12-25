@@ -105,6 +105,8 @@ export class BoardScene extends Phaser.Scene {
   private previewDots: Phaser.GameObjects.GameObject[] = [];
   private reachableMarkers: Phaser.GameObjects.GameObject[] = [];
   private boardSize = 720;
+  /** Board-px of extra camera headroom above the board for top-row pieces. */
+  private static readonly TOP_PIECE_HEADROOM = 60;
   private cellSize = 48;
   private baseCameraZoom = 1;
   private isCompactViewport = false;
@@ -240,7 +242,10 @@ export class BoardScene extends Phaser.Scene {
     const height = this.scale.height;
     const isMobileViewport = width < 700 || (typeof window !== 'undefined' && window.innerWidth < 700);
     this.isCompactViewport = isMobileViewport;
-    const frameSpan = this.boardSize + (isMobileViewport ? 14 : 30);
+    // Top-row Guardian sprites (and their hop apex) rise above the board's top edge;
+    // reserve asymmetric headroom so the camera viewport never clips them.
+    const topHeadroom = BoardScene.TOP_PIECE_HEADROOM;
+    const frameSpan = this.boardSize + (isMobileViewport ? 14 : 30) + topHeadroom;
     const availW = Math.max(200, width - 2);
     const availH = Math.max(200, height - 2);
     const scale = Math.min(availW / frameSpan, availH / frameSpan);
@@ -248,7 +253,7 @@ export class BoardScene extends Phaser.Scene {
     this.baseCameraZoom = scale;
     if (!this.engine?.isInputBlocked()) {
       cam.setZoom(scale);
-      cam.centerOn(this.boardSize / 2, this.boardSize / 2);
+      cam.centerOn(this.boardSize / 2, this.boardSize / 2 - topHeadroom / 2);
     }
     this.pieceVisuals.forEach((visual) => {
       this.syncPieceHitArea(visual.container, visual.restScale);
@@ -312,6 +317,17 @@ export class BoardScene extends Phaser.Scene {
     }
 
     if (closestPiece) {
+      const visual = this.pieceVisuals.get(closestPiece.id);
+      if (visual) {
+        // 2.2: Immediate visual feedback on tap
+        visual.container.setScale(visual.restScale * 1.15);
+        this.tweens.add({
+          targets: visual.container,
+          scale: visual.restScale,
+          duration: 160,
+          ease: 'Back.easeOut',
+        });
+      }
       this.handlePieceClick(closestPiece);
     }
   }
@@ -1793,20 +1809,40 @@ export class BoardScene extends Phaser.Scene {
       KILL_TRAP: 0xf97316,
     };
     const accent = accents[effect];
-    const radius = this.cellSize * (mobile ? 0.43 : 0.37);
-    const pad = 6;
-    const size = Math.ceil((radius + pad) * 2);
+    const radius = this.cellSize * (mobile ? 0.5 : 0.4);
+    const pad = 7;
+    const ss = 2; // supersample then downscale for a crisp mobile badge
+    const logicalSize = Math.ceil((radius + pad) * 2);
+    const size = logicalSize * ss;
     const ox = size * 0.5;
     const oy = size * 0.5;
+    const R = radius * ss;
 
     const g = this.make.graphics({ x: 0, y: 0 }, false);
-    const plateBg = effect === 'KILL_TRAP' ? 0x240a08 : effect === 'FATALITY' ? 0x250814 : 0x091324;
-    g.fillStyle(plateBg, 0.96).fillCircle(ox, oy, radius);
-    g.lineStyle(mobile ? 2.2 : 2.6, accent, 0.98).strokeCircle(ox, oy, radius);
-    g.fillStyle(accent, effect === 'KILL_TRAP' ? 0.24 : 0.18).fillCircle(ox, oy, radius * 0.82);
-    g.lineStyle(1, effect === 'KILL_TRAP' ? 0xfde047 : 0xfff7dc, 0.62).strokeCircle(ox, oy, radius * 0.82);
-    g.fillStyle(0xffffff, 0.14).fillEllipse(ox, oy - radius * 0.36, radius * 1.15, radius * 0.42);
-    this.drawTerrainIconInto(g, effect, radius * (mobile ? 0.88 : 0.8), accent, ox, oy);
+
+    // Soft halo ring
+    g.lineStyle(2.2 * ss, accent, 0.3).strokeCircle(ox, oy, R * 1.03);
+
+    // Hexagonal rune badge (pointy top) with bevel
+    const hex: Phaser.Math.Vector2[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 3;
+      hex.push(new Phaser.Math.Vector2(ox + Math.cos(a) * R * 0.96, oy + Math.sin(a) * R * 0.96));
+    }
+    const plateBg = effect === 'KILL_TRAP' ? 0x2a0c08 : effect === 'FATALITY' ? 0x2a0a1c : 0x091324;
+    g.fillStyle(plateBg, 0.98).fillPoints(hex, true);
+    g.lineStyle(2.4 * ss, accent, 1).strokePoints(hex, true);
+
+    const inner = hex.map((pt) => new Phaser.Math.Vector2(ox + (pt.x - ox) * 0.78, oy + (pt.y - oy) * 0.78));
+    g.fillStyle(accent, 0.2).fillPoints(inner, true);
+    g.lineStyle(1.1 * ss, 0xfff7dc, 0.32).strokePoints(inner, true);
+
+    // Gloss highlight + corner studs
+    g.fillStyle(0xffffff, 0.12).fillEllipse(ox, oy - R * 0.42, R * 1.05, R * 0.4);
+    hex.forEach((pt) => g.fillStyle(accent, 0.95).fillCircle(pt.x, pt.y, 1.7 * ss));
+
+    this.drawTerrainIconInto(g, effect, R * (mobile ? 1.12 : 1.05), accent, ox, oy);
+
     g.generateTexture(key, size, size);
     g.destroy();
     return key;
@@ -1820,7 +1856,8 @@ export class BoardScene extends Phaser.Scene {
     const mobile = this.isCompactViewport;
     const x = (coord.gridX + 0.5) * this.cellSize;
     const y = (coord.gridY + 0.5) * this.cellSize;
-    const radius = this.cellSize * (mobile ? 0.43 : 0.37);
+    const radius = this.cellSize * (mobile ? 0.5 : 0.4);
+    const markerLogicalSize = Math.ceil((radius + 7) * 2);
     const accents: Record<GuardianTerrainEffect, number> = {
       BOOST: 0x34d399,
       SHIELD: 0x38bdf8,
@@ -1836,9 +1873,11 @@ export class BoardScene extends Phaser.Scene {
     const aura = this.add
       .image(0, 0, 'ludo-fx-aura')
       .setTint(accent)
-      .setDisplaySize(radius * 3.05, radius * 3.05)
+      .setDisplaySize(radius * 2.8, radius * 2.8)
       .setAlpha(mobile ? 0.42 : 0.34);
-    const chipSprite = this.add.image(0, 0, this.getTerrainMarkerTexture(effect, mobile));
+    const chipSprite = this.add
+      .image(0, 0, this.getTerrainMarkerTexture(effect, mobile))
+      .setDisplaySize(markerLogicalSize, markerLogicalSize);
     const hitArea = this.add.zone(0, 0, Math.max(this.cellSize * 1.15, mobile ? 32 : this.cellSize), this.cellSize * 1.15)
       .setInteractive({ useHandCursor: true });
     hitArea.on('pointerdown', () => {
@@ -1876,6 +1915,22 @@ export class BoardScene extends Phaser.Scene {
         this.tweens.add({ targets: chipSprite, angle: 360, duration: 4800, repeat: -1, ease: 'Linear' });
       } else if (effect === 'FATALITY') {
         this.tweens.add({ targets: chipSprite, scale: { from: 0.94, to: 1.1 }, duration: 680, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      }
+    } else {
+      // Mobile: a single cheap tween per rune keeps the badge alive without the aura workload.
+      const baseScale = chipSprite.scaleX;
+      const pulseMs = effect === 'FATALITY' ? 680 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 980 : 1650;
+      this.tweens.add({
+        targets: chipSprite,
+        scaleX: { from: baseScale * 0.97, to: baseScale * 1.05 },
+        scaleY: { from: baseScale * 0.97, to: baseScale * 1.05 },
+        duration: pulseMs,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      if (effect === 'PORTAL') {
+        this.tweens.add({ targets: chipSprite, angle: 360, duration: 4800, repeat: -1, ease: 'Linear' });
       }
     }
   }
@@ -3790,7 +3845,7 @@ export class BoardScene extends Phaser.Scene {
       Math.round(Math.min(1150, victoryDurationMs * 0.82)),
       () => {
         if (!this.activeFatalityAttackerId && this.cameras.main) {
-          this.cameras.main.pan(this.boardSize / 2, this.boardSize / 2, 240, 'Cubic.easeOut', true);
+          this.cameras.main.pan(this.boardSize / 2, this.boardSize / 2 - BoardScene.TOP_PIECE_HEADROOM / 2, 240, 'Cubic.easeOut', true);
           this.cameras.main.zoomTo(this.baseCameraZoom, 260, 'Cubic.easeOut', true);
         }
         if (visual.container.scene && visual.pieceId !== this.activeFatalityAttackerId) {
@@ -5194,7 +5249,7 @@ export class BoardScene extends Phaser.Scene {
 
     const cam = this.cameras.main;
     if (cam) {
-      cam.pan(this.boardSize / 2, this.boardSize / 2, 200, 'Cubic.easeOut', true);
+      cam.pan(this.boardSize / 2, this.boardSize / 2 - BoardScene.TOP_PIECE_HEADROOM / 2, 200, 'Cubic.easeOut', true);
       cam.zoomTo(this.baseCameraZoom, 220, 'Cubic.easeOut', true);
     }
 
@@ -5606,7 +5661,8 @@ export class BoardScene extends Phaser.Scene {
 
     const sampleCells = [3, 5, 8, 16, 21, 29, 34, 44];
     const mobile = this.isCompactViewport;
-    const radius = this.cellSize * (mobile ? 0.43 : 0.37);
+    const radius = this.cellSize * (mobile ? 0.5 : 0.4);
+    const markerLogicalSize = Math.ceil((radius + 7) * 2);
 
     effects.forEach((effect, idx) => {
       const cellIdx = selectedEffect === 'ALL' ? sampleCells[idx % sampleCells.length] : 22;
@@ -5621,7 +5677,9 @@ export class BoardScene extends Phaser.Scene {
         .setTint(accent)
         .setDisplaySize(radius * 3.05, radius * 3.05)
         .setAlpha(0.45);
-      const chipSprite = this.add.image(0, 0, this.getTerrainMarkerTexture(effect, mobile));
+      const chipSprite = this.add
+        .image(0, 0, this.getTerrainMarkerTexture(effect, mobile))
+        .setDisplaySize(markerLogicalSize, markerLogicalSize);
       chip.add([aura, chipSprite]);
       this.effectsLayer.add(chip);
       this.debugPreviewNodes.push(chip);

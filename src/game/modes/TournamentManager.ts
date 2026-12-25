@@ -1,9 +1,13 @@
 import { PlayerColor } from '../board/PieceState';
-import { PieceStyleId, normalizePieceStyleId } from '../board/PieceCatalog';
+import { PieceStyleId, PIECE_STYLES, normalizePieceStyleId } from '../board/PieceCatalog';
+import { pickRandomBotNames } from '../players/playerNames';
 import { Player, PlayerType } from '../players/Player';
 import { GameConfig, getDefaultGameConfig } from '../core/GameConfig';
 
 export type TournamentStage = 'ROUND_1' | 'SEMIFINAL' | 'FINAL';
+
+/** FRIENDS = local pass-and-play humans; BOTS = random opponents drawn every stage. */
+export type TournamentFormat = 'FRIENDS' | 'BOTS';
 
 export type TournamentStatus =
   | 'IN_PROGRESS'
@@ -19,6 +23,22 @@ export interface TournamentSeatTemplate {
   pieceStyle: PieceStyleId;
 }
 
+export interface TournamentBracketMatch {
+  round: TournamentStage;
+  /** Entrant indices into bracket.entrants (null = not decided yet). */
+  a: number | null;
+  b: number | null;
+  winner: number | null;
+}
+
+export interface TournamentBracket {
+  /** 8 entrants: index humanIndex is the human, the rest are bots. */
+  entrants: TournamentSeatTemplate[];
+  humanIndex: number;
+  /** 4 quarter-finals (ROUND_1), 2 semi-finals (SEMIFINAL), 1 final (FINAL). */
+  matches: TournamentBracketMatch[];
+}
+
 export interface TournamentState {
   schemaVersion: number;
   id: string;
@@ -26,6 +46,9 @@ export interface TournamentState {
   status: TournamentStatus;
   playerCount: 2 | 3 | 4;
   powersEnabled: boolean;
+  format?: TournamentFormat;
+  /** Fixed single-elimination bracket (BOTS Cup of 8). */
+  bracket?: TournamentBracket;
   secondChanceUsed: boolean;
   bonusFinalStartCharge: boolean;
   lastHumanRank: number | null;
@@ -53,14 +76,16 @@ export function createTournamentState(params: {
   playerCount: 2 | 3 | 4;
   seats: TournamentSeatTemplate[];
   powersEnabled?: boolean;
+  format?: TournamentFormat;
 }): TournamentState {
-  return {
+  const base: TournamentState = {
     schemaVersion: TOURNAMENT_SCHEMA_VERSION,
     id: `cup-${Date.now()}`,
     stage: 'ROUND_1',
     status: 'IN_PROGRESS',
     playerCount: params.playerCount,
     powersEnabled: Boolean(params.powersEnabled),
+    format: params.format,
     secondChanceUsed: false,
     bonusFinalStartCharge: false,
     lastHumanRank: null,
@@ -72,7 +97,198 @@ export function createTournamentState(params: {
     qualifiedBotNames: [],
     updatedAt: Date.now(),
   };
+  if (base.format === 'BOTS') {
+    const humanSeat = params.seats.find((seat) => seat.type === 'HUMAN') ?? params.seats[0];
+    if (humanSeat) return createBracketTournamentState(humanSeat, Boolean(params.powersEnabled));
+  }
+  return base;
 }
+
+function shuffleInPlace<T>(items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+/**
+ * BOTS cup: draw the whole 8-entrant bracket ONCE (you + 7 bots). Opponents never use the
+ * human's Guardian. Winners advance: the Semi-final opponent is the winner of the paired
+ * quarter-final, not a fresh draw.
+ */
+function createBracketTournamentState(
+  humanSeat: TournamentSeatTemplate,
+  powersEnabled: boolean
+): TournamentState {
+  const humanStyle = normalizePieceStyleId(humanSeat.pieceStyle);
+  const pool = TOURNAMENT_STYLE_POOL.filter((id) => id !== humanStyle);
+  const names = pickRandomBotNames(7, [humanSeat.name]);
+  const entrants: TournamentSeatTemplate[] = [
+    { color: PlayerColor.BLUE, name: humanSeat.name, type: 'HUMAN', pieceStyle: humanStyle },
+  ];
+  for (let i = 0; i < 7; i++) {
+    const style = pool[Math.floor(Math.random() * pool.length)] ?? pool[0] ?? humanStyle;
+    const type: PlayerType = i < 3 ? 'BOT_HARD' : 'BOT_NORMAL';
+    entrants.push({ color: PlayerColor.RED, name: names[i], type, pieceStyle: style });
+  }
+  const slots = shuffleInPlace([0, 1, 2, 3, 4, 5, 6, 7]);
+  const matches: TournamentBracketMatch[] = [];
+  for (let i = 0; i < 4; i++) {
+    matches.push({ round: 'ROUND_1', a: slots[i * 2], b: slots[i * 2 + 1], winner: null });
+  }
+  for (let i = 0; i < 2; i++) matches.push({ round: 'SEMIFINAL', a: null, b: null, winner: null });
+  matches.push({ round: 'FINAL', a: null, b: null, winner: null });
+
+  const humanMatch = matches.find((m) => m.a === 0 || m.b === 0) ?? matches[0];
+  const opponentIdx = humanMatch.a === 0 ? humanMatch.b : humanMatch.a;
+  const seats: TournamentSeatTemplate[] = [
+    { ...entrants[0], color: PlayerColor.BLUE },
+    { ...entrants[opponentIdx ?? 1], color: PlayerColor.GREEN },
+  ];
+
+  return {
+    schemaVersion: TOURNAMENT_SCHEMA_VERSION,
+    id: `cup-${Date.now()}`,
+    stage: 'ROUND_1',
+    status: 'IN_PROGRESS',
+    playerCount: 2,
+    powersEnabled,
+    format: 'BOTS',
+    bracket: { entrants, humanIndex: 0, matches },
+    secondChanceUsed: false,
+    bonusFinalStartCharge: false,
+    lastHumanRank: null,
+    lastStepsMissingToThrone: 0,
+    seats,
+    qualifiedBotNames: [],
+    updatedAt: Date.now(),
+  };
+}
+
+function fillBracketProgression(matches: TournamentBracketMatch[]): void {
+  if (matches[0].winner != null && matches[1].winner != null) {
+    matches[4].a = matches[0].winner;
+    matches[4].b = matches[1].winner;
+  }
+  if (matches[2].winner != null && matches[3].winner != null) {
+    matches[5].a = matches[2].winner;
+    matches[5].b = matches[3].winner;
+  }
+  if (matches[4].winner != null && matches[5].winner != null) {
+    matches[6].a = matches[4].winner;
+    matches[6].b = matches[5].winner;
+  }
+}
+
+function botWinWeight(type: PlayerType): number {
+  return type === 'BOT_HARD' ? 1.4 : type === 'BOT_NORMAL' ? 1 : 0.8;
+}
+
+function simulateBracketMatch(match: TournamentBracketMatch, entrants: TournamentSeatTemplate[]): void {
+  if (match.winner != null || match.a == null || match.b == null) return;
+  if (entrants[match.a].type === 'HUMAN' || entrants[match.b].type === 'HUMAN') return;
+  const wa = botWinWeight(entrants[match.a].type);
+  const wb = botWinWeight(entrants[match.b].type);
+  match.winner = Math.random() * (wa + wb) < wa ? match.a : match.b;
+}
+
+function resolveBracketMatchResult(
+  state: TournamentState,
+  sortedStandings: Player[],
+  humanPlayerId?: string
+): TournamentResolution {
+  const bracket = state.bracket as TournamentBracket;
+  const humanIdx = bracket.humanIndex;
+  const resolvedHumanIdx = sortedStandings.findIndex((p) =>
+    humanPlayerId ? p.id === humanPlayerId : p.type === 'HUMAN'
+  );
+  const humanRankIdx = resolvedHumanIdx >= 0 ? resolvedHumanIdx : 0;
+  const humanRank = humanRankIdx + 1;
+  const humanPlayer = sortedStandings[humanRankIdx];
+  const stepsMissing = computeStepsRemainingToThrone(humanPlayer);
+  const won = humanRank === 1;
+
+  const matches = bracket.matches.map((m) => ({ ...m }));
+  const currentIdx = matches.findIndex(
+    (m) => m.round === state.stage && (m.a === humanIdx || m.b === humanIdx) && m.winner == null
+  );
+  if (currentIdx >= 0) {
+    const current = matches[currentIdx];
+    current.winner = won ? humanIdx : current.a === humanIdx ? current.b : current.a;
+  }
+  for (const m of matches) {
+    if (m.round === state.stage) simulateBracketMatch(m, bracket.entrants);
+  }
+  fillBracketProgression(matches);
+
+  const updated: TournamentState = {
+    ...state,
+    bracket: { ...bracket, matches },
+    lastHumanRank: humanRank,
+    lastStepsMissingToThrone: humanRank === 1 ? 0 : stepsMissing,
+    updatedAt: Date.now(),
+  };
+
+  if (state.stage === 'FINAL') {
+    updated.status = won ? 'CHAMPION' : 'ELIMINATED';
+    return {
+      nextState: updated,
+      humanRank,
+      stepsMissingToThrone: updated.lastStepsMissingToThrone,
+      advanced: won,
+      canSecondChance: false,
+      isChampion: won,
+    };
+  }
+  if (won) {
+    updated.status = 'ADVANCE_READY';
+    return {
+      nextState: updated,
+      humanRank,
+      stepsMissingToThrone: updated.lastStepsMissingToThrone,
+      advanced: true,
+      canSecondChance: false,
+      isChampion: false,
+    };
+  }
+  updated.status = 'ELIMINATED';
+  return {
+    nextState: updated,
+    humanRank,
+    stepsMissingToThrone: updated.lastStepsMissingToThrone,
+    advanced: false,
+    canSecondChance: false,
+    isChampion: false,
+  };
+}
+
+function advanceBracketStage(state: TournamentState): TournamentState {
+  const next = getNextTournamentStage(state.stage);
+  if (!next) return state;
+  const bracket = state.bracket as TournamentBracket;
+  const humanIdx = bracket.humanIndex;
+  const nextMatch = bracket.matches.find(
+    (m) => m.round === next && (m.a === humanIdx || m.b === humanIdx)
+  );
+  if (!nextMatch) {
+    return { ...state, stage: next, status: 'IN_PROGRESS', updatedAt: Date.now() };
+  }
+  const opponentIdx = nextMatch.a === humanIdx ? nextMatch.b : nextMatch.a;
+  const humanSeat: TournamentSeatTemplate = { ...bracket.entrants[humanIdx], color: PlayerColor.BLUE };
+  const opponentSeat: TournamentSeatTemplate | null = opponentIdx != null
+    ? { ...bracket.entrants[opponentIdx], color: PlayerColor.GREEN }
+    : null;
+  return {
+    ...state,
+    stage: next,
+    status: 'IN_PROGRESS',
+    seats: opponentSeat ? [humanSeat, opponentSeat] : [humanSeat],
+    updatedAt: Date.now(),
+  };
+}
+
+const TOURNAMENT_STYLE_POOL: PieceStyleId[] = PIECE_STYLES.map((style) => style.id);
 
 /**
  * Computes exact remaining board/home steps for a player's pieces to reach the Center Throne.
@@ -114,6 +330,7 @@ export function resolveTournamentMatchResult(
   sortedStandings: Player[],
   humanPlayerId?: string
 ): TournamentResolution {
+  if (state.bracket) return resolveBracketMatchResult(state, sortedStandings, humanPlayerId);
   const resolvedHumanIdx = sortedStandings.findIndex((p) =>
     humanPlayerId ? p.id === humanPlayerId : p.type === 'HUMAN'
   );
@@ -177,6 +394,7 @@ export function resolveTournamentMatchResult(
 }
 
 export function advanceTournamentStage(state: TournamentState): TournamentState {
+  if (state.bracket) return advanceBracketStage(state);
   const next = getNextTournamentStage(state.stage);
   if (!next) return state;
   return {

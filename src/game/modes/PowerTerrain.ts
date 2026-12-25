@@ -39,8 +39,15 @@ export function getGuardianTerrainCells(color: PlayerColor): number[] {
   return GUARDIAN_TERRAIN_OFFSETS.map((offset) => (startIndex + offset) % 52);
 }
 
+/** At most this many lethal (FATALITY) runes may be active on the arena at once. */
+export const MAX_LETHAL_TERRAIN_MARKERS = 2;
+
+export function isLethalTerrainMarker(marker: Pick<GuardianTerrainMarker, 'ownerStyle' | 'runeIndex'>): boolean {
+  return getGuardianTerrainProfile(marker.ownerStyle, marker.runeIndex).effect === 'FATALITY';
+}
+
 export function createGuardianTerrainMarkers(players: Pick<Player, 'id' | 'color' | 'pieceStyle'>[]): GuardianTerrainMarker[] {
-  return players.flatMap((player) => getGuardianTerrainCells(player.color).map((cellIndex, runeIndex) => ({
+  const markers = players.flatMap((player) => getGuardianTerrainCells(player.color).map((cellIndex, runeIndex) => ({
     id: `${player.id}:rune:${runeIndex}`,
     cellIndex,
     ownerId: player.id,
@@ -48,6 +55,13 @@ export function createGuardianTerrainMarkers(players: Pick<Player, 'id' | 'color
     ownerStyle: player.pieceStyle,
     runeIndex,
   })));
+  // Deterministic cap (seat order): never more than MAX_LETHAL_TERRAIN_MARKERS lethal runes.
+  let lethal = 0;
+  return markers.filter((marker) => {
+    if (!isLethalTerrainMarker(marker)) return true;
+    lethal += 1;
+    return lethal <= MAX_LETHAL_TERRAIN_MARKERS;
+  });
 }
 
 /** The first rune remains the primary one used by compact debug fixtures. */

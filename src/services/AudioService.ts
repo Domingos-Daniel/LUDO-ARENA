@@ -2,6 +2,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { StorageService, UserSettings } from './StorageService';
 import { DICE_IMPACT_RATIO, getDiceRollDurationMs } from '../game/core/diceTiming';
 import { getRuntimeArenaPerformanceProfile } from '../game/core/ArenaPerformanceProfile';
+import { getAudioAssetPath, getAudioAssetVolume } from '../game/audio/AudioManifest';
 
 export type SoundEffect =
   | 'button'
@@ -60,6 +61,11 @@ export type SoundEffect =
   | 'powerSwap';
 
 export type MusicTheme = 'MENU' | 'ARENA';
+
+const MUSIC_ASSET_PATHS: Record<MusicTheme, string> = {
+  MENU: './assets/audio/music/menu-theme.ogg',
+  ARENA: './assets/audio/music/arena-theme.ogg',
+};
 
 // Driving 8-Bar (128-step x 16th note) Heroic Exotic Realms D-Minor / Phrygian Soundtrack
 const PROGRESSION_ROOTS_8 = [
@@ -272,6 +278,8 @@ export class AudioService {
   private musicFilter: BiquadFilterNode | null = null;
   private sfxBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private audioBufferCache: Map<string, AudioBuffer | null> = new Map();
+  private audioBufferLoads: Map<string, Promise<AudioBuffer | null>> = new Map();
   private lastSfxAtMs: Map<string, number> = new Map();
   private activeSfxVoices = 0;
   private activeChannel: SfxChannel = 'ui';
@@ -287,6 +295,9 @@ export class AudioService {
   private musicStep = 0;
   private nextNoteTime = 0;
   private arenaTempoScale = 1;
+  private musicBuffers: Partial<Record<MusicTheme, AudioBuffer>> = {};
+  private musicBufferLoading: Partial<Record<MusicTheme, boolean>> = {};
+  private musicSourceNode: AudioBufferSourceNode | null = null;
 
   public static getInstance(): AudioService {
     if (!AudioService.instance) {
@@ -305,6 +316,7 @@ export class AudioService {
 
       this.setupAudioGraph();
       this.installLifecycleListeners();
+      this.loadMusicAssets();
 
       if (this.ctx.state === 'suspended') {
         const resume = () => {
@@ -481,6 +493,16 @@ export class AudioService {
   public setArenaTempoScale(scale: number): void {
     const safe = Number.isFinite(scale) ? scale : 1;
     this.arenaTempoScale = Math.max(1, Math.min(1.18, safe));
+    this.applyMusicTempo();
+  }
+  private applyMusicTempo(): void {
+    if (this.musicSourceNode && this.currentTheme === 'ARENA') {
+      try {
+        this.musicSourceNode.playbackRate.value = this.arenaTempoScale;
+      } catch {
+        // ignore
+      }
+    }
   }
 
   public refreshMusicVolume(): void {
@@ -531,6 +553,13 @@ export class AudioService {
       return;
     }
 
+    // Prefer the real OGG track; fall back to the Web Audio sequencer while it loads.
+    if (this.musicBuffers[theme]) {
+      this.startMusicBuffer(theme);
+      return;
+    }
+    this.loadMusicAssets();
+
     this.stopMusic();
     this.isMusicPlaying = true;
     this.musicStep = 0;
@@ -541,10 +570,65 @@ export class AudioService {
     this.musicTimer = setInterval(() => this.scheduleLookaheadNotes(), 50);
   }
 
+  private loadMusicAssets(): void {
+    if (!this.ctx) return;
+    (Object.keys(MUSIC_ASSET_PATHS) as MusicTheme[]).forEach((theme) => {
+      if (this.musicBuffers[theme] || this.musicBufferLoading[theme]) return;
+      this.musicBufferLoading[theme] = true;
+      const ctx = this.ctx as AudioContext;
+      fetch(MUSIC_ASSET_PATHS[theme])
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then((data) => ctx.decodeAudioData(data.slice(0)))
+        .then((buf) => {
+          this.musicBuffers[theme] = buf;
+          this.musicBufferLoading[theme] = false;
+          if (this.isMusicPlaying && this.currentTheme === theme && !this.musicSourceNode && !this.isMusicMuted()) {
+            this.startMusicBuffer(theme);
+          }
+        })
+        .catch(() => {
+          this.musicBufferLoading[theme] = false;
+        });
+    });
+  }
+
+  private startMusicBuffer(theme: MusicTheme): void {
+    const ctx = this.ctx;
+    const buf = this.musicBuffers[theme];
+    if (!ctx || !buf || !this.musicFilter) return;
+    this.stopMusic();
+    this.currentTheme = theme;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.playbackRate.value = theme === 'ARENA' ? Math.max(0.85, Math.min(1.2, this.arenaTempoScale)) : 1;
+    src.connect(this.musicFilter);
+    src.start();
+    this.musicSourceNode = src;
+    this.isMusicPlaying = true;
+    this.refreshMusicVolume();
+  }
+
   public stopMusic(): void {
     if (this.musicTimer) {
       clearInterval(this.musicTimer);
       this.musicTimer = null;
+    }
+    if (this.musicSourceNode) {
+      try {
+        this.musicSourceNode.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        this.musicSourceNode.disconnect();
+      } catch {
+        // already disconnected
+      }
+      this.musicSourceNode = null;
     }
     this.isMusicPlaying = false;
   }
@@ -1013,6 +1097,25 @@ export class AudioService {
     const channel = getSfxChannel(effect);
     this.activeChannel = channel;
 
+    // Prefer the real OGG/MP3 asset once decoded; while loading or on failure fall back to synth.
+    const audioPath = getAudioAssetPath(effect, 'ogg');
+    if (audioPath) {
+      const cached = this.audioBufferCache.get(audioPath);
+      if (cached) {
+        if (this.canSpawnSfxVoice(channel === 'fanfare' || channel === 'fatality')) {
+          // Keep the dice tumble/impact locked to the visual roll at faster game speeds.
+          const rate = effect === 'diceRoll'
+            ? Math.max(0.75, Math.min(3, options.speedMultiplier ?? 1))
+            : 1;
+          this.playAudioBuffer(cached, getAudioAssetVolume(effect) * settings.sfxVolume, rate);
+        }
+        return;
+      }
+      if (!this.audioBufferCache.has(audioPath) && !this.audioBufferLoads.has(audioPath)) {
+        void this.loadAudioBuffer(audioPath);
+      }
+    }
+
     // Enforce clean voice-stealing & channel isolation so mobile WebAudio never collides or clips
     if (effect === 'diceRoll') {
       this.stopChannel('dice', 0.012);
@@ -1381,6 +1484,50 @@ export class AudioService {
     this.trackSfxNode(noise, nGain, [noise, filter, nGain]);
     noise.start(now);
     noise.stop(now + duration);
+  }
+
+  private loadAudioBuffer(path: string): Promise<AudioBuffer | null> {
+    const existing = this.audioBufferLoads.get(path);
+    if (existing) return existing;
+    const ctx = this.ctx;
+    if (!ctx) return Promise.resolve(null);
+    const pending = fetch(path)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((data) => ctx.decodeAudioData(data.slice(0)))
+      .then((decoded) => {
+        this.audioBufferCache.set(path, decoded);
+        return decoded;
+      })
+      .catch(() => {
+        // Remember the failure so we never re-fetch the same missing asset.
+        this.audioBufferCache.set(path, null);
+        return null;
+      })
+      .finally(() => {
+        this.audioBufferLoads.delete(path);
+      });
+    this.audioBufferLoads.set(path, pending);
+    return pending;
+  }
+
+  private playAudioBuffer(buffer: AudioBuffer, volume: number, playbackRate: number = 1): void {
+    if (!this.ctx) return;
+    try {
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+      if (playbackRate !== 1) source.playbackRate.setValueAtTime(playbackRate, this.ctx.currentTime);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(Math.max(0, Math.min(1, volume)), this.ctx.currentTime);
+      source.connect(gain);
+      gain.connect(this.getSfxTarget());
+      this.trackSfxNode(source, gain, [source, gain]);
+      source.start();
+    } catch {
+      // Ignore playback failures; synth fallback remains available on the next trigger.
+    }
   }
 }
 

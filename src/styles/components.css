@@ -236,6 +236,8 @@
 }
 
 .quick-toast.achievement-toast {
+  top: calc(var(--safe-top) + 60px);
+  bottom: auto;
   display: inline-flex;
   align-items: center;
   gap: 10px;

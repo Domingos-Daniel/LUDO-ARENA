@@ -4,7 +4,8 @@ export type OverdriveAction =
   | 'MOVE_STEP'
   | 'FINISH_PIECE'
   | 'CAPTURE'
-  | 'FATALITY_UNLEASHED';
+  | 'FATALITY_UNLEASHED'
+  | 'RUNE_TRIGGERED';
 
 export const OVERDRIVE_DELTAS: Record<OverdriveAction, number> = {
   ROLL: 9,
@@ -13,6 +14,7 @@ export const OVERDRIVE_DELTAS: Record<OverdriveAction, number> = {
   FINISH_PIECE: 22,
   CAPTURE: 34,
   FATALITY_UNLEASHED: -100,
+  RUNE_TRIGGERED: 12,
 };
 
 /**

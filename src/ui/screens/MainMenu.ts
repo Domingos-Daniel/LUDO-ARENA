@@ -16,6 +16,7 @@ import { createGuardianShowcaseCanvas, GuardianShowcaseController } from '../com
 import type { FatalityPreviewController } from '../components/FatalityPreviewCanvas';
 import { formatMatchDuration } from '../../game/core/SavedMatch';
 import type { GameModeType } from '../../game/core/GameConfig';
+import { getXpProgress } from '../../game/progression/PlayerProgression';
 
 const MUSIC_ON_SVG = `
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -50,17 +51,21 @@ export function createMainMenu(): HTMLElement {
       ? t('defaultPlayerName')
       : rawSavedName;
   const stats = storage.getStats();
+  const progression = storage.getProgression();
+  const xpInfo = getXpProgress(progression);
   let selectedStyle: PieceStyleId = normalizePieceStyleId(storage.getPieceStyle());
-  let selectedMode: GameModeType = 'Classic';
+  let selectedMode: GameModeType = (stats.lastPlayedMode as GameModeType) || 'Classic';
   const savedMatch = storage.getSavedMatch();
   const savedHuman = savedMatch
     ? savedMatch.players.find((p) => p.type === 'HUMAN') || savedMatch.players[0]
     : null;
   const savedHumanGuardian = savedHuman ? getLocalizedGuardian(savedHuman.pieceStyle) : null;
+  // Never cover the menu on entry: the resume card opens only from the "Retomar" shortcut.
+  const resumeModalClass = 'modal-backdrop';
   const savedMatchModalHtml =
     savedMatch && savedHuman && savedHumanGuardian
       ? `
-    <div class="modal-backdrop open" id="resume-match-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
+    <div class="${resumeModalClass}" id="resume-match-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
       <div class="modal-card resume-match-card">
         <button type="button" class="resume-close-btn" id="btn-close-resume-modal" aria-label="${t('close')}" title="${t('close')}">×</button>
         <div class="resume-match-header">
@@ -234,6 +239,12 @@ export function createMainMenu(): HTMLElement {
               }
             </div>
             <span class="user-level tabular-nums">${stats.gamesWon} ${t('winsShort')} · ${stats.gamesPlayed} ${t('matchesShort')}</span>
+            <span class="menu-xp">
+              <span class="menu-xp-label tabular-nums">${t('resultsLevelShort', { level: progression.level })}</span>
+              <span class="menu-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpInfo.percent}">
+                <span class="menu-xp-fill" style="width:${xpInfo.percent}%"></span>
+              </span>
+            </span>
           </div>
         </button>
 
@@ -584,6 +595,7 @@ export function createMainMenu(): HTMLElement {
   container.querySelector('#btn-play')?.addEventListener('click', () => {
     audio.playSfx('button');
     haptic.medium();
+    storage.saveStats({ lastPlayedMode: selectedMode });
     nav.navigate('PLAYER_SETUP', { mode: selectedMode });
   });
 

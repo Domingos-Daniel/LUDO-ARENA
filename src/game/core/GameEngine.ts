@@ -32,11 +32,13 @@ import {
   createGuardianTerrainMarkers,
   GuardianTerrainEffect,
   GuardianTerrainMarker,
+  getGuardianTerrainCells,
   getGuardianTerrainProfile,
   getPortalDestinationCell,
   getTerrainBoostSteps,
+  isLethalTerrainMarker,
+  MAX_LETHAL_TERRAIN_MARKERS,
 } from '../modes/PowerTerrain';
-import { RandomService } from '../../services/RandomService';
 import {
   getBotMoveDelayMs,
   getBotPreRollDelayMs,
@@ -1509,6 +1511,8 @@ export class GameEngine {
       outMeta.blockedByShield = blockedByShield;
     }
 
+    this.updatePlayerOverdrive(player, 'RUNE_TRIGGERED');
+
     this.events.emit(GameEventType.POWER_TERRAIN_TRIGGERED, {
       player,
       owner,
@@ -1538,6 +1542,12 @@ export class GameEngine {
     const canContinue = this.winManager.canContinueMatch(this.state.players, this.state.finishRankings);
 
     this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
+
+    // Set the winner-choice state BEFORE notifying listeners so any listener may call
+    // continueAfterWinner() synchronously and have it succeed.
+    this.waitingForWinnerChoice = canContinue;
+    this.state.phase = TurnPhase.TURN_END;
+
     this.events.emit(GameEventType.PLAYER_FINISHED, {
       player: winner,
       rank,
@@ -1546,15 +1556,9 @@ export class GameEngine {
       totalTurns: this.state.currentTurn,
     });
 
-    if (canContinue) {
-      // Pause turns until player chooses "Continuar sem <vencedor>" or "Ver Resultados"
-      this.waitingForWinnerChoice = true;
-      this.state.phase = TurnPhase.TURN_END;
-    } else {
+    if (!canContinue) {
       const champion =
         this.state.players.find((p) => p.id === this.state.finishRankings[0]) || winner;
-      this.waitingForWinnerChoice = false;
-      this.state.phase = TurnPhase.TURN_END;
       this.concludeTimeout = this.scheduleGameTimeout(() => {
         this.concludeTimeout = null;
         this.concludeGame(champion);
@@ -1875,6 +1879,14 @@ export class GameEngine {
     ));
     const respawned: GuardianTerrainMarker[] = [];
     dueMarkers.forEach((entry) => {
+      // Lethal rune cap: hold a FATALITY respawn until fewer than two are active.
+      if (isLethalTerrainMarker(entry.marker)) {
+        const activeLethal = this.activeTerrainMarkers.filter((m) => isLethalTerrainMarker(m)).length;
+        if (activeLethal >= MAX_LETHAL_TERRAIN_MARKERS) {
+          this.pendingTerrainRespawns.push({ ...entry, respawnRound: this.terrainRound + 1 });
+          return;
+        }
+      }
       const occupiedPowerCells = new Set(this.activeTerrainMarkers.map((marker) => marker.cellIndex));
       const availableCells = Array.from({ length: 52 }, (_, cellIndex) => cellIndex).filter((cellIndex) =>
         !SAFE_CELL_INDICES.includes(cellIndex) &&
@@ -1885,9 +1897,23 @@ export class GameEngine {
         this.pendingTerrainRespawns.push({ ...entry, respawnRound: this.terrainRound + 1 });
         return;
       }
-      const relocatedCells = availableCells.filter((cellIndex) => cellIndex !== entry.marker.cellIndex);
-      const candidateCells = relocatedCells.length > 0 ? relocatedCells : availableCells;
-      const marker = { ...entry.marker, cellIndex: RandomService.getInstance().pick(candidateCells) };
+      // Deterministic respawn: rotate inside the Guardian's own sector first, then a
+      // clockwise scan from the consumed cell. No random cell lottery.
+      const sectorCandidates = getGuardianTerrainCells(entry.marker.ownerColor).filter(
+        (cellIndex) => availableCells.includes(cellIndex) && cellIndex !== entry.marker.cellIndex
+      );
+      let respawnCell = sectorCandidates[0];
+      if (respawnCell === undefined) {
+        for (let step = 1; step <= 52; step++) {
+          const candidate = (entry.marker.cellIndex + step) % 52;
+          if (candidate !== entry.marker.cellIndex && availableCells.includes(candidate)) {
+            respawnCell = candidate;
+            break;
+          }
+        }
+      }
+      if (respawnCell === undefined) respawnCell = availableCells[0];
+      const marker = { ...entry.marker, cellIndex: respawnCell };
       this.activeTerrainMarkers.push(marker);
       respawned.push(marker);
     });
@@ -2314,12 +2340,43 @@ export class GameEngine {
   }
 
   private updatePlayerOverdrive(player: Player, action: OverdriveAction, amount: number = 1): void {
+    const before = player.overdrive;
     player.overdrive = applyOverdriveGain(player.overdrive, action, amount);
     this.events.emit(GameEventType.OVERDRIVE_UPDATED, {
       player,
       overdrive: player.overdrive,
       action,
     });
+    if (
+      this.config.mode === 'Power' &&
+      action !== 'FATALITY_UNLEASHED' &&
+      before < 100 &&
+      player.overdrive >= 100
+    ) {
+      this.triggerPowerSurge(player);
+    }
+  }
+
+  /**
+   * Power mode loop: a full Overdrive meter recharges every spent Guardian power and the
+   * Guardian Dice, then resets so the next surge has to be earned again.
+   */
+  private triggerPowerSurge(player: Player): void {
+    let recharged = 0;
+    for (const slot of player.powers || []) {
+      if (slot.charges < slot.maxCharges) {
+        slot.charges = slot.maxCharges;
+        recharged += 1;
+      }
+    }
+    if (player.guardianDiceCharges < 3) {
+      player.guardianDiceCharges = 3;
+      recharged += 1;
+    }
+    player.overdrive = 0;
+    this.events.emit(GameEventType.POWER_SURGE, { player, recharged });
+    this.events.emit(GameEventType.OVERDRIVE_UPDATED, { player, overdrive: 0, action: 'POWER_SURGE' });
+    this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
   }
 
   public isPowersEnabled(): boolean {
