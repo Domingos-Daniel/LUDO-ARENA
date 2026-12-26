@@ -22,14 +22,14 @@ export const AUDIO_MANIFEST: Record<string, AudioAsset> = {
   diceRoll: {
     ogg: 'sfx/dice-roll.ogg',
     mp3: 'sfx/dice-roll.mp3',
-    duration: 580,
-    volume: 0.92,
+    duration: 440,
+    volume: 0.94,
   },
   diceResult: {
     ogg: 'sfx/dice-result.ogg',
     mp3: 'sfx/dice-result.mp3',
-    duration: 460,
-    volume: 0.88,
+    duration: 240,
+    volume: 0.86,
   },
   pieceMove: {
     ogg: 'sfx/piece-move.ogg',

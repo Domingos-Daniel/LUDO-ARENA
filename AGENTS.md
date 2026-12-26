@@ -10,8 +10,9 @@ These instructions apply to the whole repository. Read `README.md` for player-fa
 - `src/phaser/scenes/BoardScene.ts` owns arena drawing, piece visuals, terrain markers, movement tweens and board-side VFX. It should reflect engine state rather than independently decide outcomes.
 - `src/ui/screens/GameScreen.ts` owns game HUD and controls, connects UI actions to the engine, and starts/stops the Phaser arena. Keep modal and timer cleanup tied to screen cleanup.
 - `src/game/fatality/FatalityDirector.ts` owns Fatality stage timing and callbacks. `src/ui/components/FatalityScreenFx.ts` owns screen-level Fatality visuals.
-- `src/game/modes/PowerCatalog.ts` defines selectable player powers. `src/game/modes/PowerTerrain.ts` defines rune layout, Guardian rune profiles and terrain helpers. Do not conflate the player power dock with track terrain markers.
+- `src/game/modes/PowerCatalog.ts` defines player powers (`DEFAULT_POWER_HAND`: `IMPULSE`, `MIST_SHIELD`, `YARD_MAGNET` used uniformly by all seats in Power mode without pre-match card/deck picking). `src/game/modes/PowerTerrain.ts` defines rune layout, Guardian rune profiles and terrain helpers. Do not conflate the player power dock with track terrain markers, and do not reintroduce card/deck selection UI.
 - `src/game/modes/TournamentManager.ts` owns tournament progression and persistence-facing tournament state.
+- `src/ui/screens/MainMenu.ts` renders the unified 5-mode segmented selector (`Classic`, `Quick`, `Power`, `Blitz`, `Tournament`) and live mode summary; keep every mode label single-line and accessible on phone viewports.
 - `src/services/I18nService.ts` holds localized UI copy. Update both `pt-BR` and `en-US` entries for new or changed user-facing strings.
 - `src/services/AudioService.ts` owns music/SFX and mobile audio lifecycle. `src/services/StorageService.ts` owns local settings and saved progress.
 

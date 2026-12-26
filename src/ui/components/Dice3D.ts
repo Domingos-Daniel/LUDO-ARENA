@@ -149,6 +149,32 @@ export class Dice3D {
     return this.currentValue;
   }
 
+  public snapTo(value: number): void {
+    const finalValue = Math.max(1, Math.min(6, Math.round(value)));
+    const baseAngles: Record<number, { x: number; y: number }> = {
+      1: { x: 0, y: 0 },
+      2: { x: 90, y: 0 },
+      3: { x: 0, y: -90 },
+      4: { x: 0, y: 90 },
+      5: { x: -90, y: 0 },
+      6: { x: 180, y: 0 },
+    };
+    this.clearPendingRoll();
+    this.isRolling = false;
+    this.currentValue = finalValue;
+    const target = baseAngles[finalValue] || { x: 0, y: 0 };
+    this.applyRotation(target.x, target.y, 0);
+    if (this.sceneEl) {
+      this.sceneEl.style.transform = '';
+      this.sceneEl.style.transition = '';
+    }
+    if (this.shadowEl) {
+      this.shadowEl.style.transform = '';
+      this.shadowEl.style.opacity = '';
+    }
+    this.wrapperEl?.setAttribute('aria-label', tr('diceFaceAria', { value: finalValue }));
+  }
+
   private clearPendingRoll(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -177,7 +203,12 @@ export class Dice3D {
    * True 3D gravity-arc toss synchronized with GameEngine via getDiceRollDurationMs().
    * Includes a wall-clock safety deadline so a single slow GPU frame never strands the die mid-air.
    */
-  public rollTo(targetValue: number, onComplete?: () => void, speedMultiplier: number = 1): void {
+  public rollTo(
+    targetValue: number,
+    onComplete?: () => void,
+    speedMultiplier: number = 1,
+    enableHaptics: boolean = true
+  ): void {
     this.clearPendingRoll();
     this.sceneEl.style.transform = '';
     this.sceneEl.style.transition = '';
@@ -195,7 +226,6 @@ export class Dice3D {
     const haptic = HapticService.getInstance();
 
     audio.playSfx('diceRoll', { speedMultiplier });
-    haptic.light();
 
     // Target Euler rotations that bring each face straight toward the camera
     const baseAngles: Record<number, { x: number; y: number }> = {
@@ -245,7 +275,7 @@ export class Dice3D {
       if (!impactTriggered) {
         impactTriggered = true;
         audio.playSfx('diceResult');
-        haptic.medium();
+        if (enableHaptics) haptic.light();
       }
       this.wrapperEl?.classList.remove('rolling');
       this.applyRotation(endX, endY, endZ);
@@ -308,7 +338,7 @@ export class Dice3D {
         if (!impactTriggered) {
           impactTriggered = true;
           audio.playSfx('diceResult');
-          haptic.medium();
+          if (enableHaptics) haptic.light();
         }
 
         const b = (t - impactRatio) / (1 - impactRatio);

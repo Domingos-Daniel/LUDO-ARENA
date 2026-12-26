@@ -5,7 +5,6 @@ import { createGameModeCard, GameModeInfo } from '../components/GameModeCard';
 import { getLocalizedGuardian, t } from '../../services/I18nService';
 import { StorageService } from '../../services/StorageService';
 import { createPlayer } from '../../game/players/Player';
-import { createBotPowerHand } from '../../game/modes/PowerCatalog';
 import {
   advanceTournamentStage,
   buildTournamentMatchConfig,
@@ -193,8 +192,7 @@ export function createModeSelect(): HTMLElement {
           storage.saveTournamentState(st);
         }
         const config = buildTournamentMatchConfig(st);
-        const humanHand = storage.getPowerHand();
-        const players = st.seats.map((seat, idx) =>
+        const players = st.seats.map((seat) =>
           createPlayer(
             `player-${seat.color.toLowerCase()}`,
             seat.name,
@@ -202,7 +200,7 @@ export function createModeSelect(): HTMLElement {
             seat.type,
             config.piecesPerPlayer,
             seat.pieceStyle,
-            seat.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
+            undefined
           )
         );
         nav.navigate('GAME', { config, players, forceReload: true });
@@ -221,6 +219,23 @@ export function createModeSelect(): HTMLElement {
       });
       modesList.appendChild(card);
     });
+
+    const activeMode = gameModes.find((m) => m.id === selectedModeId) || gameModes[0];
+    const summary = document.createElement('div');
+    summary.className = 'mode-selected-summary';
+    summary.id = 'mode-selected-summary';
+    summary.style.setProperty('--mode-accent', activeMode.accentColor);
+    summary.innerHTML = `
+      <div class="mode-selected-summary-icon" aria-hidden="true">${activeMode.iconSvg}</div>
+      <div class="mode-selected-summary-copy">
+        <div class="mode-selected-summary-head">
+          <strong>${activeMode.title}</strong>
+          ${activeMode.tag ? `<span>${activeMode.tag}</span>` : ''}
+        </div>
+        <p>${activeMode.description}</p>
+      </div>
+    `;
+    modesList.appendChild(summary);
   };
 
   renderCards();

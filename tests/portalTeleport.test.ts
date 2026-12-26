@@ -63,3 +63,28 @@ test('Shadow Oni piece teleported by a PORTAL rune remains on the board with val
 
   engine.destroy();
 });
+
+test('PORTAL rune never teleports a late-lap piece backwards across the board', () => {
+  const config = getDefaultGameConfig('Power', 4);
+  const red = createPlayer('p1', 'Red', PlayerColor.RED, 'HUMAN', 4, 'ONI');
+  const green = createPlayer('p2', 'Green', PlayerColor.GREEN, 'BOT_NORMAL', 4, 'WYRM');
+  const yellow = createPlayer('p3', 'Yellow', PlayerColor.YELLOW, 'BOT_NORMAL', 4, 'SCARAB');
+  const blue = createPlayer('p4', 'Blue', PlayerColor.BLUE, 'BOT_NORMAL', 4, 'PHOENIX');
+
+  const engine = new GameEngine(config, [red, green, yellow, blue]);
+  engine.start();
+
+  // Blue's Phoenix PORTAL sits at cell 49, which for Red is progress 49 (one step before Home Path)
+  const piece = red.pieces[0];
+  piece.state = PieceState.BOARD;
+  piece.boardPosition = 49;
+  piece.progress = 49;
+
+  (engine as any).resolveGuardianTerrain(red, piece, PieceState.BOARD, 49, true);
+
+  assert.equal(piece.state, PieceState.BOARD);
+  assert.ok(piece.progress >= 49 && piece.progress <= 50, `Red must stay near Home Path (>=49), got ${piece.progress}`);
+
+  engine.destroy();
+});
+

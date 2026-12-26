@@ -183,8 +183,6 @@ export function createPlayerSetup(
       </section>`
       }
 
-      ${mode === 'Power' ? `<p class="setup-power-terrain-note">${t('setupPowerTerrainHint')}</p>` : ''}
-
       <section class="setup-section">
         <label class="setup-section-title">${t('setupSeatsTitle')}</label>
         <div class="slots-container" id="slots-list"></div>
@@ -455,7 +453,9 @@ export function createPlayerSetup(
     if (event.target === guardianModal) closeGuardianPicker();
   });
   container.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !guardianModal.hidden) closeGuardianPicker();
+    if (event.key === 'Escape') {
+      if (!guardianModal.hidden) closeGuardianPicker();
+    }
   });
 
   countTabs.forEach((tab) => {

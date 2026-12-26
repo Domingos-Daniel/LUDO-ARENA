@@ -6,6 +6,12 @@ import { GameEventType } from '../src/game/core/GameEvents';
 import { createPlayer } from '../src/game/players/Player';
 import { PlayerColor } from '../src/game/board/PieceState';
 import {
+  ALL_POWER_IDS,
+  createBotPowerHand,
+  normalizePowerHand,
+} from '../src/game/modes/PowerCatalog';
+import { t, TranslationKey } from '../src/services/I18nService';
+import {
   createGuardianTerrainMarkers,
   getGuardianTerrainProfile,
   isLethalTerrainMarker,
@@ -134,4 +140,83 @@ test('Power rune respawn is deterministic (same sector rotation every time)', ()
   assert.ok(a.returnedCell !== undefined, 'the rune returned after 3 rounds');
   assert.notEqual(a.returnedCell, a.targetCell, 'respawn rotates to another cell');
   assert.equal(a.returnedCell, b.returnedCell, 'respawn is deterministic across identical matches');
+});
+
+test('Power Mode and Main Menu mode switcher i18n keys exist in pt-BR and en-US without card/deck copy', () => {
+  const keys: TranslationKey[] = [
+    'menuModeClassicMeta',
+    'menuModeQuickMeta',
+    'menuModePowerMeta',
+    'menuModeBlitzMeta',
+    'menuModeTournamentMeta',
+    'menuModeSelectHint',
+    'menuModesAllLabel',
+    'menuModeSummaryClassic',
+    'menuModeSummaryQuick',
+    'menuModeSummaryPower',
+    'menuModeSummaryBlitz',
+    'menuModeSummaryTournament',
+    'menuHelpPower',
+    'modePowerSub',
+    'modePowerDesc',
+    'setupPowerTerrainHint',
+    'powerDockLabel',
+    'powerLegendBtn',
+    'powerLegendTitle',
+    'powerLegendSub',
+    'powerLegendCardsHeading',
+    'powerLegendCardsSub',
+    'powerLegendRunesHeading',
+    'powerLegendRunesSub',
+  ];
+  for (const id of ALL_POWER_IDS) {
+    keys.push(`power${id}Name` as TranslationKey);
+    keys.push(`power${id}Short` as TranslationKey);
+    keys.push(`power${id}Desc` as TranslationKey);
+  }
+  const powerCopyKeys: TranslationKey[] = [
+    'menuModePowerMeta',
+    'menuModeSummaryPower',
+    'menuHelpPower',
+    'modePowerSub',
+    'modePowerDesc',
+    'setupPowerTerrainHint',
+    'powerDockLabel',
+    'powerLegendTitle',
+    'powerLegendSub',
+    'powerLegendCardsHeading',
+    'powerLegendCardsSub',
+  ];
+  for (const lang of ['pt-BR', 'en-US'] as const) {
+    for (const key of keys) {
+      const value = t(key, undefined, lang);
+      assert.ok(
+        value && value !== key && value.trim().length > 0,
+        `missing or empty translation [${lang}] ${key}`
+      );
+    }
+    for (const pk of powerCopyKeys) {
+      const value = t(pk, undefined, lang).toLowerCase();
+      assert.ok(
+        !/\b(carta|cartas|baralho|card|cards|deck)\b/.test(value),
+        `unexpected card/deck copy in [${lang}] ${pk}: ${value}`
+      );
+    }
+  }
+});
+
+test('createPlayer uses standardized 3-power hand [IMPULSE, MIST_SHIELD, YARD_MAGNET]; normalizePowerHand & createBotPowerHand remain valid', () => {
+  const player = createPlayer('p1', 'Você', PlayerColor.BLUE, 'HUMAN', 4, 'PHOENIX');
+  assert.deepEqual(
+    player.powers.map((s) => s.id),
+    ['IMPULSE', 'MIST_SHIELD', 'YARD_MAGNET']
+  );
+  assert.deepEqual(normalizePowerHand([]), ['IMPULSE', 'MIST_SHIELD', 'YARD_MAGNET']);
+  assert.deepEqual(normalizePowerHand(['SWAP', 'SWAP', 'WALL']), ['SWAP', 'WALL', 'IMPULSE']);
+  assert.equal(normalizePowerHand(['GUARDIAN_FURY', 'IMPULSE', 'WALL', 'SWAP']).length, 3);
+  for (let i = 0; i < 6; i++) {
+    const botHand = createBotPowerHand(i);
+    assert.equal(botHand.length, 3);
+    assert.ok(botHand.every((id) => ALL_POWER_IDS.includes(id)));
+  }
 });

@@ -1820,28 +1820,69 @@ export class BoardScene extends Phaser.Scene {
 
     const g = this.make.graphics({ x: 0, y: 0 }, false);
 
+    const isHazard =
+      effect === 'TRAP' || effect === 'POISON' || effect === 'KILL_TRAP' || effect === 'FATALITY';
+    const isPortal = effect === 'PORTAL';
+
     // Soft halo ring
-    g.lineStyle(2.2 * ss, accent, 0.3).strokeCircle(ox, oy, R * 1.03);
+    g.lineStyle(2 * ss, accent, isHazard ? 0.36 : 0.28).strokeCircle(ox, oy, R * 1.03);
 
-    // Hexagonal rune badge (pointy top) with bevel
-    const hex: Phaser.Math.Vector2[] = [];
-    for (let i = 0; i < 6; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI) / 3;
-      hex.push(new Phaser.Math.Vector2(ox + Math.cos(a) * R * 0.96, oy + Math.sin(a) * R * 0.96));
+    const plateBg =
+      effect === 'KILL_TRAP'
+        ? 0x2a0c08
+        : effect === 'FATALITY'
+          ? 0x2a0a1c
+          : effect === 'POISON'
+            ? 0x10220a
+            : effect === 'TRAP'
+              ? 0x240b0e
+              : isPortal
+                ? 0x160b2e
+                : 0x091324;
+
+    if (isPortal) {
+      // Circular vortex disc for Portals
+      g.fillStyle(plateBg, 0.98).fillCircle(ox, oy, R * 0.94);
+      g.lineStyle(2.4 * ss, accent, 1).strokeCircle(ox, oy, R * 0.94);
+      g.fillStyle(accent, 0.22).fillCircle(ox, oy, R * 0.72);
+      g.lineStyle(1.1 * ss, 0xf3e8ff, 0.42).strokeCircle(ox, oy, R * 0.72);
+      [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5].forEach((a) => {
+        g.fillStyle(0xf3e8ff, 0.9).fillCircle(ox + Math.cos(a) * R * 0.94, oy + Math.sin(a) * R * 0.94, 1.5 * ss);
+      });
+    } else if (isHazard) {
+      // Sharp warning diamond plate for Hazards (Trap, Poison, Lethal, Execution)
+      const diamond = [
+        new Phaser.Math.Vector2(ox, oy - R * 1.02),
+        new Phaser.Math.Vector2(ox + R * 1.02, oy),
+        new Phaser.Math.Vector2(ox, oy + R * 1.02),
+        new Phaser.Math.Vector2(ox - R * 1.02, oy),
+      ];
+      g.fillStyle(plateBg, 0.98).fillPoints(diamond, true);
+      g.lineStyle(2.5 * ss, accent, 1).strokePoints(diamond, true);
+      const innerDiamond = diamond.map(
+        (pt) => new Phaser.Math.Vector2(ox + (pt.x - ox) * 0.76, oy + (pt.y - oy) * 0.76)
+      );
+      g.fillStyle(accent, 0.22).fillPoints(innerDiamond, true);
+      g.lineStyle(1.1 * ss, 0xffe4e6, 0.34).strokePoints(innerDiamond, true);
+      diamond.forEach((pt) => g.fillStyle(accent, 0.98).fillCircle(pt.x, pt.y, 1.8 * ss));
+    } else {
+      // Hexagonal shield/buff badge for Boost, Shield, Wall
+      const hex: Phaser.Math.Vector2[] = [];
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 3;
+        hex.push(new Phaser.Math.Vector2(ox + Math.cos(a) * R * 0.96, oy + Math.sin(a) * R * 0.96));
+      }
+      g.fillStyle(plateBg, 0.98).fillPoints(hex, true);
+      g.lineStyle(2.4 * ss, accent, 1).strokePoints(hex, true);
+
+      const inner = hex.map((pt) => new Phaser.Math.Vector2(ox + (pt.x - ox) * 0.78, oy + (pt.y - oy) * 0.78));
+      g.fillStyle(accent, 0.2).fillPoints(inner, true);
+      g.lineStyle(1.1 * ss, 0xfff7dc, 0.34).strokePoints(inner, true);
+      g.fillStyle(0xffffff, 0.12).fillEllipse(ox, oy - R * 0.42, R * 1.05, R * 0.4);
+      hex.forEach((pt) => g.fillStyle(accent, 0.95).fillCircle(pt.x, pt.y, 1.6 * ss));
     }
-    const plateBg = effect === 'KILL_TRAP' ? 0x2a0c08 : effect === 'FATALITY' ? 0x2a0a1c : 0x091324;
-    g.fillStyle(plateBg, 0.98).fillPoints(hex, true);
-    g.lineStyle(2.4 * ss, accent, 1).strokePoints(hex, true);
 
-    const inner = hex.map((pt) => new Phaser.Math.Vector2(ox + (pt.x - ox) * 0.78, oy + (pt.y - oy) * 0.78));
-    g.fillStyle(accent, 0.2).fillPoints(inner, true);
-    g.lineStyle(1.1 * ss, 0xfff7dc, 0.32).strokePoints(inner, true);
-
-    // Gloss highlight + corner studs
-    g.fillStyle(0xffffff, 0.12).fillEllipse(ox, oy - R * 0.42, R * 1.05, R * 0.4);
-    hex.forEach((pt) => g.fillStyle(accent, 0.95).fillCircle(pt.x, pt.y, 1.7 * ss));
-
-    this.drawTerrainIconInto(g, effect, R * (mobile ? 1.12 : 1.05), accent, ox, oy);
+    this.drawTerrainIconInto(g, effect, R * (mobile ? 1.08 : 1.02), accent, ox, oy);
 
     g.generateTexture(key, size, size);
     g.destroy();
@@ -1874,7 +1915,7 @@ export class BoardScene extends Phaser.Scene {
       .image(0, 0, 'ludo-fx-aura')
       .setTint(accent)
       .setDisplaySize(radius * 2.8, radius * 2.8)
-      .setAlpha(mobile ? 0.42 : 0.34);
+      .setAlpha(mobile ? 0.36 : 0.3);
     const chipSprite = this.add
       .image(0, 0, this.getTerrainMarkerTexture(effect, mobile))
       .setDisplaySize(markerLogicalSize, markerLogicalSize);
@@ -1891,47 +1932,25 @@ export class BoardScene extends Phaser.Scene {
     this.boardLayer.add(container);
     this.terrainMarkerVisuals.set(markerData.id, { container, cellIndex: markerData.cellIndex });
     if (animateSpawn) {
-      container.setAlpha(0).setScale(0.35);
-      this.tweens.add({ targets: container, alpha: 1, scale: 1, duration: 440, ease: 'Back.easeOut' });
+      container.setAlpha(0).setScale(0.45);
+      this.tweens.add({ targets: container, alpha: 1, scale: 1, duration: 380, ease: 'Back.easeOut' });
       this.spawnPowerRingPulse(x, y, accent);
       AudioService.getInstance().playSfx('powerUse');
-      HapticService.getInstance().light();
     }
 
-    if (this.perfProfile.pulseTerrainMarkers) {
-      const duration = effect === 'FATALITY' ? 680 : effect === 'PORTAL' ? 1450 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 980 : 1650;
-      const baseScale = aura.scaleX;
+    // Keep terrain markers visually calm so the arena never trembles; only portals rotate slowly
+    // and desktop lethal runes gently breathe in opacity.
+    if (effect === 'PORTAL') {
+      this.tweens.add({ targets: chipSprite, angle: 360, duration: 6400, repeat: -1, ease: 'Linear' });
+    } else if (this.perfProfile.pulseTerrainMarkers && effect === 'FATALITY') {
       this.tweens.add({
         targets: aura,
-        alpha: { from: effect === 'FATALITY' ? 0.25 : 0.16, to: effect === 'FATALITY' ? 0.62 : 0.42 },
-        scaleX: { from: baseScale * 0.88, to: baseScale * 1.08 },
-        scaleY: { from: baseScale * 0.88, to: baseScale * 1.08 },
-        duration,
+        alpha: { from: 0.24, to: 0.48 },
+        duration: 1200,
         yoyo: true,
         repeat: -1,
         ease: 'Sine.easeInOut',
       });
-      if (effect === 'PORTAL') {
-        this.tweens.add({ targets: chipSprite, angle: 360, duration: 4800, repeat: -1, ease: 'Linear' });
-      } else if (effect === 'FATALITY') {
-        this.tweens.add({ targets: chipSprite, scale: { from: 0.94, to: 1.1 }, duration: 680, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-      }
-    } else {
-      // Mobile: a single cheap tween per rune keeps the badge alive without the aura workload.
-      const baseScale = chipSprite.scaleX;
-      const pulseMs = effect === 'FATALITY' ? 680 : effect === 'TRAP' || effect === 'KILL_TRAP' ? 980 : 1650;
-      this.tweens.add({
-        targets: chipSprite,
-        scaleX: { from: baseScale * 0.97, to: baseScale * 1.05 },
-        scaleY: { from: baseScale * 0.97, to: baseScale * 1.05 },
-        duration: pulseMs,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
-      if (effect === 'PORTAL') {
-        this.tweens.add({ targets: chipSprite, angle: 360, duration: 4800, repeat: -1, ease: 'Linear' });
-      }
     }
   }
 
@@ -2553,20 +2572,68 @@ export class BoardScene extends Phaser.Scene {
     const targetPixel = this.engine.getMoveTargetPixel(piece.id);
     if (!targetPixel) return;
 
-    const ring = this.add.circle(targetPixel.x, targetPixel.y, 18, 0xd4af37, 0.22);
-    ring.setStrokeStyle(2.8, 0xf7e396, 0.98);
+    let ringFill = 0xd4af37;
+    let ringStroke = 0xf7e396;
+    let terrainTag: { label: string; color: string; bg: string } | null = null;
+
+    if (this.engine.isGuardianTerrainEnabled()) {
+      const marker = this.engine.getActiveGuardianTerrainMarkers().find((m) => {
+        const coord = MAIN_PATH_GRID_COORDS[m.cellIndex];
+        if (!coord) return false;
+        const mx = (coord.gridX + 0.5) * this.cellSize;
+        const my = (coord.gridY + 0.5) * this.cellSize;
+        return Math.hypot(mx - targetPixel.x, my - targetPixel.y) <= 2.5;
+      });
+      if (marker) {
+        const effect = getGuardianTerrainProfile(marker.ownerStyle, marker.runeIndex).effect;
+        const effectName = t(`powerTerrainName${effect}` as Parameters<typeof t>[0]);
+        if (effect === 'FATALITY' || effect === 'TRAP' || effect === 'POISON' || effect === 'KILL_TRAP') {
+          ringFill = 0xef4444;
+          ringStroke = 0xfca5a5;
+          terrainTag = { label: `⚠ ${effectName}`, color: '#fecaca', bg: '#450a0a' };
+        } else if (effect === 'PORTAL') {
+          ringFill = 0xa855f7;
+          ringStroke = 0xe9d5ff;
+          terrainTag = { label: effectName, color: '#f3e8ff', bg: '#2e1065' };
+        } else {
+          ringFill = effect === 'SHIELD' ? 0x0ea5e9 : effect === 'WALL' ? 0xeab308 : 0x10b981;
+          ringStroke = effect === 'SHIELD' ? 0xbae6fd : effect === 'WALL' ? 0xfef08a : 0xa7f3d0;
+          terrainTag = { label: effectName, color: '#ecfdf5', bg: '#064e3b' };
+        }
+      }
+    }
+
+    const ring = this.add.circle(targetPixel.x, targetPixel.y, 18, ringFill, 0.24);
+    ring.setStrokeStyle(2.8, ringStroke, 0.98);
     this.effectsLayer.add(ring);
     this.previewDots.push(ring);
 
     this.tweens.add({
       targets: ring,
-      scaleX: 1.15,
-      scaleY: 1.15,
+      scaleX: 1.07,
+      scaleY: 1.07,
       yoyo: true,
       repeat: -1,
-      duration: 420,
+      duration: 680,
       ease: 'Sine.easeInOut',
     });
+
+    if (terrainTag) {
+      const tagY = targetPixel.y > 42 ? targetPixel.y - 26 : targetPixel.y + 26;
+      const clampedX = Math.max(48, Math.min(this.boardSize - 48, targetPixel.x));
+      const tag = this.add
+        .text(clampedX, tagY, terrainTag.label, {
+          fontSize: this.isCompactViewport ? '12px' : '11px',
+          fontFamily: 'Inter, system-ui, sans-serif',
+          fontStyle: 'bold',
+          color: terrainTag.color,
+          backgroundColor: terrainTag.bg,
+          padding: { x: 6, y: 2 },
+        })
+        .setOrigin(0.5);
+      this.effectsLayer.add(tag);
+      this.previewDots.push(tag);
+    }
   }
 
   private handlePieceClick(piece: PieceModel): void {
@@ -2782,6 +2849,14 @@ export class BoardScene extends Phaser.Scene {
       const chainDepth = Math.max(0, Number(data.chainDepth) || 0);
       const chainOffsetY = Math.min(chainDepth, 3) * 26;
 
+      const isHumanTerrainAffected = (pieceCandidate?: PieceModel): boolean => {
+        if (!pieceCandidate) return false;
+        const owner = this.engine
+          .getState()
+          .players.find((p) => p.pieces.some((pc) => pc.id === pieceCandidate.id));
+        return owner?.type === 'HUMAN';
+      };
+
       if (data.blockedByShield) {
         const shieldedPiece = data.shieldBlockedPiece as PieceModel | undefined;
         const allPieces = this.engine.getState().players.flatMap((candidate) => candidate.pieces);
@@ -2792,7 +2867,9 @@ export class BoardScene extends Phaser.Scene {
         const blockedY = blockedPosition?.y ?? y;
         const effectName = t(`powerTerrainName${data.effect}` as Parameters<typeof t>[0]);
         AudioService.getInstance().playSfx('powerShieldBlock');
-        HapticService.getInstance().medium();
+        if (isHumanTerrainAffected(shieldedPiece) || this.engine.getActivePlayer()?.type === 'HUMAN') {
+          HapticService.getInstance().medium();
+        }
         this.spawnPowerRingPulse(blockedX, blockedY, 0x38bdf8);
         this.spawnPowerTerrainVfx('SHIELD', blockedX, blockedY, 0x38bdf8);
         this.spawnPowerCallout(
@@ -2819,7 +2896,9 @@ export class BoardScene extends Phaser.Scene {
               : 'powerUse'
           );
         }
-        HapticService.getInstance().medium();
+        if (isHumanTerrainAffected(data.piece)) {
+          HapticService.getInstance().medium();
+        }
         this.spawnPowerRingPulse(x, y, profile.accent);
         this.spawnPowerTerrainVfx(data.effect, x, y, profile.accent);
         this.spawnPowerCallout(
@@ -3010,7 +3089,11 @@ export class BoardScene extends Phaser.Scene {
         const audio = AudioService.getInstance();
         const haptic = HapticService.getInstance();
         audio.playSfx(data.powerId === 'SWAP' ? 'powerSwap' : 'powerUse');
-        haptic.medium();
+        const isHumanCaster =
+          this.engine.getState().players.find((p) => p.id === data.player.id)?.type === 'HUMAN';
+        if (isHumanCaster) {
+          haptic.medium();
+        }
 
         const def = POWER_CATALOG[data.powerId];
         const accentHex = def?.accentHex ?? 0xfacc15;
@@ -3054,7 +3137,12 @@ export class BoardScene extends Phaser.Scene {
           return;
         }
         AudioService.getInstance().playSfx('powerShieldBlock');
-        HapticService.getInstance().medium();
+        const shieldedOwner = data.piece
+          ? this.engine.getState().players.find((p) => p.pieces.some((pc) => pc.id === data.piece!.id))
+          : undefined;
+        if (shieldedOwner?.type === 'HUMAN' || this.engine.getActivePlayer()?.type === 'HUMAN') {
+          HapticService.getInstance().medium();
+        }
         const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
         let x = this.boardSize / 2;
         let y = this.boardSize / 2;
@@ -3384,12 +3472,12 @@ export class BoardScene extends Phaser.Scene {
 
         this.tweens.add({
           targets: visual.container,
-          y: natural.y - 6,
-          scaleX: natural.scale * 1.08,
-          scaleY: natural.scale * 1.08,
+          y: natural.y - 3.5,
+          scaleX: natural.scale * 1.04,
+          scaleY: natural.scale * 1.04,
           yoyo: true,
           repeat: -1,
-          duration: 420,
+          duration: 720,
           ease: 'Sine.easeInOut',
         });
 
@@ -3410,12 +3498,12 @@ export class BoardScene extends Phaser.Scene {
             if (!isLite) {
               this.tweens.add({
                 targets: [tileHighlight, targetRing],
-                alpha: 0.72,
-                scaleX: 1.09,
-                scaleY: 1.09,
+                alpha: 0.78,
+                scaleX: 1.05,
+                scaleY: 1.05,
                 yoyo: true,
                 repeat: -1,
-                duration: 480,
+                duration: 760,
                 ease: 'Sine.easeInOut',
               });
             }
@@ -3622,9 +3710,12 @@ export class BoardScene extends Phaser.Scene {
     let facingSegment = -1;
     let lastTrailAt = -Infinity;
 
+    const isHumanMover =
+      this.engine.getState().players.find((p) => p.pieces.some((pc) => pc.id === pieceId))?.type === 'HUMAN';
+
     if (isBaseExit) {
       this.spawnEntryBurst(startX, startY, pal.accentHex, false);
-      haptic.medium();
+      if (isHumanMover) haptic.light();
     }
     // One movement cue for 2+ cell runs; 1-step hops let pieceLand/safeTile speak cleanly without overlap.
     if (steps.length > 1) {
@@ -3648,9 +3739,6 @@ export class BoardScene extends Phaser.Scene {
           }
         }
       }
-      // One landing pulse keeps the mobile feedback clean instead of vibrating
-      // once for every cell crossed during a continuous move.
-      if (isLastStep && !isBaseExit) haptic.light();
     };
 
     await new Promise<void>((resolve) => {
@@ -3883,8 +3971,10 @@ export class BoardScene extends Phaser.Scene {
       ? this.engine.getBoardModel().getPiecePixelPosition(finishedModel, allPieces)
       : { x: cx, y: cy + 49, scale: 0.72 };
 
+    const isHumanFinisher =
+      this.engine.getState().players.find((p) => p.pieces.some((pc) => pc.id === visual.pieceId))?.type === 'HUMAN';
     audio.playSfx((manifest.animations.victoryCenter.sfxKey as SoundEffect) || 'victory');
-    haptic.success();
+    if (isHumanFinisher) haptic.success();
 
     this.reparentToLayer(visual.container, this.piecesLayer);
     visual.teamBase.setAlpha(0).setVisible(false);
@@ -4287,14 +4377,20 @@ export class BoardScene extends Phaser.Scene {
     const ix = impactCoord ? impactCoord.x : victimVisual.container.x;
     const iy = impactCoord ? impactCoord.y : victimVisual.container.y;
 
-    AudioService.getInstance().playSfx('capture');
-    HapticService.getInstance().medium();
-    this.spawnRadialBurst(ix, iy, 12, [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff], 80, this.engine.getEffectiveSpeedMultiplier());
-
     const piece = this.engine
       .getState()
       .players.flatMap((p) => p.pieces)
       .find((p) => p.id === capturedPieceId);
+    const victimOwner = piece
+      ? this.engine.getState().players.find((p) => p.pieces.some((pc) => pc.id === piece.id))
+      : undefined;
+    const activeIsHuman = this.engine.getActivePlayer()?.type === 'HUMAN';
+    AudioService.getInstance().playSfx('capture');
+    if (activeIsHuman || victimOwner?.type === 'HUMAN') {
+      HapticService.getInstance().medium();
+    }
+    this.spawnRadialBurst(ix, iy, 12, [guardian.corPrimariaHex, guardian.corSecundariaHex, 0xffffff], 80, this.engine.getEffectiveSpeedMultiplier());
+
     if (!piece) return;
 
     const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
@@ -4508,17 +4604,13 @@ export class BoardScene extends Phaser.Scene {
     }
 
     // Resume full fatality sprite strip + strike VFX right after hitstop freeze
+    const activeIsHuman = this.engine.getActivePlayer()?.type === 'HUMAN';
+    const victimIsHuman =
+      this.engine.getState().players.find((p) => p.pieces.some((pc) => pc.id === capturedPiece.id))?.type === 'HUMAN';
     const hitstopTimer = this.time.delayedCall(sequence.hitstopMs, () => {
       audio.playSfx(guardian.sfxKey as SoundEffect, { speedMultiplier: speed });
-      haptic.heavy();
-      if (cam) {
-        const shakeIntensity = sequence.reduced
-          ? guardian.cameraPreset.shakeIntensity * 0.4
-          : guardian.cameraPreset.shakeIntensity;
-        cam.shake(
-          Math.round(guardian.cameraPreset.shakeDurationMs / speed),
-          shakeIntensity
-        );
+      if (activeIsHuman || victimIsHuman) {
+        haptic.heavy();
       }
 
       // Attacker full normalized fatality sheet animation + dynamic strike motion
@@ -4689,14 +4781,14 @@ export class BoardScene extends Phaser.Scene {
     const beats = GUARDIAN_FATALITY_BEATS[gid];
     const cam = this.cameras.main;
 
-    // Victim flinches & trembles violently during the showdown before climax blast
+    // Subtle tension tremor on victim before climax impact
     this.tweens.add({
       targets: victimVisual.pawnBody,
-      x: 6,
-      angle: 6,
+      x: 3.5,
+      angle: 3.5,
       yoyo: true,
-      repeat: Math.max(6, Math.floor(totalActionMs / 95)),
-      duration: Math.max(38, Math.round(48 / speed)),
+      repeat: Math.max(4, Math.floor(totalActionMs / 130)),
+      duration: Math.max(55, Math.round(70 / speed)),
     });
 
     // Walk through all 6 beats sequentially using normalized durationRatio
@@ -4711,8 +4803,11 @@ export class BoardScene extends Phaser.Scene {
         this.applyFatalityBeatTexture(attackerVisual, gid, beat, normH);
         this.faceTarget(attackerVisual, targetVictimX);
 
-        if (beat.shake && cam) {
-          cam.shake(Math.round(Math.min(480, beatDurMs * 1.1) / speed), beat.shake);
+        if (beat.fxCue === 'impact' && beat.shake && cam) {
+          cam.shake(
+            Math.round(Math.min(210, beatDurMs * 0.65) / speed),
+            Math.min(0.0065, beat.shake)
+          );
         }
 
         // Reactive victim flinch, recoil squash, diagonal slash flash & impact launch on heavy beats
@@ -5615,7 +5710,7 @@ export class BoardScene extends Phaser.Scene {
     const center = this.boardSize / 2;
     const colors = [0xf4da7e, 0xd4af37, pal.accentHex, 0xffffff, 0x22c55e, 0xe63946, 0x3b82f6];
 
-    this.cameras.main.shake(320, 0.01);
+    this.cameras.main.shake(180, 0.004);
 
     const origins = [
       { x: center, y: center, delay: 0 },

@@ -1398,12 +1398,29 @@ export class GameEngine {
       piece.frozen = true;
       piece.frozenUntilTurn = this.state.currentTurn + this.state.players.length;
     } else if (effect === 'PORTAL') {
+      const startIndex = COLOR_PATHS[piece.color].startIndex;
+      const currentProgress = (targetPosition - startIndex + 52) % 52;
       const portalCells = [targetPosition, ...this.activeTerrainMarkers
         .filter((candidate) => getGuardianTerrainProfile(candidate.ownerStyle, candidate.runeIndex).effect === 'PORTAL')
         .map((candidate) => candidate.cellIndex)];
-      const destination = getPortalDestinationCell(targetPosition, portalCells) ?? (targetPosition + 26) % 52;
+      const forwardPortals = [...new Set(portalCells)]
+        .filter((cell) => cell !== targetPosition)
+        .map((cell) => ({ cell, progress: (cell - startIndex + 52) % 52 }))
+        .filter((entry) => entry.progress > currentProgress && entry.progress <= 50)
+        .sort((a, b) => a.progress - b.progress);
+      const cycleCandidate = getPortalDestinationCell(targetPosition, portalCells);
+      const cycleProgress = cycleCandidate !== null ? (cycleCandidate - startIndex + 52) % 52 : -1;
+      let destination: number;
+      if (cycleCandidate !== null && cycleProgress > currentProgress && cycleProgress <= 50) {
+        destination = cycleCandidate;
+      } else if (forwardPortals.length > 0) {
+        destination = forwardPortals[0].cell;
+      } else {
+        const nextProgress = Math.min(50, currentProgress + 8);
+        destination = (startIndex + (nextProgress > currentProgress ? nextProgress : currentProgress)) % 52;
+      }
       piece.boardPosition = destination;
-      piece.progress = (destination - COLOR_PATHS[piece.color].startIndex + 52) % 52;
+      piece.progress = (destination - startIndex + 52) % 52;
       resolveTerrainLandingOccupancy(fromPosition, destination);
     } else if (effect === 'FATALITY') {
       const distanceToRune = (rivalPiece: PieceModel) => Math.min(

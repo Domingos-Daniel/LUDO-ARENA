@@ -22,23 +22,18 @@ The arena includes animated Guardian pieces, a 3D-style die, capture and Fatalit
 
 ## Power mode
 
-Power mode has two related systems:
+Power mode combines Ludo's normal rules with two standardized, complementary systems — no pre-match card selection or deck-building required:
 
-1. **Player powers**, selected for each player and shown in the power dock.
-2. **Guardian terrain runes**, placed on the track and resolved when a piece lands on them.
+1. **Fixed Player Power Dock (3 Powers):** Every player begins every Power match with the same balanced trio of active tactical powers (`DEFAULT_POWER_HAND` in `src/game/modes/PowerCatalog.ts`):
+   - **Impulse (+2):** adds 2 track spaces to the current die result before rolling or during piece selection.
+   - **Mist Shield:** arms a protective aura that absorbs one hostile capture, trap, poison, or terrain Fatality before being consumed.
+   - **Yard Magnet:** deploys a reserve piece from the yard without needing a 6, subject to target/safety rules.
+   Each power starts with `1/1` charge (max 1 active power per turn). Reaching **100% Overdrive Charge** triggers **Power Surge**, automatically refilling spent powers and Guardian Dice charges.
+2. **Guardian Terrain Runes:** Elemental runes (`BOOST`, `SHIELD`, `WALL`, `TRAP`, `POISON`, `PORTAL`, and capped `FATALITY` runes) placed along the track based on each seat's Guardian profile. Runes trigger automatically when landed on, are consumed on activation, and respawn deterministically after three rounds.
 
-Player powers currently include:
+Landing on a rune resolves its effect after an ordinary capture at that destination; Impulse uses the final landing cell for both capture and terrain resolution. A shield blocks one eligible hostile effect. A wall blocks a capture without consuming a shield that is also present.
 
-- **Impulse:** adds two track spaces to the current die result. It can be used before rolling or during piece selection.
-- **Wall:** protects a selected piece from passage and capture until the owner's next turn begins.
-- **Mist Shield:** absorbs one hostile capture, trap, poison or terrain Fatality, then is consumed.
-- **Swap:** exchanges an eligible own piece with an eligible rival piece.
-- **Yard Magnet:** deploys a reserve piece without requiring a six, subject to its target rules.
-- **Guardian Fury:** arms a stronger Guardian Fatality for a later capture.
-
-Terrain effects include Boost, Shield, Wall, Trap, Poison, Portal and Fatality. Runes are consumed on activation and can respawn after three rounds. Landing on a rune resolves its effect after an ordinary capture at that destination; Impulse uses the final landing cell for both capture and terrain resolution. A shield blocks one eligible hostile effect. A wall blocks a capture without consuming a shield that is also present.
-
-The rules and rune placement are defined in `src/game/modes/PowerCatalog.ts`, `src/game/modes/PowerTerrain.ts` and `src/game/core/GameEngine.ts`. Keep the concise user-facing explanations in both supported locales in `src/services/I18nService.ts`.
+The rules, power definitions, and rune layout are defined in `src/game/modes/PowerCatalog.ts`, `src/game/modes/PowerTerrain.ts` and `src/game/core/GameEngine.ts`. Keep the concise user-facing explanations in both supported locales in `src/services/I18nService.ts`.
 
 ## Requirements
 
