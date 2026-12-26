@@ -1148,7 +1148,31 @@ export class GameEngine {
         this.state.players
       );
 
-      if (captureResult.shieldBlocks.length > 0) {
+      if (captureResult.shieldBlocks.length > 0 && !captureResult.hasCaptured) {
+        const bounceCell = this.findSafeBounceCell(
+          activePlayer.id,
+          evaluation.targetBoardPosition,
+          -1
+        );
+        const startIdx = COLOR_PATHS[piece.color].startIndex;
+        const bouncedProgress = (bounceCell - startIdx + 52) % 52;
+        this.captureTimeout = this.scheduleGameTimeout(() => {
+          if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
+          piece.boardPosition = bounceCell;
+          piece.progress = bouncedProgress;
+          captureResult.shieldBlocks.forEach((blk) => {
+            this.events.emit(GameEventType.SHIELD_CONSUMED, {
+              actingPlayer: activePlayer,
+              victimPlayer: blk.player,
+              piece: blk.piece,
+              boardPosition: evaluation.targetBoardPosition,
+              impactCoord: steps[steps.length - 1],
+              bouncedTo: bounceCell,
+            });
+          });
+          this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
+        }, hopLandMs);
+      } else if (captureResult.shieldBlocks.length > 0) {
         this.captureTimeout = this.scheduleGameTimeout(() => {
           if (myToken !== this.turnToken || this.state.phase === TurnPhase.GAME_OVER) return;
           captureResult.shieldBlocks.forEach((blk) => {
@@ -1234,6 +1258,36 @@ export class GameEngine {
     return true;
   }
 
+  /**
+   * Finds the nearest empty main-track cell around preferredCell so an attacker
+   * bounced by a Mist Shield never overlaps a rival on an unsafe cell.
+   */
+  private findSafeBounceCell(
+    actingPlayerId: string,
+    preferredCell: number,
+    preferredDir: -1 | 1 = -1
+  ): number {
+    const isOccupiedByRival = (cell: number): boolean =>
+      this.state.players.some(
+        (candidate) =>
+          candidate.id !== actingPlayerId &&
+          !candidate.isWinner &&
+          candidate.pieces.some(
+            (rival) => rival.state === PieceState.BOARD && rival.boardPosition === cell
+          )
+      );
+
+    for (let step = 1; step <= 26; step++) {
+      for (const dir of [preferredDir, (preferredDir * -1) as -1 | 1]) {
+        const candidate = (preferredCell + dir * step + 52) % 52;
+        if (!isOccupiedByRival(candidate)) {
+          return candidate;
+        }
+      }
+    }
+    return preferredCell;
+  }
+
   private resolveGuardianTerrain(
     player: Player,
     piece: PieceModel,
@@ -1315,6 +1369,7 @@ export class GameEngine {
           });
           // Keep attacker from overlapping a shielded rival on an unsafe cell.
           finalCell = findSafeFallbackCell(finalCell, originPos);
+          this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
         } else if (capResult.hasCaptured) {
           const captured = capResult.capturedPieces[0];
           const victimCoord = MAIN_PATH_GRID_COORDS[finalCell];
@@ -1523,6 +1578,7 @@ export class GameEngine {
         reason: 'TERRAIN',
         blockedEffect: effect,
       });
+      this.events.emit(GameEventType.BOARD_SYNC, { players: this.state.players });
     }
 
     if (outMeta) {

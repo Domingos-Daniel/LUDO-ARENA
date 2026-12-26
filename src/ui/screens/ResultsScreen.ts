@@ -1,18 +1,19 @@
 import { Player, createPlayer } from '../../game/players/Player';
 import { GameConfig } from '../../game/core/GameConfig';
 import { getCreatureHeroPath } from '../../game/board/PieceCatalog';
-import { createBotPowerHand } from '../../game/modes/PowerCatalog';
 import {
   TournamentState,
   advanceTournamentStage,
   buildTournamentMatchConfig,
   createTournamentRematchState,
   getNextTournamentStage,
+  getTournamentDefeatedOpponents,
   resolveSecondChanceDuel,
   resolveTournamentMatchResult,
 } from '../../game/modes/TournamentManager';
 import { showLevelUpModal } from '../components/LevelUpModal';
 import { renderTournamentBracketHtml } from '../components/TournamentBracketView';
+import { showTournamentVictoryMontage, TournamentMontageController } from '../components/TournamentVictoryMontage';
 import { NavigationService } from '../../services/NavigationService';
 import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
@@ -205,9 +206,20 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       : t('resultsFallbackSub');
 
   const trophiesCount = storage.getAchievementsState().counters.tournamentChampionships || 0;
+  const defeatedOpponents =
+    isTournament && isChampion && tourneyState
+      ? getTournamentDefeatedOpponents(tourneyState)
+      : [];
   const tourneyBracketHtml =
     isTournament && tourneyState
       ? renderTournamentBracketHtml(tourneyState, { trophiesCount })
+      : '';
+  const tourneyMontageReplayHtml =
+    defeatedOpponents.length > 0
+      ? `<button type="button" class="tourney-montage-replay-btn" id="btn-replay-tourney-montage">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>${t('tourneyMontageReplayBtn')}</span>
+        </button>`
       : '';
 
   const tourneyHeaderHtml = isTournament
@@ -323,6 +335,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       </header>
 
       <main class="results-body">
+        ${tourneyMontageReplayHtml}
         ${tourneyBracketHtml}
         ${secondChanceHtml}
         ${unlockedBadgesHtml}
@@ -666,10 +679,42 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     }, 640);
   }
 
+  let activeMontage: TournamentMontageController | null = null;
+  const closeActiveMontage = () => {
+    if (!activeMontage) return;
+    const ref = activeMontage;
+    activeMontage = null;
+    ref.dismiss();
+  };
+
+  const launchChampionMontage = () => {
+    if (defeatedOpponents.length === 0 || !document.body.contains(container)) return;
+    closeActiveMontage();
+    activeMontage = showTournamentVictoryMontage({
+      victories: defeatedOpponents,
+      onComplete: () => {
+        activeMontage = null;
+      },
+    });
+  };
+
+  if (isTournament && isChampion && defeatedOpponents.length > 0) {
+    window.setTimeout(() => {
+      if (!document.body.contains(container)) return;
+      launchChampionMontage();
+    }, 320);
+  }
+
+  container.querySelector('#btn-replay-tourney-montage')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    launchChampionMontage();
+  });
+
   const launchTournamentStageMatch = (stateToRun: TournamentState) => {
+    closeActiveMontage();
     const config = buildTournamentMatchConfig(stateToRun);
-    const humanHand = storage.getPowerHand();
-    const players = stateToRun.seats.map((seat, idx) =>
+    const players = stateToRun.seats.map((seat) =>
       createPlayer(
         `player-${seat.color.toLowerCase()}`,
         seat.name,
@@ -677,7 +722,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
         seat.type,
         config.piecesPerPlayer,
         seat.pieceStyle,
-        seat.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
+        undefined
       )
     );
     stopConfetti();
@@ -743,6 +788,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   rematchBtn?.addEventListener('click', () => {
     stopConfetti();
+    closeActiveMontage();
     closeLevelUpModal?.();
     audio.playSfx('button');
     haptic.medium();
@@ -753,8 +799,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       return;
     }
     if (data?.config && allPlayers.length >= 2) {
-      const humanHand = storage.getPowerHand();
-      const freshPlayers = allPlayers.map((p, idx) =>
+      const freshPlayers = allPlayers.map((p) =>
         createPlayer(
           p.id,
           p.name,
@@ -762,7 +807,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
           p.type,
           data.config!.piecesPerPlayer,
           p.pieceStyle,
-          p.type === 'HUMAN' ? humanHand : createBotPowerHand(idx)
+          undefined
         )
       );
       nav.navigate('GAME', {
@@ -777,6 +822,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   container.querySelector('#btn-results-profile')?.addEventListener('click', () => {
     stopConfetti();
+    closeActiveMontage();
     closeLevelUpModal?.();
     audio.playSfx('button');
     haptic.light();
@@ -788,6 +834,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
 
   container.querySelector('#btn-results-menu')?.addEventListener('click', () => {
     stopConfetti();
+    closeActiveMontage();
     closeLevelUpModal?.();
     audio.playSfx('button');
     haptic.light();

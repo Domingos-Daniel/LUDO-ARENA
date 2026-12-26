@@ -17,6 +17,12 @@ import type { FatalityPreviewController } from '../components/FatalityPreviewCan
 import { formatMatchDuration } from '../../game/core/SavedMatch';
 import type { GameModeType } from '../../game/core/GameConfig';
 import { getXpProgress } from '../../game/progression/PlayerProgression';
+import { createPlayer } from '../../game/players/Player';
+import {
+  advanceTournamentStage,
+  buildTournamentMatchConfig,
+  getNextTournamentStage,
+} from '../../game/modes/TournamentManager';
 
 const MUSIC_ON_SVG = `
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -56,6 +62,22 @@ export function createMainMenu(): HTMLElement {
   let selectedStyle: PieceStyleId = normalizePieceStyleId(storage.getPieceStyle());
   let selectedMode: GameModeType = (stats.lastPlayedMode as GameModeType) || 'Power';
   const savedMatch = storage.getSavedMatch();
+  const activeTourney = storage.getTournamentState();
+  const hasActiveTourney = Boolean(
+    activeTourney &&
+      (activeTourney.status === 'IN_PROGRESS' || activeTourney.status === 'ADVANCE_READY')
+  );
+  const activeTourneyTargetStage = activeTourney
+    ? activeTourney.status === 'ADVANCE_READY'
+      ? getNextTournamentStage(activeTourney.stage) || activeTourney.stage
+      : activeTourney.stage
+    : null;
+  const activeTourneyStageLabel =
+    activeTourneyTargetStage === 'FINAL'
+      ? t('tourneyStageFinal')
+      : activeTourneyTargetStage === 'SEMIFINAL'
+        ? t('tourneyStageSemi')
+        : t('tourneyStageRound1');
   const savedHuman = savedMatch
     ? savedMatch.players.find((p) => p.type === 'HUMAN') || savedMatch.players[0]
     : null;
@@ -398,6 +420,7 @@ export function createMainMenu(): HTMLElement {
               <span>${t('menuModes')}</span>
             </button>
 
+            ${hasActiveTourney ? `<button class="resume-saved-shortcut resume-tourney-shortcut" id="btn-resume-tourney-menu" type="button"><span aria-hidden="true">🏆</span><span>${t('menuResumeTourneyBtn', { stage: activeTourneyStageLabel })}</span><span aria-hidden="true">›</span></button>` : ''}
             ${savedMatch ? `<button class="resume-saved-shortcut" id="btn-open-resume" type="button">↻ <span>${t('resumeReopenBtn')}</span></button>` : ''}
 
             <button class="realms-rail-btn" id="btn-classic-quick" aria-label="${t('menuGuardians')}">
@@ -646,6 +669,40 @@ export function createMainMenu(): HTMLElement {
       window.setTimeout(() => resumeModal.remove(), 220);
     });
   }
+
+  container.querySelector('#btn-resume-tourney-menu')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.medium();
+    let st = storage.getTournamentState();
+    if (!st) return;
+    const midTourneyMatch = storage.getSavedMatch();
+    if (
+      st.status === 'IN_PROGRESS' &&
+      midTourneyMatch &&
+      midTourneyMatch.config.mode === 'Tournament' &&
+      midTourneyMatch.config.tournamentStage === st.stage
+    ) {
+      nav.navigate('GAME', { resumeSnapshot: midTourneyMatch });
+      return;
+    }
+    if (st.status === 'ADVANCE_READY') {
+      st = advanceTournamentStage(st);
+      storage.saveTournamentState(st);
+    }
+    const config = buildTournamentMatchConfig(st);
+    const players = st.seats.map((seat) =>
+      createPlayer(
+        `player-${seat.color.toLowerCase()}`,
+        seat.name,
+        seat.color,
+        seat.type,
+        config.piecesPerPlayer,
+        seat.pieceStyle,
+        undefined
+      )
+    );
+    nav.navigate('GAME', { config, players, forceReload: true });
+  });
 
   const summaryEl = container.querySelector('#menu-mode-summary') as HTMLElement | null;
 

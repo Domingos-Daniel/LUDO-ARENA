@@ -246,26 +246,26 @@ export function createProfileScreen(): HTMLElement {
         </div>
         <p class="profile-vault-sub">${t('profileVaultSubtitle')}</p>
         <div class="profile-vault-grid">
-          <div class="profile-vault-chip">
+          <button type="button" class="profile-vault-chip" data-open-collection="guardians">
             <span class="vault-chip-icon">🛡️</span>
             <strong class="tabular-nums">${unlockedGuardians}/${PIECE_STYLES.length}</strong>
             <span>${t('collectionGuardians')}</span>
-          </div>
-          <div class="profile-vault-chip">
+          </button>
+          <button type="button" class="profile-vault-chip" data-open-collection="emblems">
             <span class="vault-chip-icon">⭐</span>
             <strong class="tabular-nums">${unlockedBadges}/${evaluated.length}</strong>
             <span>${t('profileTabBadges')}</span>
-          </div>
-          <div class="profile-vault-chip">
+          </button>
+          <button type="button" class="profile-vault-chip" data-open-collection="cosmetics">
             <span class="vault-chip-icon">✨</span>
             <strong class="tabular-nums">${unlockedCosmetics}/${COSMETIC_MILESTONES.length}</strong>
             <span>${t('collectionCosmetics')}</span>
-          </div>
-          <div class="profile-vault-chip">
+          </button>
+          <button type="button" class="profile-vault-chip" data-open-collection="trophies">
             <span class="vault-chip-icon">🏆</span>
             <strong class="tabular-nums">${unlockedTrophies}/${MODE_TROPHIES_CATALOG.length}</strong>
             <span>${t('collectionTrophies')}</span>
-          </div>
+          </button>
         </div>
         <button type="button" class="btn-primary profile-open-vault-btn" id="btn-profile-collection">
           ${t('profileOpenVaultBtn')} · ${POWER_RUNES_CATALOG.length} ${t('collectionRunes')}
@@ -302,10 +302,19 @@ export function createProfileScreen(): HTMLElement {
       });
     });
 
+    pane.querySelectorAll<HTMLButtonElement>('[data-open-collection]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const initialTab = chip.dataset.openCollection || 'guardians';
+        audio.playSfx('button');
+        haptic.light();
+        nav.navigate('COLLECTION', { initialTab });
+      });
+    });
+
     pane.querySelector('#btn-profile-collection')?.addEventListener('click', () => {
       audio.playSfx('button');
       haptic.light();
-      nav.navigate('COLLECTION');
+      nav.navigate('COLLECTION', { initialTab: 'guardians' });
     });
   };
 
@@ -332,8 +341,13 @@ export function createProfileScreen(): HTMLElement {
     const totalCount = evaluated.length;
     const overallPct = Math.round((unlockedCount / Math.max(1, totalCount)) * 100);
 
-    const filtered: EvaluatedAchievement[] = evaluated.filter((item) => {
-      if (activeCategory !== 'ALL' && item.definition.category !== activeCategory) return false;
+    const inCategory = evaluated.filter(
+      (item) => activeCategory === 'ALL' || item.definition.category === activeCategory
+    );
+    const unlockedInCategory = inCategory.filter((item) => item.unlocked).length;
+    const lockedInCategory = inCategory.length - unlockedInCategory;
+
+    const filtered: EvaluatedAchievement[] = inCategory.filter((item) => {
       if (activeFilter === 'UNLOCKED') return item.unlocked;
       if (activeFilter === 'LOCKED') return !item.unlocked;
       return true;
@@ -358,15 +372,22 @@ export function createProfileScreen(): HTMLElement {
         <div class="achievements-summary-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${totalCount}" aria-valuenow="${unlockedCount}">
           <div class="achievements-summary-fill" style="width: ${overallPct}%;"></div>
         </div>
-        <div class="achievements-filter-tabs">
-          <button type="button" class="achievements-tab-btn ${activeCategory === 'ALL' ? 'active' : ''}" data-category="ALL">${t('profileCategoryAll')}</button>
-          <button type="button" class="achievements-tab-btn ${activeCategory === 'GENERAL' ? 'active' : ''}" data-category="GENERAL">${t('profileCategoryGeneral')}</button>
-          <button type="button" class="achievements-tab-btn ${activeCategory === 'GUARDIAN' ? 'active' : ''}" data-category="GUARDIAN">${t('profileCategoryGuardian')}</button>
+        <div class="achievements-filter-tabs" role="tablist" aria-label="${t('profileAchievementsSection')}">
+          <button type="button" role="tab" aria-selected="${activeCategory === 'ALL'}" class="achievements-tab-btn ${activeCategory === 'ALL' ? 'active' : ''}" data-category="ALL">${t('profileCategoryAll')}</button>
+          <button type="button" role="tab" aria-selected="${activeCategory === 'GENERAL'}" class="achievements-tab-btn ${activeCategory === 'GENERAL' ? 'active' : ''}" data-category="GENERAL">${t('profileCategoryGeneral')}</button>
+          <button type="button" role="tab" aria-selected="${activeCategory === 'GUARDIAN'}" class="achievements-tab-btn ${activeCategory === 'GUARDIAN' ? 'active' : ''}" data-category="GUARDIAN">${t('profileCategoryGuardian')}</button>
         </div>
-        <div class="achievements-filter-tabs">
-          <button type="button" class="achievements-tab-btn ${activeFilter === 'ALL' ? 'active' : ''}" data-filter="ALL">${t('achievementFilterAll')}</button>
-          <button type="button" class="achievements-tab-btn ${activeFilter === 'UNLOCKED' ? 'active' : ''}" data-filter="UNLOCKED">${t('achievementFilterUnlocked')}</button>
-          <button type="button" class="achievements-tab-btn ${activeFilter === 'LOCKED' ? 'active' : ''}" data-filter="LOCKED">${t('achievementFilterLocked')}</button>
+        <div class="achievements-status-row" role="group">
+          <button type="button" class="achievements-status-chip ${activeFilter === 'UNLOCKED' ? 'active' : ''}" data-filter="UNLOCKED" aria-pressed="${activeFilter === 'UNLOCKED'}">
+            <span>✓ ${t('achievementFilterUnlocked')}</span>
+            <strong class="tabular-nums">${unlockedInCategory}</strong>
+            ${activeFilter === 'UNLOCKED' ? '<span class="status-chip-clear" aria-hidden="true">×</span>' : ''}
+          </button>
+          <button type="button" class="achievements-status-chip ${activeFilter === 'LOCKED' ? 'active' : ''}" data-filter="LOCKED" aria-pressed="${activeFilter === 'LOCKED'}">
+            <span>${t('achievementFilterLocked')}</span>
+            <strong class="tabular-nums">${lockedInCategory}</strong>
+            ${activeFilter === 'LOCKED' ? '<span class="status-chip-clear" aria-hidden="true">×</span>' : ''}
+          </button>
         </div>
       </div>
 
@@ -440,10 +461,10 @@ export function createProfileScreen(): HTMLElement {
     pane.querySelectorAll<HTMLButtonElement>('[data-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextFilter = btn.dataset.filter as AchievementFilter;
-        if (!nextFilter || nextFilter === activeFilter) return;
+        if (!nextFilter) return;
         audio.playSfx('button');
         haptic.light();
-        activeFilter = nextFilter;
+        activeFilter = activeFilter === nextFilter ? 'ALL' : nextFilter;
         renderBadgesPane(pane);
       });
     });

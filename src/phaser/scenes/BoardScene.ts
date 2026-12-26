@@ -133,13 +133,22 @@ export class BoardScene extends Phaser.Scene {
   private climaxVisualPlayed = false;
   private victoryCeremonyTimer?: Phaser.Time.TimerEvent;
 
-  private onAmbiguousPieceTap?: (pieces: PieceModel[]) => void;
+  private onAmbiguousPieceTap?: (pieces: PieceModel[], onSelectOverride?: (pieceId: string) => void) => void;
+  private powerTargetMode: {
+    powerId: PowerId;
+    targetPieceIds: string[];
+    onSelect: (pieceId: string) => void;
+  } | null = null;
+  private powerTargetNodes: Phaser.GameObjects.GameObject[] = [];
 
   constructor() {
     super({ key: 'BoardScene' });
   }
 
-  public init(data: { engine: GameEngine; onAmbiguousPieceTap?: (pieces: PieceModel[]) => void }): void {
+  public init(data: {
+    engine: GameEngine;
+    onAmbiguousPieceTap?: (pieces: PieceModel[], onSelectOverride?: (pieceId: string) => void) => void;
+  }): void {
     this.engine = data.engine;
     this.onAmbiguousPieceTap = data.onAmbiguousPieceTap;
     this.boardSize = this.engine.getBoardModel().size;
@@ -221,6 +230,8 @@ export class BoardScene extends Phaser.Scene {
   private handleSceneShutdown(): void {
     this.scale.off('resize', this.handleResize, this);
     this.input.off('pointerdown', this.handleBoardPointerDown, this);
+    this.clearPowerTargetNodes();
+    this.powerTargetMode = null;
     this.clearDebugPreviewNodes();
     if (this.staticBoardRT) {
       this.staticBoardRT.destroy();
@@ -282,7 +293,6 @@ export class BoardScene extends Phaser.Scene {
   private handleBoardPointerDown(pointer: Phaser.Input.Pointer): void {
     if (this.engine.isInputBlocked()) return;
     const state = this.engine.getState();
-    if (!state.validPieceIds || state.validPieceIds.length === 0) return;
     const activePlayer = this.engine.getActivePlayer();
     if (!activePlayer || activePlayer.type !== 'HUMAN') return;
 
@@ -294,6 +304,75 @@ export class BoardScene extends Phaser.Scene {
     // Generous ~32 CSS px radius (~64 CSS px diameter) centered on each piece visual
     const maxRadius = Math.max(42, (32 * dprScale) / safeZoom);
     const maxRadiusSq = maxRadius * maxRadius;
+
+    // Priority 1: Direct on-board targeting for Mist Shield / Wall / Swap
+    if (this.powerTargetMode && this.powerTargetMode.targetPieceIds.length > 0) {
+      const targetIds = this.powerTargetMode.targetPieceIds;
+      let closestTarget: PieceModel | null = null;
+      let closestTargetDistSq = maxRadiusSq;
+
+      for (const player of state.players) {
+        for (const piece of player.pieces) {
+          if (!targetIds.includes(piece.id)) continue;
+          const visual = this.pieceVisuals.get(piece.id);
+          if (!visual) continue;
+          const cx = visual.container.x;
+          const cy = visual.container.y - (piece.state === PieceState.BASE ? 4 : 10) * visual.container.scaleY;
+          const dx = wp.x - cx;
+          const dy = wp.y - cy;
+          const distSq = dx * dx + dy * dy;
+          if (distSq <= closestTargetDistSq) {
+            closestTargetDistSq = distSq;
+            closestTarget = piece;
+          }
+        }
+      }
+
+      if (closestTarget) {
+        const allPieces = state.players.flatMap((p) => p.pieces);
+        const sameSpotTargets = allPieces.filter((other) => {
+          if (!targetIds.includes(other.id)) return false;
+          if (other.id === closestTarget!.id) return true;
+          if (other.state === PieceState.BOARD && closestTarget!.state === PieceState.BOARD) {
+            return other.boardPosition === closestTarget!.boardPosition;
+          }
+          if (other.state === PieceState.HOME_PATH && closestTarget!.state === PieceState.HOME_PATH) {
+            return other.color === closestTarget!.color && other.homeProgress === closestTarget!.homeProgress;
+          }
+          return false;
+        });
+
+        const selectCb = this.powerTargetMode.onSelect;
+        if (sameSpotTargets.length > 1 && this.onAmbiguousPieceTap) {
+          HapticService.getInstance().light();
+          this.onAmbiguousPieceTap(sameSpotTargets, (chosenId) => {
+            this.setPowerTargetMode(null);
+            selectCb(chosenId);
+          });
+          return;
+        }
+
+        const visual = this.pieceVisuals.get(closestTarget.id);
+        if (visual) {
+          visual.container.setScale(visual.restScale * 1.18);
+          this.tweens.add({
+            targets: visual.container,
+            scale: visual.restScale,
+            duration: 160,
+            ease: 'Back.easeOut',
+          });
+        }
+        HapticService.getInstance().medium();
+        const chosenId = closestTarget.id;
+        this.setPowerTargetMode(null);
+        selectCb(chosenId);
+        return;
+      }
+      // Swallow board taps while picking a power target so a player doesn't accidentally move instead
+      return;
+    }
+
+    if (!state.validPieceIds || state.validPieceIds.length === 0) return;
 
     let closestPiece: PieceModel | null = null;
     let closestDistSq = maxRadiusSq;
@@ -2768,6 +2847,9 @@ export class BoardScene extends Phaser.Scene {
     const events = this.engine.getEvents();
 
     events.on(GameEventType.TURN_STARTED, (data: { player?: { color: PlayerColor } }) => {
+      if (this.powerTargetMode) {
+        this.setPowerTargetMode(null);
+      }
       const color = data?.player?.color ?? this.engine.getActivePlayer()?.color;
       if (color) this.updateActiveCourtyardGlow(color, false);
       this.tickFatalityDecals();
@@ -2779,6 +2861,7 @@ export class BoardScene extends Phaser.Scene {
 
     events.on(GameEventType.VALID_MOVES_UPDATED, (data: { validPieceIds: string[]; player: { type: string; color: PlayerColor } }) => {
       this.updateActiveCourtyardGlow(data.player.color, false);
+      if (this.powerTargetMode) return;
       if (data.player.type === 'HUMAN') {
         this.highlightValidPieces(data.validPieceIds);
       } else {
@@ -3544,6 +3627,169 @@ export class BoardScene extends Phaser.Scene {
       const targetHeight = this.getTargetHeightForState(gid, piece?.state ?? PieceState.BOARD);
       this.setPieceAnimationState(visual, this.getRestingAnimationState(visual.pieceId), targetHeight);
     });
+  }
+
+  private clearPowerTargetNodes(): void {
+    this.powerTargetNodes.forEach((node) => {
+      this.tweens.killTweensOf(node);
+      node.destroy();
+    });
+    this.powerTargetNodes = [];
+  }
+
+  /**
+   * Highlights eligible target pieces directly on the Phaser board so players tap
+   * the actual piece they want to shield/wall/swap without guessing hidden #1/#2/#3 IDs.
+   */
+  public setPowerTargetMode(
+    mode: { powerId: PowerId; targetPieceIds: string[]; onSelect: (pieceId: string) => void } | null
+  ): void {
+    this.clearPowerTargetNodes();
+    this.powerTargetMode = mode;
+
+    const state = this.engine.getState();
+    const allPieces = state.players.flatMap((p) => p.pieces);
+
+    if (!mode || mode.targetPieceIds.length === 0) {
+      this.powerTargetMode = null;
+      this.clearHighlights();
+      const active = this.engine.getActivePlayer();
+      if (active?.type === 'HUMAN' && state.phase === 'SELECTING_PIECE' && state.validPieceIds.length > 0) {
+        this.highlightValidPieces(state.validPieceIds);
+      }
+      return;
+    }
+
+    // Clear normal move highlights while selecting a power target
+    this.clearReachableMarkers();
+    const accent =
+      mode.powerId === 'MIST_SHIELD'
+        ? 0x38bdf8
+        : mode.powerId === 'WALL'
+          ? 0xc4b5fd
+          : 0xfb7185;
+    const isShield = mode.powerId === 'MIST_SHIELD';
+    const isWall = mode.powerId === 'WALL';
+    const targetSet = new Set(mode.targetPieceIds);
+
+    const badgesToRaise: Phaser.GameObjects.Container[] = [];
+    this.pieceVisuals.forEach((visual) => {
+      visual.glowRing.setAlpha(0).setVisible(false);
+      if (visual.isMoving) return;
+      this.stopPositionTween(visual);
+      this.tweens.killTweensOf(visual.container);
+      visual.container.setPosition(visual.restX, visual.restY);
+      visual.container.setScale(visual.restScale);
+
+      if (!targetSet.has(visual.pieceId)) {
+        visual.container.setAlpha(0.36);
+        return;
+      }
+
+      visual.container.setAlpha(1);
+      this.piecesLayer.bringToTop(visual.container);
+
+      const piece = allPieces.find((p) => p.id === visual.pieceId);
+      const natural = piece ? this.engine.getBoardModel().getPiecePixelPosition(piece, allPieces) : null;
+      const cx = natural ? natural.x : visual.restX;
+      const cy = natural ? natural.y : visual.restY;
+      const ringRadius = Math.max(19, this.cellSize * 0.56);
+
+      // Pulsing ground target halo directly under the piece
+      const halo = this.add.graphics();
+      halo.lineStyle(5, accent, 0.3);
+      halo.strokeCircle(0, 0, ringRadius + 4);
+      halo.fillStyle(accent, 0.16);
+      halo.fillCircle(0, 0, ringRadius + 1);
+      halo.lineStyle(2.6, 0xffffff, 0.92);
+      halo.strokeCircle(0, 0, ringRadius - 0.5);
+      halo.lineStyle(2, accent, 1);
+      halo.strokeCircle(0, 0, ringRadius + 2.5);
+      halo.setPosition(cx, cy + 2);
+      this.effectsLayer.add(halo);
+      this.powerTargetNodes.push(halo);
+
+      this.tweens.add({
+        targets: halo,
+        scaleX: 1.15,
+        scaleY: 1.15,
+        alpha: 0.72,
+        yoyo: true,
+        repeat: -1,
+        duration: 560,
+        ease: 'Sine.easeInOut',
+      });
+
+      // Subtle floating power crest directly above the piece so every target reads at a glance
+      const badgeY = Math.max(18, cy - Math.max(36, this.cellSize * 0.98));
+      const badge = this.add.container(cx, badgeY);
+      const bg = this.add.graphics();
+      bg.fillStyle(0x071326, 0.94);
+      bg.fillCircle(0, 0, 12.5);
+      bg.lineStyle(2, accent, 1);
+      bg.strokeCircle(0, 0, 12.5);
+
+      const icon = this.add.graphics();
+      if (isShield) {
+        icon.fillStyle(accent, 0.96);
+        icon.beginPath();
+        icon.moveTo(0, -6.5);
+        icon.lineTo(5.8, -3.5);
+        icon.lineTo(5.2, 2.2);
+        icon.lineTo(0, 6.8);
+        icon.lineTo(-5.2, 2.2);
+        icon.lineTo(-5.8, -3.5);
+        icon.closePath();
+        icon.fillPath();
+        icon.lineStyle(1, 0xffffff, 0.9);
+        icon.strokePath();
+      } else if (isWall) {
+        icon.fillStyle(accent, 0.96);
+        icon.fillRoundedRect(-5.5, -5.5, 4.2, 11, 1);
+        icon.fillRoundedRect(1.3, -5.5, 4.2, 11, 1);
+      } else {
+        icon.lineStyle(2, accent, 1);
+        icon.beginPath();
+        icon.moveTo(-5, -2.5);
+        icon.lineTo(5, -2.5);
+        icon.moveTo(2.2, -5.2);
+        icon.lineTo(5, -2.5);
+        icon.lineTo(2.2, 0.2);
+        icon.moveTo(5, 2.5);
+        icon.lineTo(-5, 2.5);
+        icon.moveTo(-2.2, -0.2);
+        icon.lineTo(-5, 2.5);
+        icon.lineTo(-2.2, 5.2);
+        icon.strokePath();
+      }
+
+      badge.add([bg, icon]);
+      this.piecesLayer.add(badge);
+      badgesToRaise.push(badge);
+      this.powerTargetNodes.push(badge);
+
+      this.tweens.add({
+        targets: badge,
+        y: badgeY - 4,
+        yoyo: true,
+        repeat: -1,
+        duration: 560,
+        ease: 'Sine.easeInOut',
+      });
+
+      this.tweens.add({
+        targets: visual.container,
+        y: cy - 3.5,
+        scaleX: visual.restScale * 1.07,
+        scaleY: visual.restScale * 1.07,
+        yoyo: true,
+        repeat: -1,
+        duration: 560,
+        ease: 'Sine.easeInOut',
+      });
+    });
+
+    badgesToRaise.forEach((badge) => this.piecesLayer.bringToTop(badge));
   }
 
   private clearReachableMarkers(): void {

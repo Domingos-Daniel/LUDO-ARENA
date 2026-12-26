@@ -177,7 +177,8 @@ class App {
       case 'COLLECTION': {
         const { createCollectionScreen } = await import('./ui/screens/CollectionScreen');
         if (token !== this.renderToken) return;
-        nextElement = createCollectionScreen();
+        const initialTab = typeof params?.initialTab === 'string' ? params.initialTab : undefined;
+        nextElement = createCollectionScreen(initialTab);
         break;
       }
       default: {

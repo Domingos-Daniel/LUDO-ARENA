@@ -24,7 +24,16 @@ function showToast(message: string): void {
   setTimeout(() => toast.remove(), 2000);
 }
 
-export function createCollectionScreen(): HTMLElement {
+const VALID_COLLECTION_TABS: ReadonlyArray<CollectionTab> = [
+  'guardians',
+  'general',
+  'emblems',
+  'cosmetics',
+  'trophies',
+  'runes',
+];
+
+export function createCollectionScreen(initialTab?: string): HTMLElement {
   const container = document.createElement('div');
   container.className = 'screen-view collection-screen active';
   container.id = 'screen-collection';
@@ -41,7 +50,9 @@ export function createCollectionScreen(): HTMLElement {
   const stats = storage.getStats();
   const progression = storage.getProgression();
 
-  let activeTab: CollectionTab = 'guardians';
+  let activeTab: CollectionTab = VALID_COLLECTION_TABS.includes(initialTab as CollectionTab)
+    ? (initialTab as CollectionTab)
+    : 'guardians';
 
   const isTrophyUnlocked = (id: string, counters: ReturnType<typeof storage.getAchievementsState>['counters'], unlockedG: number): boolean => {
     switch (id) {
@@ -251,8 +262,14 @@ export function createCollectionScreen(): HTMLElement {
       });
     });
 
-    const activeBtn = container.querySelector<HTMLButtonElement>(`.collection-tab[data-tab="${activeTab}"]`);
-    activeBtn?.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+    const centerActiveTab = () => {
+      const rail = container.querySelector<HTMLElement>('.collection-tabs-rail');
+      const activeEl = container.querySelector<HTMLButtonElement>(`.collection-tab[data-tab="${activeTab}"]`);
+      if (!rail || !activeEl) return;
+      const targetLeft = activeEl.offsetLeft - rail.clientWidth / 2 + activeEl.offsetWidth / 2;
+      rail.scrollLeft = Math.max(0, targetLeft);
+    };
+    requestAnimationFrame(centerActiveTab);
 
     container.querySelectorAll<HTMLButtonElement>('[data-equip-id]').forEach((btn) => {
       btn.addEventListener('click', () => {

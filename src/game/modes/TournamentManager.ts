@@ -482,6 +482,48 @@ export function getTournamentBracketSummary(state: TournamentState): TournamentB
   };
 }
 
+export interface TournamentDefeatedOpponent {
+  stage: TournamentStage;
+  opponent: TournamentSeatTemplate;
+  human: TournamentSeatTemplate;
+}
+
+/**
+ * Returns the rivals defeated by the human player in progression order
+ * (ROUND_1 -> SEMIFINAL -> FINAL) for the Champion Fatality montage.
+ */
+export function getTournamentDefeatedOpponents(
+  state: TournamentState
+): TournamentDefeatedOpponent[] {
+  if (state.bracket) {
+    const { entrants, humanIndex, matches } = state.bracket;
+    const human = entrants[humanIndex];
+    if (!human) return [];
+    const results: TournamentDefeatedOpponent[] = [];
+    for (const stage of TOURNAMENT_STAGE_ORDER) {
+      const match = matches.find(
+        (m) => m.round === stage && (m.a === humanIndex || m.b === humanIndex) && m.winner === humanIndex
+      );
+      if (!match) continue;
+      const oppIdx = match.a === humanIndex ? match.b : match.a;
+      const opponent = oppIdx != null ? entrants[oppIdx] : undefined;
+      if (opponent) {
+        results.push({ stage, opponent, human });
+      }
+    }
+    return results;
+  }
+
+  const human = state.seats.find((s) => s.type === 'HUMAN') ?? state.seats[0];
+  if (!human) return [];
+  const rivals = state.seats.filter((s) => s !== human);
+  return rivals.map((opponent, idx) => ({
+    stage: TOURNAMENT_STAGE_ORDER[Math.min(idx, TOURNAMENT_STAGE_ORDER.length - 1)] ?? 'FINAL',
+    opponent,
+    human,
+  }));
+}
+
 /**
  * Builds a fresh Cup rematch preserving format (BOTS 8-entrant bracket vs FRIENDS pass-and-play),
  * player count, powers toggle, and the human player's Guardian.
