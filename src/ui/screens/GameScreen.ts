@@ -230,8 +230,8 @@ export function createGameScreen(
         </div>
         <div class="power-swap-strip" id="power-target-strip" role="group" aria-live="polite" hidden>
           <span class="power-target-icon" id="power-target-icon" aria-hidden="true"></span>
-          <span class="power-swap-label" id="power-target-label">${t('powerSwapPickLabel')}</span>
-          <span class="power-target-count tabular-nums" id="power-target-count" hidden></span>
+          <span class="power-swap-label" id="power-target-label">${t('powerPickShieldShort')}</span>
+          <div class="power-target-chips" id="power-target-chips"></div>
           <button type="button" class="btn-power-cancel" id="btn-power-target-cancel" aria-label="${t('powerSwapCancelBtn')}" title="${t('powerSwapCancelBtn')}">×</button>
         </div>
         <div class="power-dock-cards" id="power-dock-cards"></div>
@@ -731,6 +731,8 @@ export function createGameScreen(
     }
     const activePalette = getGuardianHomePalette(active.pieceStyle);
     trayCardEl?.classList.remove('rolling');
+    trayCardEl?.classList.toggle('is-human-turn', active.type === 'HUMAN');
+    trayCardEl?.classList.toggle('is-bot-turn', active.type !== 'HUMAN');
     trayCardEl?.setAttribute('data-active-color', active.color);
     trayCardEl?.style.setProperty('--active-tray-tint', activePalette.accent);
     dice3D.setPlayerTheme(active.color, activePalette.accent);
@@ -1317,7 +1319,7 @@ export function createGameScreen(
   const powerTargetStripEl = container.querySelector('#power-target-strip') as HTMLElement | null;
   const powerTargetIconEl = container.querySelector('#power-target-icon') as HTMLElement | null;
   const powerTargetLabelEl = container.querySelector('#power-target-label') as HTMLElement | null;
-  const powerTargetCountEl = container.querySelector('#power-target-count') as HTMLElement | null;
+  const powerTargetChipsEl = container.querySelector('#power-target-chips') as HTMLElement | null;
   const btnPowerPassEl = container.querySelector('#btn-power-pass') as HTMLButtonElement | null;
   let pendingPowerTargetMode: PowerId | null = null;
 
@@ -1327,6 +1329,7 @@ export function createGameScreen(
     pendingPowerTargetMode = null;
     powerDockEl?.classList.remove('is-picking-target');
     if (powerTargetStripEl) powerTargetStripEl.hidden = true;
+    if (powerTargetChipsEl) powerTargetChipsEl.innerHTML = '';
     resolveBoardScene()?.setPowerTargetMode(null);
   };
 
@@ -1351,33 +1354,74 @@ export function createGameScreen(
       return;
     }
 
-    const targetIds =
+    const targets: Array<{ pieceId: string; label: string }> =
       powerId === 'SWAP'
-        ? engine.getEligibleSwapTargets(player).map((target) => target.piece.id)
-        : powerId === 'WALL'
-          ? engine.getEligibleWallTargets(player).map((pc) => pc.id)
-          : engine.getEligibleShieldTargets(player).map((pc) => pc.id);
+        ? engine.getEligibleSwapTargets(player).map((target, idx) => ({
+            pieceId: target.piece.id,
+            label: String(idx + 1),
+          }))
+        : (powerId === 'WALL'
+            ? engine.getEligibleWallTargets(player)
+            : engine.getEligibleShieldTargets(player)
+          )
+            .slice()
+            .sort((a, b) => a.index - b.index)
+            .map((pc) => ({
+              pieceId: pc.id,
+              label: String(pc.index + 1),
+            }));
 
-    if (targetIds.length === 0) {
+    if (targets.length === 0) {
       closePowerTargetStrip();
       return;
     }
 
     pendingPowerTargetMode = powerId;
     const def = POWER_CATALOG[powerId];
+    const powerName = t(`powerName${powerId}` as Parameters<typeof t>[0]);
+    const targetIds = targets.map((entry) => entry.pieceId);
+    const targetLabels: Record<string, string> = {};
+    targets.forEach((entry) => {
+      targetLabels[entry.pieceId] = entry.label;
+    });
+
+    const selectTarget = (pieceId: string) => {
+      audio.playSfx('button');
+      closePowerTargetStrip();
+      engine.usePower(powerId, pieceId);
+      updatePowerDockUI();
+    };
+
     powerTargetStripEl.style.setProperty('--target-accent', def.accentColor);
     if (powerTargetIconEl) {
       powerTargetIconEl.innerHTML = def.iconSvg;
     }
     powerTargetLabelEl.textContent =
       powerId === 'SWAP'
-        ? t('powerSwapPickLabel')
+        ? t('powerSwapPickShort')
         : powerId === 'WALL'
-          ? t('powerPickWallLabel')
-          : t('powerPickShieldLabel');
-    if (powerTargetCountEl) {
-      powerTargetCountEl.textContent = t('powerPickTargetCount', { count: targetIds.length });
-      powerTargetCountEl.hidden = false;
+          ? t('powerPickWallShort')
+          : t('powerPickShieldShort');
+
+    if (powerTargetChipsEl) {
+      powerTargetChipsEl.innerHTML = '';
+      targets.forEach((entry) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'power-target-chip tabular-nums';
+        chip.textContent = entry.label;
+        chip.setAttribute(
+          'aria-label',
+          powerId === 'SWAP'
+            ? t('powerPickSwapChipAria', { num: entry.label })
+            : t('powerPickChipAria', { power: powerName, num: entry.label })
+        );
+        chip.addEventListener('click', () => {
+          haptic.light();
+          selectTarget(entry.pieceId);
+        });
+        powerTargetChipsEl.appendChild(chip);
+      });
     }
 
     powerTargetStripEl.hidden = false;
@@ -1386,12 +1430,8 @@ export function createGameScreen(
     resolveBoardScene()?.setPowerTargetMode({
       powerId,
       targetPieceIds: targetIds,
-      onSelect: (pieceId) => {
-        audio.playSfx('button');
-        closePowerTargetStrip();
-        engine.usePower(powerId, pieceId);
-        updatePowerDockUI();
-      },
+      targetLabels,
+      onSelect: selectTarget,
     });
   };
 

@@ -585,6 +585,11 @@ const DICTIONARIES = {
     powerSwapPickLabel: 'Toque o rival p/ trocar',
     powerPickShieldLabel: 'Toque a peça p/ Escudo',
     powerPickWallLabel: 'Toque a peça p/ Muralha',
+    powerSwapPickShort: 'Trocar:',
+    powerPickShieldShort: 'Escudo:',
+    powerPickWallShort: 'Muralha:',
+    powerPickChipAria: '{power} na peça {num}',
+    powerPickSwapChipAria: 'Trocar com rival {num}',
     powerPickTargetCount: '{count} alvos',
     powerSwapCancelBtn: 'Cancelar',
     // Tournament HUD & Results
@@ -1131,6 +1136,11 @@ const DICTIONARIES = {
     powerSwapPickLabel: 'Tap rival to swap',
     powerPickShieldLabel: 'Tap piece for Shield',
     powerPickWallLabel: 'Tap piece for Wall',
+    powerSwapPickShort: 'Swap:',
+    powerPickShieldShort: 'Shield:',
+    powerPickWallShort: 'Wall:',
+    powerPickChipAria: '{power} on piece {num}',
+    powerPickSwapChipAria: 'Swap with rival {num}',
     powerPickTargetCount: '{count} targets',
     powerSwapCancelBtn: 'Cancel',
     // Tournament HUD & Results

@@ -137,9 +137,11 @@ export class BoardScene extends Phaser.Scene {
   private powerTargetMode: {
     powerId: PowerId;
     targetPieceIds: string[];
+    targetLabels?: Record<string, string>;
     onSelect: (pieceId: string) => void;
   } | null = null;
   private powerTargetNodes: Phaser.GameObjects.GameObject[] = [];
+  private powerTargetBadgeHits: Array<{ pieceId: string; x: number; y: number }> = [];
 
   constructor() {
     super({ key: 'BoardScene' });
@@ -308,6 +310,37 @@ export class BoardScene extends Phaser.Scene {
     // Priority 1: Direct on-board targeting for Mist Shield / Wall / Swap
     if (this.powerTargetMode && this.powerTargetMode.targetPieceIds.length > 0) {
       const targetIds = this.powerTargetMode.targetPieceIds;
+      const selectCb = this.powerTargetMode.onSelect;
+
+      // 1a. Check direct tap on a floating numbered tooltip pill first (disambiguates stacks instantly!)
+      let closestBadge: { pieceId: string; distSq: number } | null = null;
+      const badgeRadiusSq = Math.pow(Math.max(36, (26 * dprScale) / safeZoom), 2);
+      for (const hit of this.powerTargetBadgeHits) {
+        const dx = wp.x - hit.x;
+        const dy = wp.y - hit.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= badgeRadiusSq && (!closestBadge || distSq < closestBadge.distSq)) {
+          closestBadge = { pieceId: hit.pieceId, distSq };
+        }
+      }
+      if (closestBadge) {
+        HapticService.getInstance().light();
+        const visual = this.pieceVisuals.get(closestBadge.pieceId);
+        if (visual) {
+          visual.container.setScale(visual.restScale * 1.18);
+          this.tweens.add({
+            targets: visual.container,
+            scale: visual.restScale,
+            duration: 180,
+            ease: 'Back.easeOut',
+          });
+        }
+        this.setPowerTargetMode(null);
+        selectCb(closestBadge.pieceId);
+        return;
+      }
+
+      // 1b. Check direct tap on the glowing piece visual
       let closestTarget: PieceModel | null = null;
       let closestTargetDistSq = maxRadiusSq;
 
@@ -342,7 +375,6 @@ export class BoardScene extends Phaser.Scene {
           return false;
         });
 
-        const selectCb = this.powerTargetMode.onSelect;
         if (sameSpotTargets.length > 1 && this.onAmbiguousPieceTap) {
           HapticService.getInstance().light();
           this.onAmbiguousPieceTap(sameSpotTargets, (chosenId) => {
@@ -2769,7 +2801,7 @@ export class BoardScene extends Phaser.Scene {
 
     this.courtyardGlowImages.forEach((glow, col) => {
       const isTarget = col === color;
-      glow.setVisible(isTarget).setAlpha(isTarget ? (isRolling ? 0.85 : 0.42) : 0);
+      glow.setVisible(isTarget).setAlpha(isTarget ? (isRolling ? 0.96 : 0.68) : 0);
     });
 
     if (!canPulse) return;
@@ -2779,8 +2811,8 @@ export class BoardScene extends Phaser.Scene {
 
     this.activeGlowTween = this.tweens.add({
       targets: activeGlow,
-      alpha: isRolling ? 0.25 : 0.14,
-      duration: isRolling ? 240 : 950,
+      alpha: isRolling ? 0.36 : 0.24,
+      duration: isRolling ? 240 : 880,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
@@ -3635,14 +3667,21 @@ export class BoardScene extends Phaser.Scene {
       node.destroy();
     });
     this.powerTargetNodes = [];
+    this.powerTargetBadgeHits = [];
   }
 
   /**
-   * Highlights eligible target pieces directly on the Phaser board so players tap
-   * the actual piece they want to shield/wall/swap without guessing hidden #1/#2/#3 IDs.
+   * Highlights eligible target pieces directly on the Phaser board with pulsing halos
+   * and numbered floating tooltip pills directly above each piece (never on the cell ahead,
+   * avoiding collisions with home-lane numbers, runes, and other pieces).
    */
   public setPowerTargetMode(
-    mode: { powerId: PowerId; targetPieceIds: string[]; onSelect: (pieceId: string) => void } | null
+    mode: {
+      powerId: PowerId;
+      targetPieceIds: string[];
+      targetLabels?: Record<string, string>;
+      onSelect: (pieceId: string) => void;
+    } | null
   ): void {
     this.clearPowerTargetNodes();
     this.powerTargetMode = mode;
@@ -3672,7 +3711,13 @@ export class BoardScene extends Phaser.Scene {
     const isWall = mode.powerId === 'WALL';
     const targetSet = new Set(mode.targetPieceIds);
 
-    const badgesToRaise: Phaser.GameObjects.Container[] = [];
+    const pendingBadges: Array<{
+      pieceId: string;
+      label: string;
+      anchorX: number;
+      anchorY: number;
+    }> = [];
+
     this.pieceVisuals.forEach((visual) => {
       visual.glowRing.setAlpha(0).setVisible(false);
       if (visual.isMoving) return;
@@ -3720,63 +3765,6 @@ export class BoardScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
 
-      // Subtle floating power crest directly above the piece so every target reads at a glance
-      const badgeY = Math.max(18, cy - Math.max(36, this.cellSize * 0.98));
-      const badge = this.add.container(cx, badgeY);
-      const bg = this.add.graphics();
-      bg.fillStyle(0x071326, 0.94);
-      bg.fillCircle(0, 0, 12.5);
-      bg.lineStyle(2, accent, 1);
-      bg.strokeCircle(0, 0, 12.5);
-
-      const icon = this.add.graphics();
-      if (isShield) {
-        icon.fillStyle(accent, 0.96);
-        icon.beginPath();
-        icon.moveTo(0, -6.5);
-        icon.lineTo(5.8, -3.5);
-        icon.lineTo(5.2, 2.2);
-        icon.lineTo(0, 6.8);
-        icon.lineTo(-5.2, 2.2);
-        icon.lineTo(-5.8, -3.5);
-        icon.closePath();
-        icon.fillPath();
-        icon.lineStyle(1, 0xffffff, 0.9);
-        icon.strokePath();
-      } else if (isWall) {
-        icon.fillStyle(accent, 0.96);
-        icon.fillRoundedRect(-5.5, -5.5, 4.2, 11, 1);
-        icon.fillRoundedRect(1.3, -5.5, 4.2, 11, 1);
-      } else {
-        icon.lineStyle(2, accent, 1);
-        icon.beginPath();
-        icon.moveTo(-5, -2.5);
-        icon.lineTo(5, -2.5);
-        icon.moveTo(2.2, -5.2);
-        icon.lineTo(5, -2.5);
-        icon.lineTo(2.2, 0.2);
-        icon.moveTo(5, 2.5);
-        icon.lineTo(-5, 2.5);
-        icon.moveTo(-2.2, -0.2);
-        icon.lineTo(-5, 2.5);
-        icon.lineTo(-2.2, 5.2);
-        icon.strokePath();
-      }
-
-      badge.add([bg, icon]);
-      this.piecesLayer.add(badge);
-      badgesToRaise.push(badge);
-      this.powerTargetNodes.push(badge);
-
-      this.tweens.add({
-        targets: badge,
-        y: badgeY - 4,
-        yoyo: true,
-        repeat: -1,
-        duration: 560,
-        ease: 'Sine.easeInOut',
-      });
-
       this.tweens.add({
         targets: visual.container,
         y: cy - 3.5,
@@ -3787,7 +3775,128 @@ export class BoardScene extends Phaser.Scene {
         duration: 560,
         ease: 'Sine.easeInOut',
       });
+
+      const fallbackLabel = piece
+        ? String(piece.index + 1)
+        : String(mode.targetPieceIds.indexOf(visual.pieceId) + 1);
+      pendingBadges.push({
+        pieceId: visual.pieceId,
+        label: mode.targetLabels?.[visual.pieceId] || fallbackLabel,
+        anchorX: cx,
+        anchorY: cy,
+      });
     });
+
+    // Fan overlapping tooltips horizontally so stacked targets never cover each other
+    const badgeW = 58;
+    const badgeH = 34;
+    const badgeGap = 62;
+    const groups: Array<typeof pendingBadges> = [];
+    for (const item of pendingBadges) {
+      const existing = groups.find(
+        (g) => Math.abs(g[0].anchorX - item.anchorX) < 42 && Math.abs(g[0].anchorY - item.anchorY) < 40
+      );
+      if (existing) {
+        existing.push(item);
+      } else {
+        groups.push([item]);
+      }
+    }
+
+    const badgesToRaise: Phaser.GameObjects.Container[] = [];
+    for (const group of groups) {
+      group.sort((a, b) => Number(a.label) - Number(b.label));
+      const spread = group.length > 1;
+      const baseCenterX = group.reduce((acc, g) => acc + g.anchorX, 0) / group.length;
+      const baseAnchorY = Math.min(...group.map((g) => g.anchorY));
+      const badgeY = Math.max(16, baseAnchorY - Math.max(52, this.cellSize * 1.12));
+
+      group.forEach((item, idx) => {
+        const offsetX = spread ? (idx - (group.length - 1) / 2) * badgeGap : 0;
+        const badgeX = Phaser.Math.Clamp(baseCenterX + offsetX, 34, this.boardSize - 34);
+        const badge = this.add.container(badgeX, badgeY);
+
+        const bg = this.add.graphics();
+        // Soft shadow underneath tooltip pill so it separates cleanly off light cells
+        bg.fillStyle(0x000000, 0.52);
+        bg.fillRoundedRect(-badgeW / 2, -badgeH / 2 + 3, badgeW, badgeH, badgeH / 2);
+        if (!spread) {
+          bg.fillTriangle(-7, badgeH / 2 - 1, 7, badgeH / 2 - 1, 0, badgeH / 2 + 9);
+        }
+        // Dark navy tooltip pill with bright accent border
+        bg.fillStyle(0x061224, 0.96);
+        bg.fillRoundedRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, badgeH / 2);
+        if (!spread) {
+          bg.fillStyle(accent, 1);
+          bg.fillTriangle(-7, badgeH / 2 - 1, 7, badgeH / 2 - 1, 0, badgeH / 2 + 8);
+          bg.fillStyle(0x061224, 0.96);
+          bg.fillTriangle(-4.5, badgeH / 2 - 2.5, 4.5, badgeH / 2 - 2.5, 0, badgeH / 2 + 4.5);
+        }
+        bg.lineStyle(2.6, accent, 1);
+        bg.strokeRoundedRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, badgeH / 2);
+
+        const icon = this.add.graphics();
+        icon.setPosition(-12, 0);
+        if (isShield) {
+          icon.fillStyle(accent, 0.98);
+          icon.beginPath();
+          icon.moveTo(0, -8.5);
+          icon.lineTo(7.5, -4.5);
+          icon.lineTo(6.8, 2.8);
+          icon.lineTo(0, 8.8);
+          icon.lineTo(-6.8, 2.8);
+          icon.lineTo(-7.5, -4.5);
+          icon.closePath();
+          icon.fillPath();
+          icon.lineStyle(1.3, 0xffffff, 0.92);
+          icon.strokePath();
+        } else if (isWall) {
+          icon.fillStyle(accent, 0.98);
+          icon.fillRoundedRect(-7.2, -7.2, 5.6, 14.4, 1.5);
+          icon.fillRoundedRect(1.6, -7.2, 5.6, 14.4, 1.5);
+        } else {
+          icon.lineStyle(2.5, accent, 1);
+          icon.beginPath();
+          icon.moveTo(-6.8, -3.5);
+          icon.lineTo(6.8, -3.5);
+          icon.moveTo(3, -7);
+          icon.lineTo(6.8, -3.5);
+          icon.lineTo(3, 0);
+          icon.moveTo(6.8, 3.5);
+          icon.lineTo(-6.8, 3.5);
+          icon.moveTo(-3, 0);
+          icon.lineTo(-6.8, 3.5);
+          icon.lineTo(-3, 7);
+          icon.strokePath();
+        }
+
+        const labelText = this.add
+          .text(11, 0.5, item.label, {
+            fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+            fontSize: '21px',
+            fontStyle: 'bold',
+            color: '#f8fafc',
+            stroke: '#020617',
+            strokeThickness: 3,
+          })
+          .setOrigin(0.5, 0.5);
+
+        badge.add([bg, icon, labelText]);
+        this.piecesLayer.add(badge);
+        badgesToRaise.push(badge);
+        this.powerTargetNodes.push(badge);
+        this.powerTargetBadgeHits.push({ pieceId: item.pieceId, x: badgeX, y: badgeY });
+
+        this.tweens.add({
+          targets: badge,
+          y: badgeY - 4,
+          yoyo: true,
+          repeat: -1,
+          duration: 560,
+          ease: 'Sine.easeInOut',
+        });
+      });
+    }
 
     badgesToRaise.forEach((badge) => this.piecesLayer.bringToTop(badge));
   }

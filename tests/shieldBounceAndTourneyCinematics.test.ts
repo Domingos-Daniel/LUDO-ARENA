@@ -123,6 +123,11 @@ test('Tournament intro, resume, montage, and compact power picker i18n keys exis
   const keys = [
     'powerPickShieldLabel',
     'powerPickWallLabel',
+    'powerPickShieldShort',
+    'powerPickWallShort',
+    'powerSwapPickShort',
+    'powerPickChipAria',
+    'powerPickSwapChipAria',
     'powerPickTargetCount',
     'gameGuardianDiceReadyHint',
     'menuResumeTourneyBtn',
@@ -145,7 +150,14 @@ test('Tournament intro, resume, montage, and compact power picker i18n keys exis
   for (const lang of ['pt-BR', 'en-US'] as const) {
     setLanguage(lang);
     for (const key of keys) {
-      const value = t(key, { stage: 'Semifinal', current: 1, total: 3, count: 2 });
+      const value = t(key, {
+        stage: 'Semifinal',
+        current: 1,
+        total: 3,
+        count: 2,
+        power: 'Escudo',
+        num: 2,
+      });
       assert.ok(value && value !== key, `Missing or untranslated key ${key} in ${lang}`);
     }
     assert.ok(
