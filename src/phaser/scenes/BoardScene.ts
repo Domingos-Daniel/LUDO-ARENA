@@ -2053,7 +2053,7 @@ export class BoardScene extends Phaser.Scene {
 
     // Keep terrain markers visually calm so the arena never trembles; only portals rotate slowly
     // and desktop lethal runes gently breathe in opacity.
-    if (effect === 'PORTAL') {
+    if (effect === 'PORTAL' && this.perfProfile.pulseTerrainMarkers) {
       this.tweens.add({ targets: chipSprite, angle: 360, duration: 6400, repeat: -1, ease: 'Linear' });
     } else if (this.perfProfile.pulseTerrainMarkers && effect === 'FATALITY') {
       this.tweens.add({

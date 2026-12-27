@@ -426,6 +426,7 @@
 }
 
 .dice-tray-card {
+  position: relative;
   width: calc(100% - 4px);
   margin: 0 2px;
   display: flex;
@@ -463,40 +464,14 @@
 .dice-tray-card[data-active-color="YELLOW"] { --active-tray-tint: #fbbf24; }
 .dice-tray-card[data-active-color="BLUE"]   { --active-tray-tint: #60a5fa; }
 
-@keyframes activeTrayPulse {
-  0%, 100% {
-    box-shadow:
-      0 12px 28px rgba(0, 0, 0, 0.7),
-      0 0 0 1.5px color-mix(in srgb, var(--active-tray-tint, #facc15) 68%, transparent),
-      0 0 18px color-mix(in srgb, var(--active-tray-tint, #eab308) 38%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  }
-  50% {
-    box-shadow:
-      0 14px 32px rgba(0, 0, 0, 0.74),
-      0 0 0 2.5px color-mix(in srgb, var(--active-tray-tint, #facc15) 95%, #ffffff 25%),
-      0 0 30px color-mix(in srgb, var(--active-tray-tint, #eab308) 62%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.42);
-  }
+@keyframes activeTrayGlowOpacity {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.96; }
 }
 
 @keyframes activeRollBtnPulse {
-  0%, 100% {
-    transform: scale(1);
-    box-shadow:
-      0 3px 0 #713f12,
-      0 6px 16px rgba(0, 0, 0, 0.42),
-      0 0 0 0 color-mix(in srgb, var(--active-tray-tint, #fde047) 55%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.78);
-  }
-  50% {
-    transform: scale(1.03);
-    box-shadow:
-      0 3px 0 #713f12,
-      0 8px 20px rgba(0, 0, 0, 0.46),
-      0 0 16px color-mix(in srgb, var(--active-tray-tint, #fde047) 68%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  }
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
 }
 
 @keyframes activeBeaconPulse {
@@ -513,10 +488,28 @@
       color-mix(in srgb, var(--active-tray-tint, #fde047) 24%, rgba(16, 28, 50, 0.97)) 0%,
       rgba(8, 15, 28, 0.98) 100%
     );
-  animation: activeTrayPulse 1.65s ease-in-out infinite;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.68),
+    0 0 0 1.5px color-mix(in srgb, var(--active-tray-tint, #facc15) 72%, transparent),
+    0 0 20px color-mix(in srgb, var(--active-tray-tint, #eab308) 38%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* GPU-composited pulsing rim glow (animates opacity only — zero per-frame shadow rasterization) */
+.dice-tray-card.can-roll::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 15px;
+  pointer-events: none;
+  border: 2px solid color-mix(in srgb, var(--active-tray-tint, #facc15) 95%, #ffffff 25%);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--active-tray-tint, #eab308) 55%, transparent);
+  will-change: opacity;
+  animation: activeTrayGlowOpacity 1.65s ease-in-out infinite;
 }
 
 .dice-tray-card.can-roll .dice-tray-action-btn:not(:disabled) {
+  will-change: transform;
   animation: activeRollBtnPulse 1.65s ease-in-out infinite;
 }
 
@@ -698,6 +691,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dice-tray-card.can-roll,
+  .dice-tray-card.can-roll::before,
   .dice-tray-card.can-roll .dice-tray-action-btn:not(:disabled),
   .dice-tray-card.can-roll .dice-tray-turn-label::before,
   .dice-tray-card.rolling .dice-tray-turn-label::before {
@@ -757,10 +751,10 @@
   }
 }
 
-/* Active Guardian Arena Controlled Contrast Backdrop */
+/* Active Guardian Arena Controlled Contrast Backdrop (opaque base avoids full-screen WebGL alpha compositing) */
 .game-screen {
   background:
-    radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--arena-guardian-glow, #38bdf8) 10%, rgba(10, 18, 34, 0.24)) 0%, rgba(5, 10, 20, 0.48) 60%, rgba(2, 6, 14, 0.68) 100%);
+    radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--arena-guardian-glow, #38bdf8) 12%, #0d182d) 0%, #070f1f 58%, #030711 100%);
 }
 
 @media (max-width: 899px) {
@@ -775,7 +769,13 @@
   }
 
   .dice-tray-card.can-roll {
-    box-shadow: 0 0 0 1.5px var(--active-tray-tint, #facc15);
+    box-shadow:
+      0 0 0 1.5px var(--active-tray-tint, #facc15),
+      0 0 14px color-mix(in srgb, var(--active-tray-tint, #eab308) 32%, transparent);
+  }
+
+  .dice-tray-card.can-roll::before {
+    box-shadow: 0 0 14px color-mix(in srgb, var(--active-tray-tint, #eab308) 42%, transparent);
   }
 
   .dice-felt-well {
@@ -2986,3 +2986,420 @@
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   Multi-Device Mobile Arena Polish (320px–520px widths & compact heights)
+   Prevents header collisions, clipped badges, truncated buttons, and expands
+   the playable Ludo board across varied Android/iOS viewports.
+   ========================================================================== */
+
+.power-legend-short,
+.power-btn-name-short,
+.guardian-dice-label-short {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .power-legend-full,
+  .power-btn-name-full,
+  .guardian-dice-label-full {
+    display: none;
+  }
+
+  .power-legend-short,
+  .power-btn-name-short,
+  .guardian-dice-label-short {
+    display: inline;
+  }
+
+  /* Keep player card badges cleanly inside header row with zero clipping on left or right seats */
+  .hud-name-line {
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .hud-player-name {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .hud-turn-badge,
+  .hud-revenge-badge,
+  .hud-extra-roll-pill {
+    flex-shrink: 0;
+    margin-left: 0;
+    margin-right: 0;
+    font-size: 0.46rem;
+    padding: 1px 4px;
+    letter-spacing: 0.02em;
+    line-height: 1.1;
+  }
+
+  .player-corner-hud.is-right .hud-turn-badge {
+    margin-right: 0;
+  }
+
+  /* Power dock header: never let Surge bar collide with PODERES badge or Guide button */
+  .power-dock-top-row {
+    gap: 5px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+
+  .power-dock-title-group {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .power-dock-right {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: 0;
+    justify-content: flex-end;
+    gap: 5px;
+  }
+
+  .power-surge {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: 0;
+    gap: 4px;
+    padding: 2px 6px;
+  }
+
+  .power-surge-label {
+    font-size: 0.54rem;
+    letter-spacing: 0.04em;
+  }
+
+  .power-surge-track {
+    width: clamp(26px, 11vw, 48px);
+    flex: 0 1 48px;
+  }
+
+  .power-surge-pct {
+    font-size: 0.58rem;
+  }
+
+  .btn-power-legend {
+    min-height: 24px;
+    padding: 0 7px;
+    font-size: 0.62rem;
+    gap: 3px;
+  }
+
+  /* Single-line tactical power pills: zero truncation & more vertical room for the board */
+  .game-screen.has-powers .power-btn {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 34px;
+    padding: 3px 6px;
+    gap: 4px;
+    grid-template-columns: none;
+    grid-template-rows: none;
+  }
+
+  .game-screen.has-powers .power-btn-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: flex-start;
+    justify-content: center;
+    grid-area: auto;
+  }
+
+  .game-screen.has-powers .power-btn-name {
+    font-size: 0.67rem;
+    line-height: 1.05;
+    text-align: left;
+    text-overflow: clip;
+  }
+
+  .game-screen.has-powers .power-btn-sub {
+    display: none;
+  }
+
+  .game-screen.has-powers .power-btn-icon {
+    grid-area: auto;
+  }
+
+  .game-screen.has-powers .power-btn-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .game-screen.has-powers .power-btn-charges {
+    grid-area: auto;
+    font-size: 0.6rem;
+    padding: 1px 4px;
+  }
+
+  /* Guardian Dice header: clean short label + readable status with zero "1..." truncation */
+  .guardian-dice-top-row {
+    gap: 6px;
+  }
+
+  .guardian-dice-meta {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .guardian-dice-label {
+    font-size: 0.66rem;
+  }
+
+  .guardian-dice-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.66rem;
+    text-align: right;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Drop redundant PODERES pill on narrow phones so Surge bar & Guide button always have breathing room */
+  .game-screen.has-powers .power-dock-label {
+    display: none;
+  }
+
+  /* Keep active Surge bar aligned cleanly left when no armed hint is shown */
+  .power-dock-title-group:empty,
+  .power-dock-title-group {
+    flex: 0 1 auto;
+  }
+
+  .guardian-dice-pips {
+    display: none;
+  }
+
+  .power-dock-right {
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 360px) {
+  .game-screen.has-powers .power-btn {
+    padding: 3px 4px;
+    gap: 3px;
+  }
+
+  .game-screen.has-powers .power-btn-name {
+    font-size: 0.62rem;
+  }
+
+  .game-screen.has-powers .power-btn-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .game-screen.has-powers .power-btn-charges {
+    font-size: 0.56rem;
+    padding: 1px 3px;
+  }
+
+  .power-surge-track {
+    width: 24px;
+    flex: 0 1 24px;
+  }
+
+  .power-surge-label {
+    font-size: 0.5rem;
+  }
+
+  .guardian-dice-label {
+    font-size: 0.62rem;
+  }
+
+  .guardian-dice-status {
+    font-size: 0.62rem;
+  }
+}
+
+@media (max-width: 335px) {
+  .power-surge-label {
+    display: none;
+  }
+
+  .guardian-dice-bar.is-active .guardian-dice-status {
+    display: none;
+  }
+}
+
+/* Board-first compact height tuning for short/budget Android phones & split-screen mobile */
+@media (max-width: 899px) and (max-height: 780px) {
+  .game-screen {
+    padding: calc(var(--safe-top) + 2px) 2px calc(var(--safe-bottom) + 2px);
+    gap: 2px 3px;
+    grid-template-rows: auto minmax(36px, auto) minmax(0, 1fr) minmax(36px, auto) auto;
+  }
+
+  .game-screen.has-powers {
+    grid-template-rows: auto minmax(36px, auto) minmax(0, 1fr) minmax(36px, auto) auto auto;
+  }
+
+  .game-controls-panel {
+    min-height: 30px;
+    padding: 2px 5px;
+    gap: 4px;
+  }
+
+  .btn-table-action {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 0.72rem;
+  }
+
+  .game-utility-menu > summary {
+    min-width: 34px;
+    min-height: 30px;
+    height: 30px;
+  }
+
+  .player-corner-hud {
+    min-height: 38px;
+    max-height: 44px;
+    padding: 2px 4px;
+    gap: 4px;
+  }
+
+  .hud-avatar-medallion {
+    width: 24px;
+    height: 24px;
+  }
+
+  .hud-creature-portrait {
+    width: 20px;
+    height: 20px;
+  }
+
+  .hud-player-meta {
+    gap: 1px;
+  }
+
+  .hud-player-name {
+    font-size: 0.68rem;
+    line-height: 1.08;
+  }
+
+  .hud-progress-track {
+    height: 2px;
+  }
+
+  .hud-stats-inline {
+    font-size: 0.58rem;
+    gap: 4px;
+    line-height: 1;
+  }
+
+  .game-screen.has-powers .power-dock {
+    padding: 2px 5px 3px;
+    gap: 2px;
+  }
+
+  .game-screen.has-powers .power-btn {
+    min-height: 32px;
+    padding: 2px 5px;
+  }
+
+  .dice-tray-card {
+    min-height: 40px;
+    padding: 3px 6px;
+    gap: 3px;
+  }
+
+  .dice-tray-main-row {
+    gap: 6px;
+  }
+
+  .dice-felt-well {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+  }
+
+  .dice-felt-well .dice-3d-wrapper {
+    width: 34px;
+    height: 34px;
+    --dice-size: 26px;
+    --dice-half: 13px;
+  }
+
+  .dice-felt-well .dice-3d-shadow {
+    width: 24px;
+    height: 6px;
+    bottom: 1px;
+  }
+
+  .dice-felt-well .dice-face-3d {
+    padding: 3px;
+    border-radius: 5px;
+  }
+
+  .dice-felt-well .pip {
+    width: 4px;
+    height: 4px;
+  }
+
+  .dice-felt-well .pip.ruby-gold {
+    width: 6px;
+    height: 6px;
+  }
+
+  .dice-tray-turn-label {
+    font-size: 0.6rem;
+    line-height: 1.08;
+  }
+
+  .dice-tray-status {
+    font-size: 0.66rem;
+    line-height: 1.1;
+  }
+
+  .dice-tray-action-btn {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 0.7rem;
+  }
+
+  .guardian-dice-bar {
+    padding: 3px 6px;
+    gap: 2px;
+  }
+
+  .guardian-dice-bar:not(.is-active) {
+    padding: 2px 6px;
+  }
+
+  .guardian-dice-controls {
+    min-height: 30px;
+    gap: 4px;
+  }
+
+  .btn-dice-tweak,
+  .btn-dice-pass {
+    min-height: 30px;
+    height: 30px;
+    font-size: 0.68rem;
+  }
+}
+
+@media (max-width: 899px) and (max-height: 620px) {
+  .player-corner-hud {
+    min-height: 34px;
+    max-height: 38px;
+  }
+
+  .btn-dice-tweak,
+  .btn-dice-pass {
+    min-height: 28px;
+    height: 28px;
+  }
+
+  .game-screen.has-powers .power-btn {
+    min-height: 29px;
+  }
+}
+

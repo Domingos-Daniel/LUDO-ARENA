@@ -41,7 +41,11 @@ import {
   getRankForLevel,
   getXpProgress,
 } from '../../game/progression/PlayerProgression';
-import { incrementMissionProgress } from '../../game/progression/DailyMissions';
+import {
+  DailyMissionId,
+  claimMissionReward,
+  incrementMissionProgress,
+} from '../../game/progression/DailyMissions';
 import { recordExperimentEvent } from '../../game/analytics/ABTesting';
 
 export interface ResultsScreenData {
@@ -53,6 +57,7 @@ export interface ResultsScreenData {
   elapsedMs?: number;
   diceRolls?: DiceRollHistogram;
   unlockedAchievements?: AchievementId[];
+  dailyCapturesLogged?: number;
 }
 
 const CROWN_SVG = `
@@ -172,13 +177,15 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
   const totalCrownsThisMatch = rewardCalc.crownsEarned + crownsAwarded;
   const currentRank = getRankForLevel(nextProgression.level);
 
-  // Update daily missions
+  // Update daily missions without double-counting captures already logged live in GameScreen.
   let dailyMissions = storage.getDailyMissions();
   if (isHumanWinner) {
     dailyMissions = incrementMissionProgress(dailyMissions, 'WIN_1', 1);
   }
-  if (captures > 0) {
-    dailyMissions = incrementMissionProgress(dailyMissions, 'CAPTURE_2', Math.min(captures, 2));
+  const loggedLive = typeof data?.dailyCapturesLogged === 'number' ? data.dailyCapturesLogged : 0;
+  const remainingCaptures = Math.max(0, captures - loggedLive);
+  if (remainingCaptures > 0) {
+    dailyMissions = incrementMissionProgress(dailyMissions, 'CAPTURE_2', Math.min(remainingCaptures, 2));
   }
   storage.saveDailyMissions(dailyMissions);
 
@@ -278,32 +285,59 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
   const lang = getLanguage();
   const nextReward = getNextRewardAfterLevel(nextProgression.level);
   const xpRemaining = xpInfo.xpRequired > 0 ? Math.max(0, xpInfo.xpRequired - xpInfo.xp) : 0;
-  const motivationHeadline = isHumanWinner
-    ? humanCaptures >= 3
-      ? t('resultsMotivationWinDominant', { count: humanCaptures })
-      : t('resultsMotivationWin')
-    : t('resultsMotivationClose');
-  const motivationGoal =
+  const goalText =
     xpInfo.xpRequired > 0
       ? t('resultsMotivationNextLevel', { xp: xpRemaining, level: nextProgression.level + 1 })
       : t('resultsMotivationMax');
-  const motivationMilestone = nextReward
-    ? t('resultsMotivationMilestone', {
-        glyph: nextReward.glyph,
-        name: lang === 'en-US' ? nextReward.nameEn : nextReward.name,
-        level: nextReward.level,
-      })
+  const nextMilestoneInline = nextReward
+    ? `${nextReward.glyph} ${lang === 'en-US' ? nextReward.nameEn : nextReward.name} · Nv.${nextReward.level}`
     : '';
-  const motivationCardHtml = `
-    <div class="results-motivation-card ${isHumanWinner ? 'is-victory' : 'is-comeback'}" id="results-motivation-card">
-      <div class="results-motivation-icon" aria-hidden="true">${isHumanWinner ? '✦' : '↻'}</div>
-      <div class="results-motivation-copy">
-        <strong class="results-motivation-title">${motivationHeadline}</strong>
-        <span class="results-motivation-sub tabular-nums">${motivationGoal}</span>
-        ${motivationMilestone ? `<span class="results-motivation-milestone">${motivationMilestone}</span>` : ''}
+
+  const missionLabels: Record<string, string> = {
+    CAPTURE_2: t('dailyMissionCapture2'),
+    WIN_1: t('dailyMissionWin1'),
+    FATALITY_1: t('dailyMissionFatality1'),
+  };
+
+  const renderDailyQuestsBody = () => {
+    const state = storage.getDailyMissions();
+    const readyCount = state.missions.filter((m) => m.current >= m.target && !m.claimed).length;
+    const allClaimed = state.missions.every((m) => m.claimed);
+    const badgeText = allClaimed
+      ? t('resultsQuestsAllDone')
+      : readyCount > 0
+        ? t('resultsQuestsReady', { count: readyCount })
+        : t('dailyMissionsSubtitle');
+    return `
+      <div class="results-quests-head">
+        <h3 class="ranking-title">${t('resultsQuestsTitle')}</h3>
+        <span class="results-quests-badge ${readyCount > 0 ? 'is-ready' : ''}">${badgeText}</span>
       </div>
-    </div>
-  `;
+      <div class="results-quests-list">
+        ${state.missions
+          .map((m) => {
+            const pct = Math.min(100, Math.round((m.current / Math.max(1, m.target)) * 100));
+            const isDone = m.current >= m.target;
+            const canClaim = isDone && !m.claimed;
+            return `
+              <div class="results-quest-row ${isDone ? 'is-done' : ''} ${m.claimed ? 'is-claimed' : ''}">
+                <div class="results-quest-main">
+                  <div class="results-quest-top">
+                    <span class="results-quest-name">${missionLabels[m.id] || m.id}</span>
+                    <span class="results-quest-progress tabular-nums">${m.current}/${m.target}</span>
+                  </div>
+                  <div class="results-quest-bar"><div style="width:${pct}%"></div></div>
+                </div>
+                <button type="button" class="results-quest-btn" data-mission-id="${m.id}" ${canClaim ? '' : 'disabled'}>
+                  ${m.claimed ? '✓' : canClaim ? `+${m.rewardAmount} XP` : `${m.rewardAmount} XP`}
+                </button>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  };
 
   const unlockedBadgesHtml =
     newlyUnlockedDefs.length > 0
@@ -355,7 +389,6 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
         ${tourneyMontageReplayHtml}
         ${tourneyBracketHtml}
         ${secondChanceHtml}
-        ${unlockedBadgesHtml}
 
         <div class="ranking-card">
           <h3 class="ranking-title">${t('resultsStandings')}</h3>
@@ -390,140 +423,170 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
           </div>
         </div>
 
-        <section class="results-xp-card ${levelsGained > 0 ? 'has-levelup' : ''}" aria-label="${t('resultsXpTitle')}">
-          <div class="results-xp-head">
-            <h3 class="ranking-title">${t('resultsXpTitle')}</h3>
-            <span class="results-xp-gain tabular-nums" id="results-xp-gain" data-target="${xpAwarded}">${t('resultsXpGain', { xp: 0 })}</span>
-          </div>
-
-          <div class="results-rewards-pills">
-            <span class="results-crowns-pill tabular-nums" id="results-crowns-gain">👑 ${t('resultsCrownsGain', { count: totalCrownsThisMatch })}</span>
-            ${
-              rewardCalc.nextWinStreak >= 2
-                ? `<span class="results-streak-pill tabular-nums">${t('resultsStreakBadge', { count: rewardCalc.nextWinStreak })}</span>`
-                : ''
-            }
-            ${
-              rewardCalc.isFirstDailyWin
-                ? `<span class="results-daily-pill">★ ${t('resultsFirstDailyWin')}</span>`
-                : ''
-            }
-          </div>
-
-          <div class="results-xp-breakdown" aria-label="${t('resultsXpTitle')}">
-            ${rewardCalc.breakdown
-              .map(
-                (item) =>
-                  `<span class="results-xp-chip tabular-nums"><span>${t(item.labelKey as Parameters<typeof t>[0], item.params)}</span><strong>+${item.amount}</strong></span>`
-              )
-              .join('')}
-          </div>
-
-          <div class="results-xp-level-row">
-            <span class="results-xp-level">${t('resultsLevelShort', { level: nextProgression.level })}</span>
-            <span class="results-rank-chip" style="--rank-accent:${currentRank.accent};">
-              <span aria-hidden="true">${currentRank.glyph}</span>
-              <span>${lang === 'en-US' ? currentRank.nameEn : currentRank.name}</span>
-            </span>
-            ${levelsGained > 0 ? `<span class="results-xp-levelup">${t('resultsLevelUp')}</span>` : ''}
-          </div>
-          <div class="results-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpInfo.percent}">
-            <div class="results-xp-fill" id="results-xp-fill" style="width: ${oldXpInfo.percent}%;"></div>
-          </div>
-          <span class="results-xp-progress tabular-nums" id="results-xp-progress">${
-            xpInfo.xpRequired > 0
-              ? t('resultsXpProgress', { xp: xpInfo.xp, next: xpInfo.xpRequired })
-              : t('resultsXpMax')
-          }</span>
-        </section>
-
-        ${motivationCardHtml}
-
-        <div class="match-stats-grid">
-          <div class="stat-metric-card">
-            <span class="stat-num tabular-nums">${formatMatchDuration(elapsedMs)}</span>
-            <span class="stat-lbl">${t('resultsTime')}</span>
-          </div>
-          <div class="stat-metric-card">
-            <span class="stat-num tabular-nums" id="results-stat-turns" data-target="${totalTurns}">${totalTurns}</span>
-            <span class="stat-lbl">${totalTurns === 1 ? t('resultsTurnSingular') : t('resultsTurns')}</span>
-          </div>
-          <div class="stat-metric-card">
-            <span class="stat-num tabular-nums stat-num-kills" id="results-stat-captures" data-target="${humanCaptures}">${humanCaptures}</span>
-            <span class="stat-lbl">${t('resultsCaptures')}</span>
-          </div>
-          <div class="stat-metric-card">
-            <span class="stat-num tabular-nums stat-num-deaths" id="results-stat-deaths" data-target="${humanDeaths}">${humanDeaths}</span>
-            <span class="stat-lbl">${t('resultsDeaths')}</span>
-          </div>
-        </div>
-
-        <section class="results-detail-card" aria-label="${t('resultsDiceTitle')}">
-          <div class="results-detail-header">
-            <h3 class="ranking-title">${t('resultsDiceTitle')}</h3>
-            <div class="dice-summary-pills tabular-nums">
-              <span>${t('resultsTotalRolls', { count: diceStats.total })}</span>
-              <span>${t('resultsAvgRoll', { avg: diceStats.average.toFixed(1) })}</span>
-              <span>${t('resultsSixesLabel', { count: diceStats.sixes })}</span>
+        <div class="results-col-right">
+          <section class="results-xp-card ${levelsGained > 0 ? 'has-levelup' : ''}" aria-label="${t('resultsXpTitle')}">
+            <div class="results-xp-head">
+              <h3 class="ranking-title">${t('resultsXpTitle')}</h3>
+              <span class="results-xp-gain tabular-nums" id="results-xp-gain" data-target="${xpAwarded}">${t('resultsXpGain', { xp: 0 })}</span>
             </div>
-          </div>
-          <div class="dice-hist-grid" role="img" aria-label="${t('resultsDiceTitle')}">
-            ${diceStats.counts
-              .map((count, i) => {
-                const face = i + 1;
-                const pct = diceStats.total > 0 ? Math.round((count / diceStats.total) * 100) : 0;
-                const heightPct = diceStats.total > 0 ? Math.max(8, Math.round((count / diceStats.maxCount) * 100)) : 6;
-                return `
-                  <div class="dice-hist-col ${face === 6 ? 'is-six' : ''}">
-                    <span class="dice-hist-count tabular-nums">${count}</span>
-                    <div class="dice-hist-track">
-                      <div class="dice-hist-bar" style="height: ${heightPct}%;"></div>
-                    </div>
-                    <span class="dice-hist-face tabular-nums">${face}</span>
-                    <span class="dice-hist-pct tabular-nums">${pct}%</span>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        </section>
 
-        <section class="results-detail-card" aria-label="${t('resultsGuardianTitle')}">
-          <h3 class="ranking-title">${t('resultsGuardianTitle')}</h3>
-          ${
-            playedGuardians.length === 0
-              ? `<p class="guardian-mastery-empty">${t('resultsGuardianEmpty')}</p>`
-              : `
-            <div class="guardian-mastery-list">
-              ${playedGuardians
-                .map(([styleId, rec]) => {
-                  const pct = Math.round((rec.wins / Math.max(1, rec.gamesPlayed)) * 100);
-                  const loc = getLocalizedGuardian(styleId);
-                  const isCurrent = primaryHuman?.pieceStyle === styleId;
-                  return `
-                    <div class="guardian-mastery-row ${isCurrent ? 'is-current' : ''}">
-                      <img class="guardian-mastery-icon" src="${getCreatureHeroPath(styleId)}" alt="${loc.name}" />
-                      <div class="guardian-mastery-meta">
-                        <div class="guardian-mastery-top">
-                          <span class="guardian-mastery-name">${loc.name}</span>
-                          <span class="guardian-mastery-pct tabular-nums">${t('resultsWinRate', { pct })}</span>
-                        </div>
-                        <div class="guardian-mastery-bar-track">
-                          <div class="guardian-mastery-bar-fill" style="width: ${pct}%;"></div>
-                        </div>
-                        <span class="guardian-mastery-sub tabular-nums">${t('resultsRecordInline', {
-                          wins: rec.wins,
-                          matches: rec.gamesPlayed,
-                        })} · ${t('resultsCapturesShort', { count: rec.captures })}</span>
-                      </div>
-                    </div>
-                  `;
-                })
+            <div class="results-rewards-pills">
+              <span class="results-crowns-pill tabular-nums" id="results-crowns-gain">👑 ${t('resultsCrownsGain', { count: totalCrownsThisMatch })}</span>
+              ${
+                rewardCalc.nextWinStreak >= 2
+                  ? `<span class="results-streak-pill tabular-nums">${t('resultsStreakBadge', { count: rewardCalc.nextWinStreak })}</span>`
+                  : ''
+              }
+              ${
+                rewardCalc.isFirstDailyWin
+                  ? `<span class="results-daily-pill">★ ${t('resultsFirstDailyWin')}</span>`
+                  : ''
+              }
+            </div>
+
+            <div class="results-xp-breakdown" aria-label="${t('resultsXpTitle')}">
+              ${rewardCalc.breakdown
+                .map(
+                  (item) =>
+                    `<span class="results-xp-chip tabular-nums"><span>${t(item.labelKey as Parameters<typeof t>[0], item.params)}</span><strong>+${item.amount}</strong></span>`
+                )
                 .join('')}
             </div>
-          `
-          }
-        </section>
+
+            <div class="results-xp-level-row">
+              <span class="results-xp-level" id="results-xp-level">${t('resultsLevelShort', { level: nextProgression.level })}</span>
+              <span class="results-rank-chip" id="results-rank-chip" style="--rank-accent:${currentRank.accent};">
+                <span aria-hidden="true">${currentRank.glyph}</span>
+                <span>${lang === 'en-US' ? currentRank.nameEn : currentRank.name}</span>
+              </span>
+              ${levelsGained > 0 ? `<span class="results-xp-levelup">${t('resultsLevelUp')}</span>` : ''}
+            </div>
+            <div class="results-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpInfo.percent}">
+              <div class="results-xp-fill" id="results-xp-fill" style="width: ${oldXpInfo.percent}%;"></div>
+            </div>
+            <div class="results-xp-foot">
+              <span class="results-xp-progress tabular-nums" id="results-xp-progress">${
+                xpInfo.xpRequired > 0
+                  ? t('resultsXpProgress', { xp: xpInfo.xp, next: xpInfo.xpRequired })
+                  : t('resultsXpMax')
+              }</span>
+              <span class="results-xp-goal tabular-nums" id="results-xp-goal">${
+                nextMilestoneInline ? `${goalText} · ${nextMilestoneInline}` : goalText
+              }</span>
+            </div>
+          </section>
+
+          <section class="results-quests-card" id="results-quests-card" aria-label="${t('resultsQuestsTitle')}">
+            ${renderDailyQuestsBody()}
+          </section>
+        </div>
+
+        ${unlockedBadgesHtml}
+
+        <details class="results-details-accordion" id="results-details-accordion">
+          <summary class="results-details-summary">
+            <span class="results-details-summary-copy">
+              <strong>${t('resultsDetailsToggle')}</strong>
+              <span>${t('resultsDetailsSummary')}</span>
+            </span>
+            <span class="results-details-chevron" aria-hidden="true">▾</span>
+          </summary>
+
+          <div class="results-details-body">
+            <div class="results-details-tabs" role="tablist" aria-label="${t('resultsDetailsToggle')}">
+              <button type="button" class="results-detail-tab is-active" role="tab" aria-selected="true" data-detail-tab="stats">${t('resultsTabStats')}</button>
+              <button type="button" class="results-detail-tab" role="tab" aria-selected="false" data-detail-tab="dice">${t('resultsTabDice')}</button>
+              <button type="button" class="results-detail-tab" role="tab" aria-selected="false" data-detail-tab="guardians">${t('resultsTabGuardians')}</button>
+            </div>
+
+            <div class="results-detail-pane" data-detail-pane="stats">
+              <div class="match-stats-grid">
+                <div class="stat-metric-card">
+                  <span class="stat-num tabular-nums">${formatMatchDuration(elapsedMs)}</span>
+                  <span class="stat-lbl">${t('resultsTime')}</span>
+                </div>
+                <div class="stat-metric-card">
+                  <span class="stat-num tabular-nums" id="results-stat-turns" data-target="${totalTurns}">${totalTurns}</span>
+                  <span class="stat-lbl">${totalTurns === 1 ? t('resultsTurnSingular') : t('resultsTurns')}</span>
+                </div>
+                <div class="stat-metric-card">
+                  <span class="stat-num tabular-nums stat-num-kills" id="results-stat-captures" data-target="${humanCaptures}">${humanCaptures}</span>
+                  <span class="stat-lbl">${t('resultsCaptures')}</span>
+                </div>
+                <div class="stat-metric-card">
+                  <span class="stat-num tabular-nums stat-num-deaths" id="results-stat-deaths" data-target="${humanDeaths}">${humanDeaths}</span>
+                  <span class="stat-lbl">${t('resultsDeaths')}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="results-detail-pane" data-detail-pane="dice" hidden>
+              <div class="results-detail-header">
+                <h3 class="ranking-title">${t('resultsDiceTitle')}</h3>
+                <div class="dice-summary-pills tabular-nums">
+                  <span>${t('resultsTotalRolls', { count: diceStats.total })}</span>
+                  <span>${t('resultsAvgRoll', { avg: diceStats.average.toFixed(1) })}</span>
+                  <span>${t('resultsSixesLabel', { count: diceStats.sixes })}</span>
+                </div>
+              </div>
+              <div class="dice-hist-grid" role="img" aria-label="${t('resultsDiceTitle')}">
+                ${diceStats.counts
+                  .map((count, i) => {
+                    const face = i + 1;
+                    const pct = diceStats.total > 0 ? Math.round((count / diceStats.total) * 100) : 0;
+                    const heightPct = diceStats.total > 0 ? Math.max(8, Math.round((count / diceStats.maxCount) * 100)) : 6;
+                    return `
+                      <div class="dice-hist-col ${face === 6 ? 'is-six' : ''}">
+                        <span class="dice-hist-count tabular-nums">${count}</span>
+                        <div class="dice-hist-track">
+                          <div class="dice-hist-bar" style="height: ${heightPct}%;"></div>
+                        </div>
+                        <span class="dice-hist-face tabular-nums">${face}</span>
+                        <span class="dice-hist-pct tabular-nums">${pct}%</span>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="results-detail-pane" data-detail-pane="guardians" hidden>
+              ${
+                playedGuardians.length === 0
+                  ? `<p class="guardian-mastery-empty">${t('resultsGuardianEmpty')}</p>`
+                  : `
+                <div class="guardian-mastery-list">
+                  ${playedGuardians
+                    .map(([styleId, rec]) => {
+                      const pct = Math.round((rec.wins / Math.max(1, rec.gamesPlayed)) * 100);
+                      const loc = getLocalizedGuardian(styleId);
+                      const isCurrent = primaryHuman?.pieceStyle === styleId;
+                      return `
+                        <div class="guardian-mastery-row ${isCurrent ? 'is-current' : ''}">
+                          <img class="guardian-mastery-icon" src="${getCreatureHeroPath(styleId)}" alt="${loc.name}" />
+                          <div class="guardian-mastery-meta">
+                            <div class="guardian-mastery-top">
+                              <span class="guardian-mastery-name">${loc.name}</span>
+                              <span class="guardian-mastery-pct tabular-nums">${t('resultsWinRate', { pct })}</span>
+                            </div>
+                            <div class="guardian-mastery-bar-track">
+                              <div class="guardian-mastery-bar-fill" style="width: ${pct}%;"></div>
+                            </div>
+                            <span class="guardian-mastery-sub tabular-nums">${t('resultsRecordInline', {
+                              wins: rec.wins,
+                              matches: rec.gamesPlayed,
+                            })} · ${t('resultsCapturesShort', { count: rec.captures })}</span>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              `
+              }
+            </div>
+          </div>
+        </details>
       </main>
 
       <footer class="results-footer">
@@ -570,7 +633,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     setTimeout(resize, 40);
 
     const palette = ['#f4da7e', '#d4af37', '#e63946', '#22c55e', '#3b82f6', '#fbf7ee'];
-    const ribbons = Array.from({ length: 85 }, () => ({
+    const ribbons = Array.from({ length: 56 }, () => ({
       x: Math.random() * (window.innerWidth || 800),
       y: -Math.random() * 500,
       w: 6 + Math.random() * 6,
@@ -901,6 +964,107 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     }
     nav.navigate('MAIN_MENU');
   });
+
+  // Details accordion tabs (Resumo / Dados / Guardiões)
+  const detailTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('.results-detail-tab'));
+  const detailPanes = Array.from(container.querySelectorAll<HTMLElement>('.results-detail-pane'));
+  detailTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.detailTab;
+      if (!target) return;
+      audio.playSfx('button');
+      haptic.light();
+      detailTabs.forEach((btn) => {
+        const active = btn.dataset.detailTab === target;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+      detailPanes.forEach((pane) => {
+        pane.hidden = pane.dataset.detailPane !== target;
+      });
+    });
+  });
+
+  // Live Daily Quest claim right from Results
+  const questsCard = container.querySelector('#results-quests-card') as HTMLElement | null;
+  const bindQuestClaimButtons = () => {
+    questsCard?.querySelectorAll<HTMLButtonElement>('.results-quest-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.missionId as DailyMissionId;
+        const res = claimMissionReward(storage.getDailyMissions(), id);
+        if (!res.reward) return;
+        const prevProg = storage.getProgression();
+        const awarded = awardXp(prevProg, res.reward.amount);
+        storage.saveProgression(awarded.nextProgression);
+        storage.saveDailyMissions(res.nextState);
+        audio.playSfx('confettiPop');
+        haptic.success();
+
+        const updatedXp = getXpProgress(awarded.nextProgression);
+        const updatedRank = getRankForLevel(awarded.nextProgression.level);
+        const levelEl = container.querySelector('#results-xp-level');
+        const rankEl = container.querySelector('#results-rank-chip') as HTMLElement | null;
+        const progEl = container.querySelector('#results-xp-progress');
+        const fillEl = container.querySelector('#results-xp-fill') as HTMLElement | null;
+        const goalEl = container.querySelector('#results-xp-goal');
+        if (levelEl) levelEl.textContent = t('resultsLevelShort', { level: awarded.nextProgression.level });
+        if (rankEl) {
+          rankEl.style.setProperty('--rank-accent', updatedRank.accent);
+          rankEl.innerHTML = `<span aria-hidden="true">${updatedRank.glyph}</span><span>${lang === 'en-US' ? updatedRank.nameEn : updatedRank.name}</span>`;
+        }
+        if (progEl) {
+          progEl.textContent =
+            updatedXp.xpRequired > 0
+              ? t('resultsXpProgress', { xp: updatedXp.xp, next: updatedXp.xpRequired })
+              : t('resultsXpMax');
+        }
+        if (fillEl) fillEl.style.width = `${updatedXp.percent}%`;
+        if (goalEl) {
+          const nextRew = getNextRewardAfterLevel(awarded.nextProgression.level);
+          const rem = updatedXp.xpRequired > 0 ? Math.max(0, updatedXp.xpRequired - updatedXp.xp) : 0;
+          const baseGoal =
+            updatedXp.xpRequired > 0
+              ? t('resultsMotivationNextLevel', { xp: rem, level: awarded.nextProgression.level + 1 })
+              : t('resultsMotivationMax');
+          const nextM = nextRew
+            ? `${nextRew.glyph} ${lang === 'en-US' ? nextRew.nameEn : nextRew.name} · Nv.${nextRew.level}`
+            : '';
+          goalEl.textContent = nextM ? `${baseGoal} · ${nextM}` : baseGoal;
+        }
+
+        if (questsCard) {
+          questsCard.innerHTML = renderDailyQuestsBody();
+          bindQuestClaimButtons();
+        }
+
+        const toast = document.createElement('div');
+        toast.className = 'quick-toast';
+        toast.textContent = t('dailyMissionToast', { xp: res.reward.amount });
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 2400);
+
+        if (awarded.levelsGained > 0) {
+          closeLevelUpModal = showLevelUpModal({
+            oldLevel: prevProg.level,
+            newLevel: awarded.nextProgression.level,
+            milestoneUnlocked: awarded.milestoneUnlocked,
+            milestonesUnlocked: awarded.milestonesUnlocked,
+            perksUnlocked: awarded.perksUnlocked,
+            rankUps: awarded.rankUps,
+            crownsAwarded: awarded.crownsAwarded,
+            xpGained: res.reward.amount,
+            xpPercentAfter: updatedXp.percent,
+            onViewCollection: () => {
+              stopConfetti();
+              closeActiveMontage();
+              nav.navigate('COLLECTION', { initialTab: 'cosmetics' });
+            },
+          });
+        }
+      });
+    });
+  };
+  bindQuestClaimButtons();
 
   return container;
 }

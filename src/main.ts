@@ -1,4 +1,6 @@
 import './index.css';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { NavigationService, ScreenName } from './services/NavigationService';
 import { AudioService } from './services/AudioService';
@@ -74,16 +76,65 @@ class App {
     window.addEventListener('touchstart', unlockAudio, { passive: true });
   }
 
+  private tryDismissTopOverlay(): boolean {
+    const levelupClose = document.querySelector<HTMLButtonElement>('.levelup-backdrop.open #btn-levelup-continue, .levelup-backdrop.open .levelup-close-btn');
+    if (levelupClose) {
+      levelupClose.click();
+      return true;
+    }
+    const tourneySkip = document.querySelector<HTMLButtonElement>('#tourney-intro-overlay #btn-tourney-intro-skip, .tourney-montage-overlay .tourney-montage-skip');
+    if (tourneySkip) {
+      tourneySkip.click();
+      return true;
+    }
+    const openBackdrop = document.querySelector<HTMLElement>('.modal-backdrop.open');
+    if (openBackdrop) {
+      const cancelBtn = openBackdrop.querySelector<HTMLButtonElement>('.btn-secondary, [data-close-modal], #btn-pause-resume, #btn-exit-cancel');
+      if (cancelBtn) {
+        cancelBtn.click();
+        return true;
+      }
+      openBackdrop.classList.remove('open');
+      return true;
+    }
+    const openDetails = document.querySelector<HTMLDetailsElement>('.game-utility-menu[open]');
+    if (openDetails) {
+      openDetails.open = false;
+      return true;
+    }
+    return false;
+  }
+
   private setupNavigation(): void {
     const nav = NavigationService.getInstance();
+    nav.seedInitialHistory();
     nav.subscribe((screen: ScreenName, params?: Record<string, unknown>) => {
       this.renderScreen(screen, params);
     });
 
-    // Listen for hardware/browser back events
+    // Listen for browser Back/Forward events
     window.addEventListener('popstate', () => {
-      nav.goBack();
+      if (this.tryDismissTopOverlay()) {
+        try {
+          window.history.pushState({ ludoScreen: nav.getCurrentScreen() }, '');
+        } catch {
+          // Ignore restricted history environments.
+        }
+        return;
+      }
+      nav.handlePopState();
     });
+
+    // Listen for Android hardware/gesture Back button via Capacitor
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.addListener('backButton', () => {
+        if (this.tryDismissTopOverlay()) return;
+        const wentBack = nav.goBack('MAIN_MENU');
+        if (!wentBack && nav.getCurrentScreen() === 'MAIN_MENU') {
+          void CapApp.exitApp();
+        }
+      }).catch(() => undefined);
+    }
   }
 
   private menuScreensWarmed = false;

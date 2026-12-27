@@ -159,6 +159,8 @@ export function createGameScreen(
           <div class="hud-name-line">
             <span class="hud-player-name">${displayName}</span>
             <span class="hud-turn-badge" id="turn-badge-${player.color}"></span>
+            <span class="hud-revenge-badge" id="revenge-badge-${player.color}" title="${t('hudRevengeTitle')}" hidden>${t('hudRevengeBadge')}</span>
+            <span class="hud-extra-roll-pill tabular-nums" id="extra-roll-badge-${player.color}" hidden></span>
             <span class="hud-player-pct tabular-nums" id="stat-pct-${player.color}">0%</span>
           </div>
           <div class="hud-progress-track">
@@ -177,8 +179,6 @@ export function createGameScreen(
               ${SKULL_ICON_SVG}
               <span id="stat-deaths-${player.color}">${player.stats.piecesLost ?? 0}</span>
             </span>
-            <span class="hud-revenge-badge" id="revenge-badge-${player.color}" title="${t('hudRevengeTitle')}" hidden>${t('hudRevengeBadge')}</span>
-            <span class="hud-extra-roll-pill tabular-nums" id="extra-roll-badge-${player.color}" hidden></span>
           </div>
         </div>
       </div>
@@ -224,7 +224,7 @@ export function createGameScreen(
               <span class="power-surge-track"><span class="power-surge-fill" id="power-surge-fill"></span></span>
               <span class="power-surge-pct" id="power-surge-pct">0%</span>
             </button>
-            ${hasPowerGuide ? `<button type="button" class="btn-power-legend" id="btn-power-legend" aria-haspopup="dialog" aria-controls="power-legend-modal"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>${t('powerLegendBtn')}</span></button>` : ''}
+            ${hasPowerGuide ? `<button type="button" class="btn-power-legend" id="btn-power-legend" aria-label="${t('powerLegendBtn')}" aria-haspopup="dialog" aria-controls="power-legend-modal"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span class="power-legend-full">${t('powerLegendBtn')}</span><span class="power-legend-short">${t('powerLegendBtnShort')}</span></button>` : ''}
             <button type="button" class="btn-power-pass" id="btn-power-pass" hidden>${t('powerPassTurnBtn')}</button>
           </div>
         </div>
@@ -253,7 +253,7 @@ export function createGameScreen(
         <div class="guardian-dice-bar" id="guardian-dice-bar">
           <div class="guardian-dice-top-row">
             <div class="guardian-dice-meta">
-              <span class="guardian-dice-label">${t('gameGuardianDiceOptions')}</span>
+              <span class="guardian-dice-label"><span class="guardian-dice-label-full">${t('gameGuardianDiceOptions')}</span><span class="guardian-dice-label-short">${t('gameGuardianDiceShort')}</span></span>
               <span class="guardian-dice-pips" id="guardian-dice-pips" aria-hidden="true">
                 <i class="guardian-dice-pip filled"></i>
                 <i class="guardian-dice-pip filled"></i>
@@ -484,15 +484,26 @@ export function createGameScreen(
   const activeArenaGuardian = getGuardianConfig(storage.getPieceStyle());
   container.style.setProperty('--arena-guardian-glow', activeArenaGuardian.corPrimaria);
 
-  // Warm only the active match's guardian portraits & screen FX caches on desktop/high-spec devices;
-  // mobile/Android skips heavy image decoding & offscreen gradient baking until a Fatality actually runs.
+  // Defer fatality portrait & FX warming so opening arena frames settle smoothly.
+  let warmFatalityIdleId = 0;
   const warmFatalityTimer =
     perfProfile.prewarmFatalityOnEnter && engine.getFatalityMode() !== 'OFF'
       ? window.setTimeout(() => {
-          const matchGuardians = [...new Set(engine.getState().players.map((p) => normalizeGuardianId(p.pieceStyle)))];
-          preloadFatalityAssets(activeArenaGuardian.id, matchGuardians);
-          warmFatalityScreenFx(matchGuardians);
-        }, 550)
+          const runWarm = () => {
+            const matchGuardians = [...new Set(engine.getState().players.map((p) => normalizeGuardianId(p.pieceStyle)))];
+            preloadFatalityAssets(activeArenaGuardian.id, matchGuardians);
+            warmFatalityScreenFx(matchGuardians);
+          };
+          const idleWin = window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+          };
+          if (idleWin.requestIdleCallback) {
+            warmFatalityIdleId = idleWin.requestIdleCallback(runWarm, { timeout: 1200 });
+          } else {
+            runWarm();
+          }
+        }, 2200)
       : 0;
 
   const turnBannerEl = container.querySelector('#hud-turn-banner') as HTMLElement;
@@ -613,6 +624,36 @@ export function createGameScreen(
     if (isNowPlaying) audio.playSfx('button');
   });
 
+  type CornerHudRefs = {
+    cardEl: HTMLElement | null;
+    kEl: Element | null;
+    dEl: Element | null;
+    fEl: Element | null;
+    pctEl: Element | null;
+    barEl: HTMLElement | null;
+    revengeEl: HTMLElement | null;
+    extraRollEl: HTMLElement | null;
+    lastWidth: string;
+  };
+  const cornerHudCache = new Map<string, CornerHudRefs>();
+  const getCornerHudRefs = (color: string): CornerHudRefs => {
+    const cached = cornerHudCache.get(color);
+    if (cached) return cached;
+    const refs: CornerHudRefs = {
+      cardEl: container.querySelector(`#corner-hud-${color}`) as HTMLElement | null,
+      kEl: container.querySelector(`#stat-kills-${color}`),
+      dEl: container.querySelector(`#stat-deaths-${color}`),
+      fEl: container.querySelector(`#stat-finished-${color}`),
+      pctEl: container.querySelector(`#stat-pct-${color}`),
+      barEl: container.querySelector(`#stat-bar-${color}`) as HTMLElement | null,
+      revengeEl: container.querySelector(`#revenge-badge-${color}`) as HTMLElement | null,
+      extraRollEl: container.querySelector(`#extra-roll-badge-${color}`) as HTMLElement | null,
+      lastWidth: '',
+    };
+    cornerHudCache.set(color, refs);
+    return refs;
+  };
+
   const updateStatsHud = () => {
     const state = engine.getState();
     const activePlayer = engine.getActivePlayer();
@@ -623,38 +664,41 @@ export function createGameScreen(
     const referenceTargets = new Set(referenceHuman?.revengeTargetIds || []);
 
     state.players.forEach((player) => {
-      const cardEl = container.querySelector(`#corner-hud-${player.color}`) as HTMLElement | null;
-      const kEl = container.querySelector(`#stat-kills-${player.color}`);
-      const dEl = container.querySelector(`#stat-deaths-${player.color}`);
-      const fEl = container.querySelector(`#stat-finished-${player.color}`);
-      const pctEl = container.querySelector(`#stat-pct-${player.color}`);
-      const barEl = container.querySelector(`#stat-bar-${player.color}`) as HTMLElement | null;
-      const revengeEl = container.querySelector(`#revenge-badge-${player.color}`) as HTMLElement | null;
-      const extraRollEl = container.querySelector(`#extra-roll-badge-${player.color}`) as HTMLElement | null;
-
+      const refs = getCornerHudRefs(player.color);
       const maxTotal = Math.max(1, player.pieces.length * 56);
       const currentProgress = player.pieces.reduce((sum, p) => sum + p.progress, 0);
       const pct = Math.min(100, Math.round((currentProgress / maxTotal) * 100));
 
-      if (kEl) kEl.textContent = `${player.stats.piecesCaptured}`;
-      if (dEl) dEl.textContent = `${player.stats.piecesLost ?? 0}`;
-      if (fEl) fEl.textContent = `P ${player.stats.piecesFinished}/${player.pieces.length}`;
-      if (pctEl) pctEl.textContent = `${pct}%`;
-      if (barEl) barEl.style.width = `${pct}%`;
+      const killsText = `${player.stats.piecesCaptured}`;
+      const deathsText = `${player.stats.piecesLost ?? 0}`;
+      const finText = `P ${player.stats.piecesFinished}/${player.pieces.length}`;
+      const pctText = `${pct}%`;
+      if (refs.kEl && refs.kEl.textContent !== killsText) refs.kEl.textContent = killsText;
+      if (refs.dEl && refs.dEl.textContent !== deathsText) refs.dEl.textContent = deathsText;
+      if (refs.fEl && refs.fEl.textContent !== finText) refs.fEl.textContent = finText;
+      if (refs.pctEl && refs.pctEl.textContent !== pctText) refs.pctEl.textContent = pctText;
+      if (refs.barEl && refs.lastWidth !== pctText) {
+        refs.lastWidth = pctText;
+        refs.barEl.style.width = pctText;
+      }
 
       const isRevengeTarget =
         Boolean(referenceHuman) &&
         player.id !== referenceHuman.id &&
         !player.isWinner &&
         referenceTargets.has(player.id);
-      cardEl?.classList.toggle('is-revenge-target', isRevengeTarget);
-      if (revengeEl) revengeEl.hidden = !isRevengeTarget;
+      refs.cardEl?.classList.toggle('is-revenge-target', isRevengeTarget);
+      if (refs.revengeEl && refs.revengeEl.hidden !== !isRevengeTarget) {
+        refs.revengeEl.hidden = !isRevengeTarget;
+      }
 
       const extraRolls = Math.max(0, player.pendingExtraRolls || 0);
-      if (extraRollEl) {
-        extraRollEl.hidden = extraRolls <= 0;
-        if (extraRolls > 0) {
-          extraRollEl.textContent = t('hudExtraRollBadge', { count: extraRolls });
+      if (refs.extraRollEl) {
+        const shouldHide = extraRolls <= 0;
+        if (refs.extraRollEl.hidden !== shouldHide) refs.extraRollEl.hidden = shouldHide;
+        if (!shouldHide) {
+          const badgeText = t('hudExtraRollBadge', { count: extraRolls });
+          if (refs.extraRollEl.textContent !== badgeText) refs.extraRollEl.textContent = badgeText;
         }
       }
     });
@@ -810,8 +854,12 @@ export function createGameScreen(
       if (!boardContainer) return;
 
       const computeCanvasMetrics = () => {
-        const cssW = Math.max(200, Math.round(boardContainer.clientWidth || 360));
-        const cssH = Math.max(200, Math.round(boardContainer.clientHeight || 360));
+        const containerW = Math.max(200, Math.round(boardContainer.clientWidth || 360));
+        const containerH = Math.max(200, Math.round(boardContainer.clientHeight || 360));
+        // Constrain Phaser canvas tightly around the square board + headroom to avoid rasterizing empty bands on widescreen.
+        const maxBoardEdge = Math.min(containerW, containerH);
+        const cssW = Math.min(containerW, Math.round(maxBoardEdge * 1.07));
+        const cssH = Math.min(containerH, Math.round(maxBoardEdge * 1.07));
         const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
         const dpr = Math.min(Math.max(1, rawDpr), perfProfile.maxCanvasDpr);
         return {
@@ -1000,6 +1048,11 @@ export function createGameScreen(
     }
     if (guardianDiceTimerRaf) cancelAnimationFrame(guardianDiceTimerRaf);
     clearTimeout(warmFatalityTimer);
+    const idleWin = window as Window & { cancelIdleCallback?: (id: number) => void };
+    if (warmFatalityIdleId && idleWin.cancelIdleCallback) {
+      idleWin.cancelIdleCallback(warmFatalityIdleId);
+      warmFatalityIdleId = 0;
+    }
     if (powerCellHelpTimer) {
       clearTimeout(powerCellHelpTimer);
       powerCellHelpTimer = null;
@@ -1551,18 +1604,23 @@ export function createGameScreen(
       displayOwner.powers.forEach((slot) => {
         const def = POWER_CATALOG[slot.id];
         const nameKey = `power${slot.id}Name` as Parameters<typeof t>[0];
+        const shortNameKey = `power${slot.id}ShortName` as Parameters<typeof t>[0];
         const shortKey = `power${slot.id}Short` as Parameters<typeof t>[0];
         const descKey = `power${slot.id}Desc` as Parameters<typeof t>[0];
+        const fullName = t(nameKey);
+        const shortNameRaw = t(shortNameKey);
+        const shortName = shortNameRaw && shortNameRaw !== shortNameKey ? shortNameRaw : fullName;
 
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.dataset.powerId = slot.id;
-        btn.title = t(descKey);
+        btn.title = `${fullName} — ${t(descKey)}`;
+        btn.setAttribute('aria-label', `${fullName}: ${t(shortKey)}`);
         btn.style.setProperty('--power-accent', def.accentColor);
         btn.innerHTML = `
           <span class="power-btn-icon">${def.iconSvg}</span>
           <span class="power-btn-copy">
-            <span class="power-btn-name">${t(nameKey)}</span>
+            <span class="power-btn-name"><span class="power-btn-name-full">${fullName}</span><span class="power-btn-name-short">${shortName}</span></span>
             <span class="power-btn-sub">${t(shortKey)}</span>
           </span>
           <span class="power-btn-charges tabular-nums">${slot.charges}/${slot.maxCharges}</span>
@@ -2004,7 +2062,12 @@ export function createGameScreen(
     setTimeout(() => toast.remove(), 3100);
   };
 
+  let humanCapturesLogged = 0;
   events.on(GameEventType.PIECE_CAPTURED, (data?: { isRevenge?: boolean; actingPlayer?: Player }) => {
+    if (data?.actingPlayer?.type === 'HUMAN') {
+      humanCapturesLogged += 1;
+      storage.saveDailyMissions(incrementMissionProgress(storage.getDailyMissions(), 'CAPTURE_2', 1));
+    }
     if (data?.isRevenge && engine.getFatalityMode() === 'OFF' && data.actingPlayer) {
       turnBannerEl.textContent = `${t('fatalityRevengeStamp')} · ${data.actingPlayer.name}`;
     }
@@ -2184,6 +2247,7 @@ export function createGameScreen(
         diceRolls,
         config: currentConfig,
         unlockedAchievements: [...sessionUnlockedIds],
+        dailyCapturesLogged: humanCapturesLogged,
       });
     }, 1500);
   });

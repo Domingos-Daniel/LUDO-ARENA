@@ -73,14 +73,21 @@ export function normalizeDailyMissionsState(raw: unknown): DailyMissionsState {
 
   const now = Date.now();
   const lastResetTime = typeof obj.lastResetAt === 'number' ? obj.lastResetAt : now;
-  const shouldReset = now - lastResetTime > 86400000; // 24h
+  const rawMissions = Array.isArray(obj.missions) ? obj.missions : [];
+  const minExpiresAt = rawMissions.reduce<number | null>((min, m: any) => {
+    const exp = typeof m?.expiresAt === 'number' && Number.isFinite(m.expiresAt) ? m.expiresAt : null;
+    if (exp === null) return min;
+    return min === null ? exp : Math.min(min, exp);
+  }, null);
+  const shouldReset =
+    now - lastResetTime > 86400000 || (minExpiresAt !== null && now >= minExpiresAt);
 
   if (shouldReset) {
     return createDefaultDailyMissionsState();
   }
 
-  const missions = Array.isArray(obj.missions)
-    ? obj.missions.map((m: any) => ({
+  const missions = rawMissions.length > 0
+    ? rawMissions.map((m: any) => ({
         ...m,
         // Older saves used guardian charges; every daily reward is now XP.
         rewardType: 'XP',

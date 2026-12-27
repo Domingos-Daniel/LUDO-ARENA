@@ -32,11 +32,14 @@ export class NavigationService {
     return this.currentEntry.screen;
   }
 
-  public navigate(to: ScreenName, params?: Record<string, unknown>): void {
+  public navigate(to: ScreenName, params?: Record<string, unknown>, options?: { replaceHistory?: boolean; fromPopState?: boolean }): void {
     const forceReload = Boolean(params?.forceReload);
     if (this.currentEntry.screen === to && !forceReload) return;
-    if (this.currentEntry.screen !== to) {
+    if (this.currentEntry.screen !== to && !options?.fromPopState) {
       this.history.push(this.currentEntry);
+      this.syncBrowserHistory(to, Boolean(options?.replaceHistory));
+    } else if (options?.replaceHistory) {
+      this.syncBrowserHistory(to, true);
     }
     this.currentEntry = { screen: to, params };
     this.notify(to, params);
@@ -46,12 +49,55 @@ export class NavigationService {
     this.notify(this.currentEntry.screen, this.currentEntry.params);
   }
 
-  public goBack(): boolean {
-    if (this.history.length === 0) return false;
-    const prev = this.history.pop()!;
-    this.currentEntry = prev;
-    this.notify(prev.screen, prev.params);
-    return true;
+  public goBack(fallback: ScreenName = 'MAIN_MENU', options?: { fromPopState?: boolean }): boolean {
+    if (this.history.length > 0) {
+      const prev = this.history.pop()!;
+      this.currentEntry = prev;
+      if (!options?.fromPopState) {
+        this.syncBrowserHistory(prev.screen, true);
+      }
+      this.notify(prev.screen, prev.params);
+      return true;
+    }
+    if (this.currentEntry.screen !== fallback) {
+      this.currentEntry = { screen: fallback };
+      if (!options?.fromPopState) {
+        this.syncBrowserHistory(fallback, true);
+      }
+      this.notify(fallback);
+      return true;
+    }
+    return false;
+  }
+
+  public handlePopState(): boolean {
+    return this.goBack('MAIN_MENU', { fromPopState: true });
+  }
+
+  public seedInitialHistory(): void {
+    if (typeof window === 'undefined' || !window.history?.replaceState) return;
+    try {
+      window.history.replaceState({ ludoScreen: this.currentEntry.screen, depth: 0 }, '');
+      if (this.currentEntry.screen !== 'MAIN_MENU') {
+        this.history = [{ screen: 'MAIN_MENU' }];
+      }
+    } catch {
+      // Ignore restricted history environments.
+    }
+  }
+
+  private syncBrowserHistory(screen: ScreenName, replace: boolean): void {
+    if (typeof window === 'undefined' || !window.history?.pushState) return;
+    try {
+      const state = { ludoScreen: screen, depth: this.history.length };
+      if (replace) {
+        window.history.replaceState(state, '');
+      } else {
+        window.history.pushState(state, '');
+      }
+    } catch {
+      // Ignore restricted history environments.
+    }
   }
 
   public subscribe(listener: NavigationListener): () => void {
