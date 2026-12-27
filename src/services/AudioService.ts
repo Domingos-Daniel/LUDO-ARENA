@@ -1481,8 +1481,10 @@ export class AudioService {
           break;
         }
         case 'levelUp': {
-          // Celebratory orchestral-feeling Level-Up fanfare with sparkling crystalline arpeggio
-          this.duckMusicTemporarily(2.3, 0.22);
+          // Celebratory orchestral-feeling Level-Up fanfare with initial slam impact & sparkling arpeggio
+          this.duckMusicTemporarily(2.4, 0.2);
+          this.triggerBoomNoise(now, v * 0.55, 420, 0.22);
+          this.scheduleTone(now, 0.26, 130.81, 65.41, 0.22 * v, 'sine');
           const arp = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98];
           arp.forEach((f, idx) => {
             const t = now + idx * 0.075;

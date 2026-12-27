@@ -3,6 +3,7 @@ import { AudioService } from '../../services/AudioService';
 import { HapticService } from '../../services/HapticService';
 import { StorageService } from '../../services/StorageService';
 import {
+  getLanguage,
   getLocalizedAchievement,
   getLocalizedAchievementTier,
   getLocalizedGuardian,
@@ -16,7 +17,7 @@ import {
   evaluateAchievements,
   getAchievementDefinition,
 } from '../../game/progression/Achievements';
-import { COSMETIC_MILESTONES, awardXp, getXpProgress } from '../../game/progression/PlayerProgression';
+import { COSMETIC_MILESTONES, awardXp, getRankForLevel, getXpProgress } from '../../game/progression/PlayerProgression';
 import { MODE_TROPHIES_CATALOG, POWER_RUNES_CATALOG } from '../../game/progression/Collection';
 import { DailyMissionId, claimMissionReward } from '../../game/progression/DailyMissions';
 import { showLevelUpModal } from '../components/LevelUpModal';
@@ -76,6 +77,9 @@ export function createProfileScreen(): HTMLElement {
     const equippedLoc = equippedDef ? getLocalizedAchievement(equippedDef.id) : null;
     const prog = storage.getProgression();
     const xpInfo = getXpProgress(prog);
+    const rank = getRankForLevel(prog.level);
+    const lang = getLanguage();
+    const rankName = lang === 'en-US' ? rank.nameEn : rank.name;
     const currentName = storage.getPlayerName();
     const displayName =
       currentName === 'Jogador 1' || currentName === 'Player 1'
@@ -111,9 +115,16 @@ export function createProfileScreen(): HTMLElement {
             ${equippedLoc ? t('profileEquippedLabel', { title: equippedLoc.title }) : t('profileEquippedNone')}
           </p>
           <div class="meta-inline profile-hero-meta">
-            <span class="tabular-nums">${t('profileWinRate', { pct: winRate })}</span>
+            <span class="profile-rank-tag" style="--rank-accent:${rank.accent};">${rank.glyph} ${rankName}</span>
             <span class="meta-sep" aria-hidden="true">·</span>
-            <span class="tabular-nums">${t('profilePiecesFinished', { count: stats.piecesFinished })}</span>
+            <span class="tabular-nums profile-crowns-tag">👑 ${t('resultsCrownsTotal', { count: prog.crowns || 0 })}</span>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="tabular-nums">${t('profileWinRate', { pct: winRate })}</span>
+            ${
+              prog.bestWinStreak >= 2
+                ? `<span class="meta-sep" aria-hidden="true">·</span><span class="tabular-nums">🔥 ${t('resultsBestStreakInline', { count: prog.bestWinStreak })}</span>`
+                : ''
+            }
           </div>
         </div>
       </div>
@@ -279,10 +290,15 @@ export function createProfileScreen(): HTMLElement {
         const res = claimMissionReward(storage.getDailyMissions(), id);
         if (!res.reward) return;
         const prevProg = storage.getProgression();
-        const { nextProgression, levelsGained, milestoneUnlocked } = awardXp(
-          prevProg,
-          res.reward.amount
-        );
+        const {
+          nextProgression,
+          levelsGained,
+          milestoneUnlocked,
+          milestonesUnlocked,
+          perksUnlocked,
+          rankUps,
+          crownsAwarded,
+        } = awardXp(prevProg, res.reward.amount);
         storage.saveProgression(nextProgression);
         storage.saveDailyMissions(res.nextState);
         showToast(t('dailyMissionToast', { xp: res.reward.amount }));
@@ -293,7 +309,13 @@ export function createProfileScreen(): HTMLElement {
             oldLevel: prevProg.level,
             newLevel: nextProgression.level,
             milestoneUnlocked,
+            milestonesUnlocked,
+            perksUnlocked,
+            rankUps,
+            crownsAwarded,
             xpGained: res.reward.amount,
+            xpPercentAfter: getXpProgress(nextProgression).percent,
+            onViewCollection: () => nav.navigate('COLLECTION', { initialTab: 'cosmetics' }),
           });
         } else {
           audio.playSfx('button');

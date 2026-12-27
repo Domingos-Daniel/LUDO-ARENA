@@ -36,7 +36,9 @@ import {
 } from '../../game/progression/Achievements';
 import {
   awardXp,
-  getNextMilestoneAfterLevel,
+  calculateMatchRewards,
+  getNextRewardAfterLevel,
+  getRankForLevel,
   getXpProgress,
 } from '../../game/progression/PlayerProgression';
 import { incrementMissionProgress } from '../../game/progression/DailyMissions';
@@ -133,27 +135,42 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     tourneyState?.lastHumanRank ??
     Math.max(1, sortedPlayers.findIndex((p) => p.id === primaryHuman?.id) + 1);
 
-  // Award XP based on match result
+  // Award XP, Coroas, streak, and daily first-win bonus based on match result
   const progression = storage.getProgression();
   const oldLevel = progression.level;
   const oldXpInfo = getXpProgress(progression);
-  let xpAwarded = 0;
-  if (isHumanWinner) {
-    xpAwarded = 150; // Win bonus
-  } else if (humanRank <= 2) {
-    xpAwarded = 75; // Top 2 bonus
-  } else {
-    xpAwarded = 30; // Participation
-  }
-
-  // Add bonus for captures
   const humanStats = sortedPlayers.find((p) => p.id === primaryHuman?.id)?.stats;
   const captures = humanStats?.piecesCaptured || 0;
-  xpAwarded += captures * 10;
 
-  const { nextProgression, levelsGained, milestoneUnlocked } = awardXp(progression, xpAwarded);
+  const rewardCalc = calculateMatchRewards({
+    progression,
+    isHumanWinner,
+    humanRank,
+    captures,
+    mode: data?.config?.mode,
+  });
+  const xpAwarded = rewardCalc.totalXp;
+  const progressionWithStreak = {
+    ...progression,
+    crowns: (progression.crowns || 0) + rewardCalc.crownsEarned,
+    winStreak: rewardCalc.nextWinStreak,
+    bestWinStreak: rewardCalc.bestWinStreak,
+    lastDailyWinDate: rewardCalc.lastDailyWinDate,
+  };
+
+  const {
+    nextProgression,
+    levelsGained,
+    milestoneUnlocked,
+    milestonesUnlocked,
+    perksUnlocked,
+    rankUps,
+    crownsAwarded,
+  } = awardXp(progressionWithStreak, xpAwarded);
   storage.saveProgression(nextProgression);
   const xpInfo = getXpProgress(nextProgression);
+  const totalCrownsThisMatch = rewardCalc.crownsEarned + crownsAwarded;
+  const currentRank = getRankForLevel(nextProgression.level);
 
   // Update daily missions
   let dailyMissions = storage.getDailyMissions();
@@ -259,7 +276,7 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
       : '';
 
   const lang = getLanguage();
-  const nextMilestone = getNextMilestoneAfterLevel(nextProgression.level);
+  const nextReward = getNextRewardAfterLevel(nextProgression.level);
   const xpRemaining = xpInfo.xpRequired > 0 ? Math.max(0, xpInfo.xpRequired - xpInfo.xp) : 0;
   const motivationHeadline = isHumanWinner
     ? humanCaptures >= 3
@@ -270,11 +287,11 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
     xpInfo.xpRequired > 0
       ? t('resultsMotivationNextLevel', { xp: xpRemaining, level: nextProgression.level + 1 })
       : t('resultsMotivationMax');
-  const motivationMilestone = nextMilestone
+  const motivationMilestone = nextReward
     ? t('resultsMotivationMilestone', {
-        glyph: nextMilestone.glyph,
-        name: lang === 'en-US' ? nextMilestone.nameEn : nextMilestone.name,
-        level: nextMilestone.level,
+        glyph: nextReward.glyph,
+        name: lang === 'en-US' ? nextReward.nameEn : nextReward.name,
+        level: nextReward.level,
       })
     : '';
   const motivationCardHtml = `
@@ -373,13 +390,41 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
           </div>
         </div>
 
-        <section class="results-xp-card" aria-label="${t('resultsXpTitle')}">
+        <section class="results-xp-card ${levelsGained > 0 ? 'has-levelup' : ''}" aria-label="${t('resultsXpTitle')}">
           <div class="results-xp-head">
             <h3 class="ranking-title">${t('resultsXpTitle')}</h3>
             <span class="results-xp-gain tabular-nums" id="results-xp-gain" data-target="${xpAwarded}">${t('resultsXpGain', { xp: 0 })}</span>
           </div>
+
+          <div class="results-rewards-pills">
+            <span class="results-crowns-pill tabular-nums" id="results-crowns-gain">👑 ${t('resultsCrownsGain', { count: totalCrownsThisMatch })}</span>
+            ${
+              rewardCalc.nextWinStreak >= 2
+                ? `<span class="results-streak-pill tabular-nums">${t('resultsStreakBadge', { count: rewardCalc.nextWinStreak })}</span>`
+                : ''
+            }
+            ${
+              rewardCalc.isFirstDailyWin
+                ? `<span class="results-daily-pill">★ ${t('resultsFirstDailyWin')}</span>`
+                : ''
+            }
+          </div>
+
+          <div class="results-xp-breakdown" aria-label="${t('resultsXpTitle')}">
+            ${rewardCalc.breakdown
+              .map(
+                (item) =>
+                  `<span class="results-xp-chip tabular-nums"><span>${t(item.labelKey as Parameters<typeof t>[0], item.params)}</span><strong>+${item.amount}</strong></span>`
+              )
+              .join('')}
+          </div>
+
           <div class="results-xp-level-row">
             <span class="results-xp-level">${t('resultsLevelShort', { level: nextProgression.level })}</span>
+            <span class="results-rank-chip" style="--rank-accent:${currentRank.accent};">
+              <span aria-hidden="true">${currentRank.glyph}</span>
+              <span>${lang === 'en-US' ? currentRank.nameEn : currentRank.name}</span>
+            </span>
             ${levelsGained > 0 ? `<span class="results-xp-levelup">${t('resultsLevelUp')}</span>` : ''}
           </div>
           <div class="results-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpInfo.percent}">
@@ -674,7 +719,20 @@ export function createResultsScreen(data?: Partial<ResultsScreenData>): HTMLElem
         oldLevel,
         newLevel: nextProgression.level,
         milestoneUnlocked,
+        milestonesUnlocked,
+        perksUnlocked,
+        rankUps,
+        crownsAwarded,
         xpGained: xpAwarded,
+        xpPercentAfter: xpInfo.percent,
+        onViewCollection: () => {
+          stopConfetti();
+          closeActiveMontage();
+          if (tourneyState && (tourneyState.status === 'CHAMPION' || tourneyState.status === 'ELIMINATED')) {
+            storage.clearTournamentState();
+          }
+          nav.navigate('COLLECTION', { initialTab: 'cosmetics' });
+        },
       });
     }, 640);
   }

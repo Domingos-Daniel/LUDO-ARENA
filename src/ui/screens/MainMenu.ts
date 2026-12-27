@@ -316,7 +316,7 @@ export function createMainMenu(): HTMLElement {
               }
               <span class="menu-xp-label tabular-nums">${t('resultsLevelShort', { level: progression.level })}</span>
             </div>
-            <span class="user-level tabular-nums">${stats.gamesWon} ${t('winsShort')} · ${stats.gamesPlayed} ${t('matchesShort')}</span>
+            <span class="user-level tabular-nums">${stats.gamesWon} ${t('winsShort')} · ${stats.gamesPlayed} ${t('matchesShort')}${progression.crowns > 0 ? ` · 👑 ${progression.crowns}` : ''}</span>
             <span class="menu-xp">
               <span class="menu-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${xpInfo.percent}">
                 <span class="menu-xp-fill" style="width:${xpInfo.percent}%"></span>

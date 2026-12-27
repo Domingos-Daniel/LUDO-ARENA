@@ -2074,7 +2074,17 @@ export function createGameScreen(
         }
         if (btnWinnerContinue) {
           btnWinnerContinue.style.display = '';
-          btnWinnerContinue.textContent = t('gameWinnerContinueBtn', { name: data.player.name });
+          const rawWinnerName = (data.player.name || '').trim();
+          const shortWinnerName =
+            rawWinnerName.length > 14
+              ? `${rawWinnerName.slice(0, 13).trimEnd()}…`
+              : rawWinnerName;
+          const continueLabel = t('gameWinnerContinueBtn', { name: shortWinnerName });
+          btnWinnerContinue.textContent = continueLabel;
+          btnWinnerContinue.setAttribute(
+            'aria-label',
+            t('gameWinnerContinueBtn', { name: rawWinnerName })
+          );
         }
         if (btnWinnerResults) btnWinnerResults.style.display = '';
       } else {
