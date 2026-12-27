@@ -1117,6 +1117,7 @@ export function createGameScreen(
   });
 
   events.on(GameEventType.DICE_ROLLED, (data: { value: number; player: Player }) => {
+    closePowerTargetStrip();
     dice3D.setCanRoll(false);
     rollBtnEl.disabled = true;
     trayCardEl.classList.remove('can-roll');

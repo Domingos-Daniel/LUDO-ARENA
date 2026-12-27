@@ -142,6 +142,7 @@ export class BoardScene extends Phaser.Scene {
   } | null = null;
   private powerTargetNodes: Phaser.GameObjects.GameObject[] = [];
   private powerTargetBadgeHits: Array<{ pieceId: string; x: number; y: number }> = [];
+  private moveChoiceNodes: Phaser.GameObjects.GameObject[] = [];
 
   constructor() {
     super({ key: 'BoardScene' });
@@ -233,6 +234,7 @@ export class BoardScene extends Phaser.Scene {
     this.scale.off('resize', this.handleResize, this);
     this.input.off('pointerdown', this.handleBoardPointerDown, this);
     this.clearPowerTargetNodes();
+    this.clearMoveChoiceNodes();
     this.powerTargetMode = null;
     this.clearDebugPreviewNodes();
     if (this.staticBoardRT) {
@@ -2888,6 +2890,10 @@ export class BoardScene extends Phaser.Scene {
     });
 
     events.on(GameEventType.DICE_ROLLED, (data: { player: { color: PlayerColor } }) => {
+      if (this.powerTargetMode) {
+        this.setPowerTargetMode(null);
+      }
+      this.clearMoveChoiceNodes();
       this.updateActiveCourtyardGlow(data.player.color, true);
     });
 
@@ -2902,6 +2908,9 @@ export class BoardScene extends Phaser.Scene {
     });
 
     events.on(GameEventType.PIECE_MOVED, (data: any) => {
+      if (this.powerTargetMode) {
+        this.setPowerTargetMode(null);
+      }
       this.clearHighlights(data.piece.id);
       this.clearPreviewDots();
       const impulseSteps = Number(data.diceValue) - Number(data.baseDiceValue);
@@ -3162,6 +3171,10 @@ export class BoardScene extends Phaser.Scene {
     });
 
     events.on(GameEventType.BOARD_SYNC, () => {
+      if (this.powerTargetMode) {
+        this.clearPowerTargetNodes();
+        this.powerTargetMode = null;
+      }
       this.clearHighlights();
       this.clearPreviewDots();
       this.updateAllPiecePositions();
@@ -3169,6 +3182,10 @@ export class BoardScene extends Phaser.Scene {
 
     events.on(GameEventType.PLAYER_FINISHED, (data: any) => {
       const winnerColor: PlayerColor = data?.player?.color || PlayerColor.RED;
+      if (this.powerTargetMode) {
+        this.clearPowerTargetNodes();
+        this.powerTargetMode = null;
+      }
       this.clearHighlights();
       this.clearPreviewDots();
       this.updateAllPiecePositions();
@@ -3177,17 +3194,30 @@ export class BoardScene extends Phaser.Scene {
     });
 
     events.on(GameEventType.GAME_FINISHED, (data: any) => {
+      if (this.powerTargetMode) {
+        this.clearPowerTargetNodes();
+        this.powerTargetMode = null;
+      }
+      this.clearMoveChoiceNodes();
       this.launchGrandVictoryConfetti(data.winner?.color || PlayerColor.RED);
       this.pulseThroneCelebration(data.winner?.color || PlayerColor.RED);
     });
 
     events.on(GameEventType.NO_VALID_MOVES, (data: { player?: { color: PlayerColor } }) => {
+      if (this.powerTargetMode) {
+        this.clearPowerTargetNodes();
+        this.powerTargetMode = null;
+      }
       if (data?.player?.color) this.updateActiveCourtyardGlow(data.player.color, false);
       this.clearHighlights();
       this.clearPreviewDots();
     });
 
     events.on(GameEventType.TURN_ENDED, () => {
+      if (this.powerTargetMode) {
+        this.clearPowerTargetNodes();
+        this.powerTargetMode = null;
+      }
       this.clearHighlights();
       this.clearPreviewDots();
       this.updateAllPiecePositions();
@@ -3626,6 +3656,88 @@ export class BoardScene extends Phaser.Scene {
         }
       }
     });
+    // Show temporary numbered choice pills ONLY when 2+ valid pieces are stacked on the same cell
+    if (validIds.length > 1) {
+      const validPieces = validIds
+        .map((id) => allPieces.find((p) => p.id === id))
+        .filter((p): p is PieceModel => Boolean(p));
+      const spotGroups = new Map<string, PieceModel[]>();
+      validPieces.forEach((p) => {
+        if (p.state !== PieceState.BOARD && p.state !== PieceState.HOME_PATH) return;
+        const key =
+          p.state === PieceState.BOARD
+            ? `B:${p.boardPosition}`
+            : `H:${p.color}:${p.homeProgress}`;
+        const list = spotGroups.get(key) || [];
+        list.push(p);
+        spotGroups.set(key, list);
+      });
+
+      const moveBadgesToRaise: Phaser.GameObjects.Container[] = [];
+      spotGroups.forEach((group) => {
+        if (group.length < 2) return;
+        group.sort((a, b) => a.index - b.index);
+        const positions = group.map((p) =>
+          this.engine.getBoardModel().getPiecePixelPosition(p, allPieces)
+        );
+        const baseCenterX = positions.reduce((acc, pos) => acc + pos.x, 0) / positions.length;
+        const baseAnchorY = Math.min(...positions.map((pos) => pos.y));
+        const badgeY = Math.max(16, baseAnchorY - Math.max(48, this.cellSize * 1.04));
+        const badgeW = 36;
+        const badgeH = 28;
+        const badgeGap = 40;
+        const accent = 0xfde047;
+
+        group.forEach((p, idx) => {
+          const offsetX = (idx - (group.length - 1) / 2) * badgeGap;
+          const badgeX = Phaser.Math.Clamp(baseCenterX + offsetX, 24, this.boardSize - 24);
+          const badge = this.add.container(badgeX, badgeY);
+
+          const bg = this.add.graphics();
+          bg.fillStyle(0x000000, 0.5);
+          bg.fillRoundedRect(-badgeW / 2, -badgeH / 2 + 2.5, badgeW, badgeH, badgeH / 2);
+          bg.fillStyle(0x071326, 0.95);
+          bg.fillRoundedRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, badgeH / 2);
+          bg.lineStyle(2.4, accent, 1);
+          bg.strokeRoundedRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, badgeH / 2);
+
+          const labelText = this.add
+            .text(0, 0.5, String(p.index + 1), {
+              fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+              fontSize: '18px',
+              fontStyle: 'bold',
+              color: '#fef08a',
+              stroke: '#020617',
+              strokeThickness: 2.5,
+            })
+            .setOrigin(0.5, 0.5);
+
+          badge.add([bg, labelText]);
+          this.piecesLayer.add(badge);
+          moveBadgesToRaise.push(badge);
+          this.moveChoiceNodes.push(badge);
+
+          this.tweens.add({
+            targets: badge,
+            y: badgeY - 3,
+            yoyo: true,
+            repeat: -1,
+            duration: 680,
+            ease: 'Sine.easeInOut',
+          });
+        });
+      });
+
+      moveBadgesToRaise.forEach((badge) => this.piecesLayer.bringToTop(badge));
+    }
+  }
+
+  private clearMoveChoiceNodes(): void {
+    this.moveChoiceNodes.forEach((node) => {
+      this.tweens.killTweensOf(node);
+      node.destroy();
+    });
+    this.moveChoiceNodes = [];
   }
 
   private stopPositionTween(visual: PieceVisual): void {
@@ -3641,6 +3753,7 @@ export class BoardScene extends Phaser.Scene {
 
   private clearHighlights(excludePieceId?: string): void {
     this.clearReachableMarkers();
+    this.clearMoveChoiceNodes();
     const allPieces = this.engine.getState().players.flatMap((p) => p.pieces);
     this.pieceVisuals.forEach((visual) => {
       visual.glowRing.setAlpha(0).setVisible(false);
@@ -3776,15 +3889,18 @@ export class BoardScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
 
-      const fallbackLabel = piece
-        ? String(piece.index + 1)
-        : String(mode.targetPieceIds.indexOf(visual.pieceId) + 1);
-      pendingBadges.push({
-        pieceId: visual.pieceId,
-        label: mode.targetLabels?.[visual.pieceId] || fallbackLabel,
-        anchorX: cx,
-        anchorY: cy,
-      });
+      // Show numbered tooltip pill only when choosing between 2+ eligible targets
+      if (mode.targetPieceIds.length > 1) {
+        const fallbackLabel = piece
+          ? String(piece.index + 1)
+          : String(mode.targetPieceIds.indexOf(visual.pieceId) + 1);
+        pendingBadges.push({
+          pieceId: visual.pieceId,
+          label: mode.targetLabels?.[visual.pieceId] || fallbackLabel,
+          anchorX: cx,
+          anchorY: cy,
+        });
+      }
     });
 
     // Fan overlapping tooltips horizontally so stacked targets never cover each other
