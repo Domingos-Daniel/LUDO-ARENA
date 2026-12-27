@@ -470,7 +470,7 @@ export function createMainMenu(): HTMLElement {
 
     <div class="modal-backdrop" id="menu-help-modal" role="dialog" aria-modal="true" aria-labelledby="menu-help-title">
       <div class="modal-card menu-help-card">
-        <span class="fatality-banner-tag">LUDO ARENA</span>
+        <span class="fatality-banner-tag">LUDO EXOTIC REALMS</span>
         <h3 class="modal-title" id="menu-help-title">${t('menuHelpTitle')}</h3>
         <div class="menu-help-list">
           <p>${t('menuHelpClassic')}</p>

@@ -1,0 +1,62 @@
+{
+  "generatedAt": "2026-12-27T17:20:41.149Z",
+  "total": 2000,
+  "failed": 0,
+  "perMode": {
+    "Classic": {
+      "games": 400,
+      "ok": 400,
+      "failed": 0,
+      "avgMin": 4.1,
+      "p95Min": 7.6,
+      "maxMin": 11.4,
+      "avgTurns": 258,
+      "maxTurns": 693,
+      "errors": []
+    },
+    "Quick": {
+      "games": 400,
+      "ok": 400,
+      "failed": 0,
+      "avgMin": 1.7,
+      "p95Min": 2.9,
+      "maxMin": 3.9,
+      "avgTurns": 111,
+      "maxTurns": 253,
+      "errors": []
+    },
+    "Blitz": {
+      "games": 400,
+      "ok": 400,
+      "failed": 0,
+      "avgMin": 4.1,
+      "p95Min": 7.4,
+      "maxMin": 9,
+      "avgTurns": 256,
+      "maxTurns": 558,
+      "errors": []
+    },
+    "Power": {
+      "games": 400,
+      "ok": 400,
+      "failed": 0,
+      "avgMin": 2.9,
+      "p95Min": 4.4,
+      "maxMin": 5.1,
+      "avgTurns": 168,
+      "maxTurns": 299,
+      "errors": []
+    },
+    "Tournament": {
+      "games": 400,
+      "ok": 400,
+      "failed": 0,
+      "avgMin": 4.1,
+      "p95Min": 7.4,
+      "maxMin": 9.4,
+      "avgTurns": 258,
+      "maxTurns": 576,
+      "errors": []
+    }
+  }
+}

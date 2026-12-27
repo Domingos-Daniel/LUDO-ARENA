@@ -1,5 +1,5 @@
 {
-  "name": "Ludo Arena",
+  "name": "Ludo Exotic Realms",
   "description": "Jogo de Ludo moderno, fluido e de alta fidelidade para Android com suporte a partidas locais, bots e múltiplos modos.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

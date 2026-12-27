@@ -1,0 +1,219 @@
+{
+  "generatedAt": "2026-12-27T17:47:53.116Z",
+  "viewport": "412x915 mobile + 360x640",
+  "pass": 42,
+  "fail": 0,
+  "results": [
+    {
+      "name": "menu loads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "menu has 5 mode options",
+      "ok": true,
+      "detail": "5"
+    },
+    {
+      "name": "menu play button visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "menu no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "menu tap targets ≥44px",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guardian carousel changes guardian",
+      "ok": true,
+      "detail": "Fênix Solar → Oni das Sombras"
+    },
+    {
+      "name": "help modal opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "help modal closes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings screen visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings has toggles",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings back to menu",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "profile screen visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "profile xp section",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "profile daily missions",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "profile achievements grid",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "collection screen visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "profile back to menu",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mode select visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mode select has 5 cards",
+      "ok": true,
+      "detail": "5"
+    },
+    {
+      "name": "player setup visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "setup 2 seat cards",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "guardian picker opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guardian picker closes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "game screen visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "game canvas exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "game roll button exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "game no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "Quick match reaches Results",
+      "ok": true,
+      "detail": "rolls=31 moves=69 in 77s"
+    },
+    {
+      "name": "results screen visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "results xp bar present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Power dock visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Power overcharge meter present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tournament format modal opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "bracket setup note shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "bracket setup shows only the human seat",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "tournament duel has 2 players",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "tournament QF results reachable",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tournament advance button present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tournament semifinal starts (2 players)",
+      "ok": true,
+      "detail": "Você|LEVIATHAN, Bot Kael|SCARAB"
+    },
+    {
+      "name": "no page/console errors during mobile run",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360px menu no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "360px game no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    }
+  ],
+  "pageErrors": []
+}

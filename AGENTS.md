@@ -32,7 +32,7 @@ These instructions apply to the whole repository. Read `README.md` for player-fa
 ## UI, mobile and accessibility
 
 - Keep gameplay controls and explanatory copy concise for phone screens. Power-cell tooltips should be dismissible, auto-dismiss and not obscure important board interaction.
-- Preserve the Ludo Arena dark/navy and gold visual theme and color identity for each player/Guardian.
+- Preserve the Ludo Exotic Realms dark/navy and gold visual theme and color identity for each player/Guardian.
 - Keep piece footprints within cells. Recheck single pieces and stacked pieces at mobile board sizes after changing sprite scale or offsets.
 - Make status effects (shield, freeze, wall, poison, portal, etc.) visible on the actual piece/marker; do not rely only on a transient toast.
 - Respect Fatality accessibility modes and reduced-motion behavior when changing combat presentation.

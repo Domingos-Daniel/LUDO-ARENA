@@ -1,6 +1,6 @@
-# Ludo Arena
+# Ludo Exotic Realms
 
-Ludo Arena is a mobile-first Ludo game built around six themed Guardians. It runs as a Vite web app and can be packaged as an Android app with Capacitor. The arena is rendered with Phaser; menus, HUD, dialogs and settings use TypeScript and DOM/CSS.
+Ludo Exotic Realms is a mobile-first Ludo game built around six themed Guardians. It runs as a Vite web app and can be packaged as an Android app with Capacitor. The arena is rendered with Phaser; menus, HUD, dialogs and settings use TypeScript and DOM/CSS.
 
 ## Game modes
 
