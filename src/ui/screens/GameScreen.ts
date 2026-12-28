@@ -31,6 +31,7 @@ import { Dice3D } from '../components/Dice3D';
 import { FatalityScreenFx, warmFatalityScreenFx } from '../components/FatalityScreenFx';
 import { preloadFatalityAssets } from '../components/FatalityPreviewCanvas';
 import { showTournamentIntroOverlay, TournamentIntroController } from '../components/TournamentIntroOverlay';
+import { showArenaTutorialOverlay, ArenaTutorialController } from '../components/ArenaTutorialOverlay';
 import { measureFramesOverWindow } from '../../game/core/FramePerformanceMonitor';
 import { getRuntimeArenaPerformanceProfile } from '../../game/core/ArenaPerformanceProfile';
 import type { SavedMatchSnapshot } from '../../game/core/SavedMatch';
@@ -325,6 +326,15 @@ export function createGameScreen(
           ${AudioService.getInstance().isMusicMuted() ? MUSIC_OFF_SVG : MUSIC_ON_SVG}
         </button>
 
+        <button class="btn-table-action" id="btn-replay-tutorial" aria-label="${t('tutorialMenuBtn')}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <path d="M12 17h.01"/>
+          </svg>
+          <span>${t('tutorialMenuBtn')}</span>
+        </button>
+
         ${import.meta.env.DEV ? `<button class="btn-table-action" id="btn-toggle-debug" aria-label="${t('gameDebugAria')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
@@ -570,6 +580,7 @@ export function createGameScreen(
   rollBtnEl.addEventListener('click', handleRollAttempt);
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (activeTutorial) return;
     if (e.code === 'Escape' && !e.repeat) {
       const legendEl = container.querySelector('#power-legend-modal') as HTMLElement | null;
       if (legendEl && !legendEl.hidden) {
@@ -977,6 +988,7 @@ export function createGameScreen(
       }
       if (resumeSnapshot) {
         engine.startResumed();
+        scheduleAutoTutorial();
       } else if (currentConfig.mode === 'Tournament') {
         const introStage: TournamentStage =
           currentConfig.tournamentStage ||
@@ -988,6 +1000,7 @@ export function createGameScreen(
           startedAfterIntro = true;
           activeTourneyIntro = null;
           engine.start();
+          scheduleAutoTutorial();
         };
         activeTourneyIntro = showTournamentIntroOverlay({
           stage: introStage,
@@ -996,11 +1009,86 @@ export function createGameScreen(
         });
       } else {
         engine.start();
+        scheduleAutoTutorial();
       }
     });
   });
 
   let activeTourneyIntro: TournamentIntroController | null = null;
+  let activeTutorial: ArenaTutorialController | null = null;
+  let tutorialTimer: ReturnType<typeof setTimeout> | null = null;
+  let pausedByTutorial = false;
+
+  const isAutostartEntry = (): boolean => {
+    try {
+      return new URLSearchParams(window.location.search).get('autostart') === '1';
+    } catch {
+      return false;
+    }
+  };
+
+  const launchModeTutorial = () => {
+    if (activeTutorial || matchFinished || !container.isConnected) return;
+    if (winnerModal?.classList.contains('open')) return;
+    if (activeTourneyIntro) return;
+    closePowerCellHelp();
+    closePowerTargetStrip();
+    const utilityDetails = container.querySelector('.game-utility-menu') as HTMLDetailsElement | null;
+    if (utilityDetails) utilityDetails.open = false;
+
+    if (!isGamePaused && !engine.isPaused()) {
+      pausedByTutorial = true;
+      fatalityScreenFx.pause();
+      engine.pause();
+      phaserGame?.scene.pause('BoardScene');
+    } else {
+      pausedByTutorial = false;
+    }
+
+    activeTutorial = showArenaTutorialOverlay({
+      mode: currentConfig.mode,
+      rootContainer: container,
+      onFinish: () => {
+        activeTutorial = null;
+        storage.markModeTutorialSeen(currentConfig.mode);
+        if (pausedByTutorial) {
+          pausedByTutorial = false;
+          if (!isGamePaused && !matchFinished && container.isConnected) {
+            engine.resume();
+            fatalityScreenFx.resume();
+            phaserGame?.scene.resume('BoardScene');
+          }
+        }
+      },
+    });
+  };
+
+  const scheduleAutoTutorial = () => {
+    if (isAutostartEntry()) return;
+    if (storage.hasSeenModeTutorial(currentConfig.mode)) return;
+    if (tutorialTimer !== null) clearTimeout(tutorialTimer);
+
+    let attempts = 0;
+    const pollReady = () => {
+      tutorialTimer = null;
+      if (matchFinished || !container.isConnected || activeTutorial || activeTourneyIntro) return;
+      const loadingEl = document.getElementById('arena-loading');
+      const stillLoading = Boolean(loadingEl && !loadingEl.classList.contains('is-complete'));
+      if (stillLoading && attempts < 20) {
+        attempts += 1;
+        tutorialTimer = setTimeout(pollReady, 120);
+        return;
+      }
+      // Small settle delay so board/DOM rectangles are finalized before measuring spotlights
+      tutorialTimer = setTimeout(() => {
+        tutorialTimer = null;
+        if (!storage.hasSeenModeTutorial(currentConfig.mode)) {
+          launchModeTutorial();
+        }
+      }, 220);
+    };
+    tutorialTimer = setTimeout(pollReady, 220);
+  };
 
   let matchFinished = false;
   let lastSaveAt = 0;
@@ -1060,6 +1148,16 @@ export function createGameScreen(
     if (resultsNavTimer) {
       clearTimeout(resultsNavTimer);
       resultsNavTimer = null;
+    }
+    if (tutorialTimer !== null) {
+      clearTimeout(tutorialTimer);
+      tutorialTimer = null;
+    }
+    if (activeTutorial) {
+      const tutRef = activeTutorial;
+      activeTutorial = null;
+      pausedByTutorial = false;
+      tutRef.destroy();
     }
     if (activeTourneyIntro) {
       const introRef = activeTourneyIntro;
@@ -2312,6 +2410,12 @@ export function createGameScreen(
     persistMatchSnapshot(true);
     cleanupGame();
     nav.navigate('MAIN_MENU');
+  });
+
+  container.querySelector('#btn-replay-tutorial')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    launchModeTutorial();
   });
 
   container.querySelector('#btn-toggle-debug')?.addEventListener('click', () => {

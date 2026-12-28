@@ -145,12 +145,21 @@ export function createSettingsScreen(): HTMLElement {
 
       <div class="setup-section">
         <label class="setup-section-title">${t('settingsLocalSection')}</label>
-        <div class="slot-card slot-toggle-row">
-          <div class="slot-details">
-            <span class="ranking-player-name">${t('settingsResetTitle')}</span>
-            <span class="slot-color-name">${t('settingsResetDesc')}</span>
+        <div class="slots-container">
+          <div class="slot-card slot-toggle-row">
+            <div class="slot-details">
+              <span class="ranking-player-name">${t('settingsTutorialsTitle')}</span>
+              <span class="slot-color-name">${t('settingsTutorialsDesc')}</span>
+            </div>
+            <button class="btn-secondary" id="btn-reset-tutorials">${t('settingsTutorialsBtn')}</button>
           </div>
-          <button class="btn-secondary" id="btn-reset-stats">${t('settingsResetBtn')}</button>
+          <div class="slot-card slot-toggle-row">
+            <div class="slot-details">
+              <span class="ranking-player-name">${t('settingsResetTitle')}</span>
+              <span class="slot-color-name">${t('settingsResetDesc')}</span>
+            </div>
+            <button class="btn-secondary" id="btn-reset-stats">${t('settingsResetBtn')}</button>
+          </div>
         </div>
       </div>
     </main>
@@ -237,6 +246,17 @@ export function createSettingsScreen(): HTMLElement {
     const toast = document.createElement('div');
     toast.className = 'quick-toast';
     toast.textContent = t('settingsResetToast');
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2200);
+  });
+
+  container.querySelector('#btn-reset-tutorials')?.addEventListener('click', () => {
+    audio.playSfx('button');
+    haptic.light();
+    storage.resetModeTutorials();
+    const toast = document.createElement('div');
+    toast.className = 'quick-toast';
+    toast.textContent = t('settingsTutorialsToast');
     document.body.appendChild(toast);
     setTimeout(() => toast.remove(), 2200);
   });

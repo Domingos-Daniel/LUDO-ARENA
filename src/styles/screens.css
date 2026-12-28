@@ -7584,5 +7584,113 @@
   }
 }
 
+/* ==========================================================================
+   Multi-Device Mobile Polish Across Secondary Screens & Modals
+   ========================================================================== */
+
+/* 1. Help Modal: keep list scrollable inside flex modal so sticky close CTA never covers text */
+.menu-help-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 14px;
+}
+
+.menu-help-card .menu-help-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 10px 0 8px;
+  padding-right: 2px;
+}
+
+.menu-help-card .modal-actions {
+  position: static;
+  margin-top: 0;
+  padding-top: 6px;
+  background: transparent;
+}
+
+/* 2. Settings Screen: let option descriptions wrap naturally instead of inheriting PlayerSetup ellipsis */
+#screen-settings .slot-toggle-row {
+  gap: 10px;
+}
+
+#screen-settings .slot-details {
+  min-width: 0;
+  gap: 3px;
+}
+
+#screen-settings .slot-color-name {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: initial;
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+#screen-settings .slot-select {
+  flex-shrink: 0;
+  max-width: 46%;
+}
+
+/* 3. Collection Tabs: display all 6 tabs in a clean mobile grid without horizontal clipping */
+@media (max-width: 720px) {
+  #screen-collection .collection-tabs-rail {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 10px 10px;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  #screen-collection .collection-tabs-rail .collection-tab {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 5px;
+    justify-content: center;
+    font-size: 0.71rem;
+    gap: 4px;
+  }
+
+  #screen-collection .collection-tab-count {
+    font-size: 0.65rem;
+  }
+}
+
+@media (max-width: 360px) {
+  #screen-collection .collection-tabs-rail .collection-tab {
+    font-size: 0.65rem;
+    padding: 4px 3px;
+  }
+}
+
+/* 4. Profile Badges header & tabs: prevent ugly wrap/truncation on 320px-380px devices */
+.achievements-counter-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 380px) {
+  .achievements-section-header {
+    gap: 6px;
+  }
+
+  .achievements-counter-pill {
+    font-size: 0.68rem;
+    padding: 3px 7px;
+  }
+
+  .achievements-tab-btn {
+    font-size: 0.66rem;
+    padding: 0 4px;
+  }
+}
+
+
 
 

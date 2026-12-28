@@ -2687,14 +2687,6 @@
   .power-dock-hint:not(.is-armed) { display: none; }
 }
 
-.menu-help-card .modal-actions {
-  position: sticky;
-  bottom: 0;
-  padding-top: 10px;
-  padding-bottom: 2px;
-  background: linear-gradient(180deg, rgba(13, 25, 45, 0), rgba(13, 25, 45, 0.98) 28%);
-}
-
 /* Collection legibility: opaque cards over the illustrated app background */
 .collection-screen {
   background:
@@ -3402,4 +3394,21 @@
     min-height: 29px;
   }
 }
+
+@media (max-width: 360px) {
+  .tourney-stepper {
+    gap: 3px;
+    font-size: 0.62rem;
+  }
+
+  .tourney-step {
+    padding: 2px 4px;
+  }
+
+  .tourney-cutoff-badge {
+    font-size: 0.58rem;
+    padding: 2px 5px;
+  }
+}
+
 

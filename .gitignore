@@ -1,6 +1,10 @@
 node_modules/
 build/
 dist/
+dist-itch/
+ludo-arena-itch.zip
+qa-reports/
+.playwright-cli/
 coverage/
 .DS_Store
 *.log

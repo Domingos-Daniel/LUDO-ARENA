@@ -106,6 +106,19 @@ const STORAGE_KEYS = {
   PROGRESSION: 'ludo_arena_progression_v1',
   COLLECTION: 'ludo_arena_collection_v1',
   EXPERIMENT: 'ludo_arena_experiment_v1',
+  ONBOARDING: 'ludo_arena_onboarding_v1',
+};
+
+export interface OnboardingState {
+  version: number;
+  languageSelected: boolean;
+  seenModeTutorials: Partial<Record<GameModeType, boolean>>;
+}
+
+const DEFAULT_ONBOARDING: OnboardingState = {
+  version: 1,
+  languageSelected: false,
+  seenModeTutorials: {},
 };
 
 export class StorageService {
@@ -493,5 +506,82 @@ export class StorageService {
     } catch (err) {
       console.warn('StorageService: failed to save experiment session', err);
     }
+  }
+
+  public getOnboardingState(): OnboardingState {
+    try {
+      const raw = this.getItem(STORAGE_KEYS.ONBOARDING);
+      if (!raw) {
+        return {
+          ...DEFAULT_ONBOARDING,
+          seenModeTutorials: {},
+        };
+      }
+      const parsed = JSON.parse(raw) as Partial<OnboardingState>;
+      return {
+        version: 1,
+        languageSelected: Boolean(parsed.languageSelected),
+        seenModeTutorials:
+          parsed.seenModeTutorials && typeof parsed.seenModeTutorials === 'object'
+            ? { ...parsed.seenModeTutorials }
+            : {},
+      };
+    } catch {
+      return {
+        ...DEFAULT_ONBOARDING,
+        seenModeTutorials: {},
+      };
+    }
+  }
+
+  private saveOnboardingState(state: OnboardingState): void {
+    try {
+      this.setItem(STORAGE_KEYS.ONBOARDING, JSON.stringify(state));
+    } catch (err) {
+      console.warn('StorageService: failed to save onboarding state', err);
+    }
+  }
+
+  public hasSelectedLanguage(): boolean {
+    const rawOnboarding = this.getItem(STORAGE_KEYS.ONBOARDING);
+    if (rawOnboarding) {
+      return this.getOnboardingState().languageSelected;
+    }
+    // Existing returning players with saved settings or match history won't be interrupted.
+    if (this.getItem(STORAGE_KEYS.SETTINGS) !== null || this.getStats().gamesPlayed > 0) {
+      return true;
+    }
+    return false;
+  }
+
+  public markLanguageSelected(): void {
+    const current = this.getOnboardingState();
+    this.saveOnboardingState({
+      ...current,
+      languageSelected: true,
+    });
+  }
+
+  public hasSeenModeTutorial(mode: GameModeType): boolean {
+    return Boolean(this.getOnboardingState().seenModeTutorials[mode]);
+  }
+
+  public markModeTutorialSeen(mode: GameModeType): void {
+    const current = this.getOnboardingState();
+    this.saveOnboardingState({
+      ...current,
+      seenModeTutorials: {
+        ...current.seenModeTutorials,
+        [mode]: true,
+      },
+    });
+  }
+
+  public resetModeTutorials(): void {
+    const current = this.getOnboardingState();
+    this.saveOnboardingState({
+      ...current,
+      seenModeTutorials: {},
+    });
   }
 }

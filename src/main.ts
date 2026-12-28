@@ -9,6 +9,8 @@ import { GameModeType, GameConfig } from './game/core/GameConfig';
 import { Player } from './game/players/Player';
 import type { SavedMatchSnapshot } from './game/core/SavedMatch';
 import { applyDocumentLanguage, t } from './services/I18nService';
+import { StorageService } from './services/StorageService';
+import { showLanguageGateModal } from './ui/components/LanguageGateModal';
 
 class App {
   private appRoot: HTMLElement;
@@ -17,6 +19,7 @@ class App {
   private currentScreenElement: HTMLElement | null = null;
   private renderToken = 0;
   private launchPresentationFinished = false;
+  private pendingLanguageGate = false;
 
   constructor() {
     const root = document.getElementById('app');
@@ -51,6 +54,7 @@ class App {
       launchOverlay?.remove();
       this.renderScreen('GAME');
     } else {
+      this.pendingLanguageGate = !StorageService.getInstance().hasSelectedLanguage();
       launchOverlay?.addEventListener('click', () => this.dismissWebLaunchOverlay(), { once: true });
       this.renderScreen('MAIN_MENU');
     }
@@ -85,6 +89,11 @@ class App {
     const tourneySkip = document.querySelector<HTMLButtonElement>('#tourney-intro-overlay #btn-tourney-intro-skip, .tourney-montage-overlay .tourney-montage-skip');
     if (tourneySkip) {
       tourneySkip.click();
+      return true;
+    }
+    const tutSkip = document.querySelector<HTMLButtonElement>('#arena-tutorial-overlay #btn-tut-skip');
+    if (tutSkip) {
+      tutSkip.click();
       return true;
     }
     const openBackdrop = document.querySelector<HTMLElement>('.modal-backdrop.open');
@@ -300,6 +309,16 @@ class App {
     }
 
     window.setTimeout(() => this.dismissWebLaunchOverlay(), 650);
+
+    if (this.pendingLanguageGate) {
+      this.pendingLanguageGate = false;
+      this.dismissWebLaunchOverlay();
+      showLanguageGateModal({
+        onConfirmed: () => {
+          NavigationService.getInstance().refreshCurrentScreen();
+        },
+      });
+    }
   }
 }
 
