@@ -35,6 +35,7 @@ import {
 } from '../../game/board/guardians.config';
 import { getForwardDirectionDx } from '../../game/board/BoardModel';
 import { ActiveFatalitySequence } from '../../game/fatality/FatalityDirector';
+import { computeFatalityStageFraming } from '../../game/fatality/FatalityFraming';
 import { POWER_CATALOG, PowerId } from '../../game/modes/PowerCatalog';
 import { GuardianTerrainEffect, GuardianTerrainMarker, getGuardianTerrainProfile } from '../../game/modes/PowerTerrain';
 import { AudioService, SoundEffect } from '../../services/AudioService';
@@ -4352,18 +4353,27 @@ export class BoardScene extends Phaser.Scene {
         },
         onComplete: () => {
           if (visual.container.scene) {
-            visual.container.setPosition(steps[steps.length - 1].x, steps[steps.length - 1].y);
-            visual.container.setScale(activeScale);
             visual.restX = steps[steps.length - 1].x;
             visual.restY = steps[steps.length - 1].y;
-            while (crossedStepCount < steps.length) onCellCrossed(crossedStepCount++);
-            visual.pawnBody.x = 0;
-            visual.pawnBody.y = isLevitate ? loco.hopApex : 0;
-            visual.pawnBody.angle = 0;
-            visual.pawnBody.setScale(1, 1);
-            visual.shadow.setScale(1.06, 1.06);
-            visual.shadow.setAlpha(0.56);
           }
+          if (
+            token !== visual.activeMoveToken ||
+            !visual.container.scene ||
+            pieceId === this.activeFatalityAttackerId ||
+            pieceId === this.activeFatalityVictimId
+          ) {
+            resolve();
+            return;
+          }
+          visual.container.setPosition(steps[steps.length - 1].x, steps[steps.length - 1].y);
+          visual.container.setScale(activeScale);
+          while (crossedStepCount < steps.length) onCellCrossed(crossedStepCount++);
+          visual.pawnBody.x = 0;
+          visual.pawnBody.y = isLevitate ? loco.hopApex : 0;
+          visual.pawnBody.angle = 0;
+          visual.pawnBody.setScale(1, 1);
+          visual.shadow.setScale(1.06, 1.06);
+          visual.shadow.setAlpha(0.56);
           resolve();
         },
       });
@@ -4976,15 +4986,21 @@ export class BoardScene extends Phaser.Scene {
       ease: 'Quad.easeOut',
     });
 
-    // Elevate Victim onto spotlight stage at dramatic scale, framed cleanly opposite Attacker
-    const offsetDir = attackerVisual && attackerVisual.container.x <= ix ? -1 : 1;
-    const stageSpread = mobile ? 36 : 34;
-    const edgeMargin = 44;
-    const rawVictimX = ix - offsetDir * stageSpread;
-    const rawAttackerX = ix + offsetDir * stageSpread;
-    const stageVictimX = Math.max(edgeMargin, Math.min(this.boardSize - edgeMargin, rawVictimX));
-    const stageAttackerX = Math.max(edgeMargin, Math.min(this.boardSize - edgeMargin, rawAttackerX));
-    const stageY = Math.max(edgeMargin + 10, Math.min(this.boardSize - edgeMargin, iy));
+    // Elevate Victim & Attacker onto a safely framed spotlight stage using paired
+    // midpoint clamping so edge/corner captures never clip or collapse together.
+    const framing = computeFatalityStageFraming({
+      impactX: ix,
+      impactY: iy,
+      attackerX: attackerVisual?.container.x,
+      boardSize: this.boardSize,
+      viewportWidth: this.scale.width,
+      viewportHeight: this.scale.height,
+      baseCameraZoom: this.baseCameraZoom,
+      requestedZoomMultiplier: guardian.cameraPreset.zoom,
+      isCompactViewport: mobile,
+      reduced: sequence.reduced,
+    });
+    const { stageCenterX, stageAttackerX, stageVictimX, stageY, verticalLiftScale } = framing;
 
     victimVisual.activeMoveToken++;
     this.stopLivingIdleAnimation(victimVisual);
@@ -5061,17 +5077,11 @@ export class BoardScene extends Phaser.Scene {
       });
     }
 
-    // Smooth ~2.5x camera zoom + pan centered on capture point, clamped cleanly for corner targets
+    // Smooth edge-aware camera zoom + pan aimed at the fighters' visual torso center.
     const cam = this.cameras.main;
     if (cam && !sequence.reduced) {
-      const targetZoom = this.baseCameraZoom * guardian.cameraPreset.zoom;
-      const halfViewW = Math.min(this.boardSize * 0.45, this.scale.width / (2 * Math.max(0.25, targetZoom)));
-      const halfViewH = Math.min(this.boardSize * 0.45, this.scale.height / (2 * Math.max(0.25, targetZoom)));
-      const focusX = (stageAttackerX + stageVictimX) * 0.5;
-      const panX = Math.max(halfViewW, Math.min(this.boardSize - halfViewW, focusX));
-      const panY = Math.max(halfViewH, Math.min(this.boardSize - halfViewH, stageY));
-      cam.pan(panX, panY, Math.round(240 / speed), 'Cubic.easeOut', true);
-      cam.zoomTo(targetZoom, Math.round(260 / speed), 'Cubic.easeOut', true);
+      cam.pan(framing.panX, framing.panY, Math.round(240 / speed), 'Cubic.easeOut', true);
+      cam.zoomTo(framing.zoom, Math.round(260 / speed), 'Cubic.easeOut', true);
     }
 
     // Resume full fatality sprite strip + strike VFX right after hitstop freeze
@@ -5087,9 +5097,18 @@ export class BoardScene extends Phaser.Scene {
       // Attacker full normalized fatality sheet animation + dynamic strike motion
       if (attackerVisual) {
         attackerVisual.pawnSprite.anims?.resume();
-        this.playGuardianCombatChoreography(attackerVisual, victimVisual, ix, iy, guardian, sequence, speed);
+        this.playGuardianCombatChoreography(
+          attackerVisual,
+          victimVisual,
+          stageCenterX,
+          stageY,
+          guardian,
+          sequence,
+          speed,
+          verticalLiftScale
+        );
       } else {
-        this.spawnFatalityCallout(ix, iy, guardian, sequence);
+        this.spawnFatalityCallout(stageCenterX, stageY, guardian, sequence);
       }
 
       // Parallel staggered Ally Jubilee on remaining allied pieces on the board (stagger SFX past slam beat)
@@ -5148,7 +5167,7 @@ export class BoardScene extends Phaser.Scene {
         });
       }
 
-      this.spawnGuardianElementalVFX(ix, iy, guardian, speed, sequence.reduced);
+      this.spawnGuardianElementalVFX(stageCenterX, stageY, guardian, speed, sequence.reduced);
     });
 
     this.fatalityTimers.push(hitstopTimer);
@@ -5164,8 +5183,9 @@ export class BoardScene extends Phaser.Scene {
     // skipping the zoomed in-canvas duplicate prevents text from covering the attacker.
     if (this.isCompactViewport) return;
     const localized = getLocalizedGuardian(guardian.id);
+    const calloutStartY = Math.max(58, iy - 92);
     const callout = this.trackFatalityNode(
-      this.add.text(ix, iy - 92, `${localized.fatalityName.toUpperCase()}!`, {
+      this.add.text(ix, calloutStartY, `${localized.fatalityName.toUpperCase()}!`, {
         fontSize: '15px',
         fontFamily: 'Fraunces, Georgia, serif',
         fontStyle: 'bold',
@@ -5177,7 +5197,7 @@ export class BoardScene extends Phaser.Scene {
     this.fatalityStageLayer.add(callout);
     this.tweens.add({
       targets: callout,
-      y: iy - 130,
+      y: Math.max(24, calloutStartY - 38),
       scaleX: 1.12,
       scaleY: 1.12,
       alpha: 0,
@@ -5224,7 +5244,8 @@ export class BoardScene extends Phaser.Scene {
     iy: number,
     guardian: GuardianConfig,
     sequence: ActiveFatalitySequence,
-    speed: number
+    speed: number,
+    verticalLiftScale: number = 1
   ): void {
     const gid = guardian.id;
     const attackStartX = attackerVisual.container.x;
@@ -5406,7 +5427,7 @@ export class BoardScene extends Phaser.Scene {
                 const cx = Phaser.Math.Linear(startX, ix - dirSign * 12, p);
                 const arc = Math.sin(p * Math.PI);
                 attackerVisual.container.setPosition(cx, iy);
-                attackerVisual.pawnBody.y = -82 * arc;
+                attackerVisual.pawnBody.y = -82 * verticalLiftScale * arc;
                 attackerVisual.pawnBody.angle = Phaser.Math.Linear(-10 * dirSign, 10 * dirSign, p);
                 attackerVisual.pawnBody.setScale(1.1 + 0.1 * arc, 1.1 + 0.1 * arc);
                 if (p > 0.15 && Math.floor(p * 6) > ghosts) {
@@ -5494,7 +5515,7 @@ export class BoardScene extends Phaser.Scene {
             });
             this.tweens.add({
               targets: attackerVisual.pawnBody,
-              y: idx === 1 ? -62 : -44,
+              y: (idx === 1 ? -62 : -44) * verticalLiftScale,
               angle: idx === 1 ? dirSign * 14 : -dirSign * 10,
               scaleX: 1.14,
               scaleY: 1.14,
@@ -5512,7 +5533,7 @@ export class BoardScene extends Phaser.Scene {
             });
             this.tweens.add({
               targets: attackerVisual.pawnBody,
-              y: -8,
+              y: -8 * verticalLiftScale,
               angle: 0,
               scaleX: 1.24,
               scaleY: 1.24,
@@ -5524,7 +5545,7 @@ export class BoardScene extends Phaser.Scene {
           } else {
             this.tweens.add({
               targets: attackerVisual.pawnBody,
-              y: beat.motion === 'ascend' ? -52 : -62,
+              y: (beat.motion === 'ascend' ? -52 : -62) * verticalLiftScale,
               angle: 0,
               scaleX: 1.26,
               scaleY: 1.26,
@@ -5545,7 +5566,7 @@ export class BoardScene extends Phaser.Scene {
           } else if (beat.motion === 'hover' || beat.motion === 'crown') {
             this.tweens.add({
               targets: attackerVisual.pawnBody,
-              y: beat.motion === 'crown' ? -38 : -26,
+              y: (beat.motion === 'crown' ? -38 : -26) * verticalLiftScale,
               scaleX: 1.14,
               scaleY: 1.14,
               duration: Math.round(beatDurMs * 0.85),
@@ -5554,7 +5575,7 @@ export class BoardScene extends Phaser.Scene {
             this.spawnShockwaveRing(ix, iy - 12, 0xc084fc, 96, speed);
           } else if (beat.motion === 'beam') {
             const pillar = this.trackFatalityNode(
-              this.add.rectangle(ix, iy - 140, 48, 300, 0xc084fc, 0.82)
+              this.add.rectangle(ix, iy - 140 * verticalLiftScale, 48, 300, 0xc084fc, 0.82)
             );
             pillar.setStrokeStyle(3, 0xffffff, 0.95);
             this.fatalityStageLayer.add(pillar);
@@ -5569,7 +5590,7 @@ export class BoardScene extends Phaser.Scene {
             this.spawnRadialBurst(ix, iy - 14, 24, [0xffffff, 0xe9d5ff, 0xa855f7, 0x6b21a8], 140, speed, this.fatalityStageLayer);
             this.tweens.add({
               targets: attackerVisual.pawnBody,
-              y: -46,
+              y: -46 * verticalLiftScale,
               scaleX: 1.24,
               scaleY: 1.24,
               duration: Math.round(beatDurMs * 0.4),

@@ -139,6 +139,9 @@ export function createProfileScreen(): HTMLElement {
             class="slot-name-input"
             value="${safeName}"
             maxlength="16"
+            autocomplete="nickname"
+            enterkeyhint="done"
+            placeholder="${t('setupPlayerNameLabel')}"
             aria-label="${t('setupPlayerNameLabel')}"
           />
           <button type="button" class="btn-primary profile-save-btn" id="btn-save-profile-name">${t('save')}</button>
@@ -186,7 +189,7 @@ export function createProfileScreen(): HTMLElement {
       }
     });
 
-    headerSlot.querySelector('#btn-save-profile-name')?.addEventListener('click', () => {
+    const saveProfileName = () => {
       const input = headerSlot.querySelector('#profile-name-input') as HTMLInputElement | null;
       if (!input) return;
       audio.playSfx('button');
@@ -195,6 +198,19 @@ export function createProfileScreen(): HTMLElement {
       isEditingName = false;
       renderHeroHeader();
       showToast(t('profileSavedToast'));
+    };
+
+    headerSlot.querySelector('#btn-save-profile-name')?.addEventListener('click', saveProfileName);
+    headerSlot.querySelector('#profile-name-input')?.addEventListener('keydown', (ev) => {
+      const key = (ev as KeyboardEvent).key;
+      if (key === 'Enter') {
+        ev.preventDefault();
+        saveProfileName();
+      } else if (key === 'Escape') {
+        ev.preventDefault();
+        isEditingName = false;
+        renderHeroHeader();
+      }
     });
   };
 
