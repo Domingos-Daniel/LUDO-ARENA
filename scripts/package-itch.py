@@ -15,6 +15,8 @@ OUT_DIR = ROOT / "dist-itch"
 # Runtime asset allowlist matching every file fetched or rendered by the built app.
 KEEP_PATTERNS = [
     r"^index\.html$",
+    r"^playgama-bridge\.js$",
+    r"^playgama-bridge-config\.json$",
     r"^assets/[^/]+\.(js|css)$",
     r"^assets/fonts/.+\.woff2$",
     r"^assets/brand/(ludo-arena-app-icon\.png|ludo-arena-touch-icon\.png|ludo-arena-launch\.webp)$",

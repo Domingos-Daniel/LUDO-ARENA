@@ -859,6 +859,7 @@ export function createGameScreen(
   let boardResizeObserver: ResizeObserver | null = null;
   let resultsNavTimer: ReturnType<typeof setTimeout> | null = null;
   let powerCellHelpTimer: ReturnType<typeof setTimeout> | null = null;
+  let playgamaPauseHandler: ((ev: Event) => void) | null = null;
   let phaserInitRaf = requestAnimationFrame(() => {
     phaserInitRaf = requestAnimationFrame(() => {
       const boardContainer = container.querySelector('#game-board-container') as HTMLElement;
@@ -1165,6 +1166,7 @@ export function createGameScreen(
       introRef.dismiss();
     }
     window.removeEventListener('keydown', handleKeyDown);
+    if (playgamaPauseHandler) window.removeEventListener('playgama:pause', playgamaPauseHandler as EventListener);
     document.removeEventListener('visibilitychange', handleVisibilitySave);
     window.removeEventListener('pagehide', handlePageHideSave);
     fatalityScreenFx.destroy();
@@ -2381,6 +2383,13 @@ export function createGameScreen(
     container.classList.remove('is-paused');
     pauseModal?.classList.remove('open');
   }
+
+  playgamaPauseHandler = (ev: Event) => {
+    const paused = Boolean((ev as CustomEvent).detail);
+    if (paused) pauseGame();
+    else resumeGame();
+  };
+  window.addEventListener('playgama:pause', playgamaPauseHandler as EventListener);
 
   function togglePauseGame(): void {
     if (isGamePaused || pauseModal?.classList.contains('open')) {

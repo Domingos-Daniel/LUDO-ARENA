@@ -1,4 +1,10 @@
 import type { FatalityMode } from '../game/fatality/FatalityDirector';
+import {
+  isBridgeStorageActive,
+  bridgeStorageGet,
+  bridgeStorageSet,
+  bridgeStorageDelete,
+} from './PlaygamaBridge';
 
 export interface UserSettings {
   musicVolume: number;
@@ -109,6 +115,10 @@ const STORAGE_KEYS = {
   ONBOARDING: 'ludo_arena_onboarding_v1',
 };
 
+export function getAllStorageKeys(): string[] {
+  return Object.values(STORAGE_KEYS);
+}
+
 export interface OnboardingState {
   version: number;
   languageSelected: boolean;
@@ -127,6 +137,7 @@ export class StorageService {
 
   private getItem(key: string): string | null {
     try {
+      if (isBridgeStorageActive()) return bridgeStorageGet(key);
       if (typeof localStorage !== 'undefined') {
         return localStorage.getItem(key);
       }
@@ -138,6 +149,11 @@ export class StorageService {
 
   private setItem(key: string, val: string): void {
     try {
+      if (isBridgeStorageActive()) {
+        bridgeStorageSet(key, val);
+        this.memoryFallback[key] = val;
+        return;
+      }
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(key, val);
       }
@@ -289,7 +305,9 @@ export class StorageService {
 
   public clearTournamentState(): void {
     try {
-      if (typeof localStorage !== 'undefined') {
+      if (isBridgeStorageActive()) {
+        bridgeStorageDelete(STORAGE_KEYS.TOURNAMENT);
+      } else if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(STORAGE_KEYS.TOURNAMENT);
       }
       delete this.memoryFallback[STORAGE_KEYS.TOURNAMENT];
@@ -345,7 +363,9 @@ export class StorageService {
 
   public clearSavedMatch(): void {
     try {
-      if (typeof localStorage !== 'undefined') {
+      if (isBridgeStorageActive()) {
+        bridgeStorageDelete(STORAGE_KEYS.SAVED_MATCH);
+      } else if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(STORAGE_KEYS.SAVED_MATCH);
       }
       delete this.memoryFallback[STORAGE_KEYS.SAVED_MATCH];

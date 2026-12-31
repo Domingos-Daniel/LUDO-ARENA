@@ -9,7 +9,14 @@ import { GameModeType, GameConfig } from './game/core/GameConfig';
 import { Player } from './game/players/Player';
 import type { SavedMatchSnapshot } from './game/core/SavedMatch';
 import { applyDocumentLanguage, t } from './services/I18nService';
-import { StorageService } from './services/StorageService';
+import { StorageService, getAllStorageKeys } from './services/StorageService';
+import {
+  initPlaygamaBridge,
+  initPlaygamaStorage,
+  notifyPlaygamaGameReady,
+  showPlaygamaInterstitial,
+  setPlaygamaLoadingProgress,
+} from './services/PlaygamaBridge';
 import { showLanguageGateModal } from './ui/components/LanguageGateModal';
 
 class App {
@@ -287,6 +294,10 @@ class App {
       audio.startMusic('MENU');
     }
 
+    if (screen === 'RESULTS') {
+      showPlaygamaInterstitial();
+    }
+
     this.screensContainer.appendChild(nextElement);
     this.currentScreenElement = nextElement;
 
@@ -308,7 +319,10 @@ class App {
       // The plugin is a no-op on browser builds.
     }
 
-    window.setTimeout(() => this.dismissWebLaunchOverlay(), 650);
+    window.setTimeout(() => {
+      this.dismissWebLaunchOverlay();
+      notifyPlaygamaGameReady();
+    }, 650);
 
     if (this.pendingLanguageGate) {
       this.pendingLanguageGate = false;
@@ -322,9 +336,21 @@ class App {
   }
 }
 
+async function bootstrapApp(): Promise<void> {
+  // Playgama Bridge must be initialized before the game loads anything.
+  await initPlaygamaBridge();
+  try {
+    await initPlaygamaStorage(getAllStorageKeys());
+  } catch {
+    // keep localStorage fallback
+  }
+  setPlaygamaLoadingProgress(60);
+  new App();
+}
+
 // Bootstrap application when DOM is ready
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => new App());
+  document.addEventListener('DOMContentLoaded', () => void bootstrapApp());
 } else {
-  new App();
+  void bootstrapApp();
 }

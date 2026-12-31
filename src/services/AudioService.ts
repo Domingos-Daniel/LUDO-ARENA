@@ -310,6 +310,7 @@ export class AudioService {
   private musicStep = 0;
   private nextNoteTime = 0;
   private arenaTempoScale = 1;
+  private platformAudioEnabled = true;
   private musicBuffers: Partial<Record<MusicTheme, AudioBuffer>> = {};
   private musicBufferLoading: Partial<Record<MusicTheme, boolean>> = {};
   private musicSourceNode: AudioBufferSourceNode | null = null;
@@ -482,6 +483,21 @@ export class AudioService {
     return this.getCachedSettings().musicVolume <= 0;
   }
 
+  /** Playgama platform audio state: when false the game must stay silent. */
+  public setPlatformAudioEnabled(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.platformAudioEnabled === next) return;
+    this.platformAudioEnabled = next;
+    if (!next) {
+      this.stopMusic();
+      this.stopFatalityAudio();
+      this.stopDiceAudio();
+      this.stopMoveAudio();
+    } else if (this.isAppActive && !this.isMusicMuted()) {
+      this.startMusic(this.currentTheme);
+    }
+  }
+
   public toggleMusic(): boolean {
     const currentlyMuted = this.isMusicMuted();
     const nextVol = currentlyMuted ? 0.85 : 0;
@@ -541,6 +557,7 @@ export class AudioService {
 
   public startMusic(theme: MusicTheme = this.currentTheme): void {
     if (!this.isAppActive) return;
+    if (!this.platformAudioEnabled) return;
     const themeChanged = this.currentTheme !== theme;
     this.currentTheme = theme;
     const liteMusic = getRuntimeArenaPerformanceProfile().liteWebAudioMusic;
@@ -1091,6 +1108,7 @@ export class AudioService {
 
   public playSfx(effect: SoundEffect, options: PlaySfxOptions = {}): void {
     if (!this.isAppActive) return;
+    if (!this.platformAudioEnabled) return;
     const settings = this.getCachedSettings();
     if (settings.sfxVolume <= 0) return;
 
